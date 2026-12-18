@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -22,6 +22,7 @@ import { useDemoFamily } from '../context/DemoFamilyContext';
 import { useAppSettings } from '../context/AppSettingsContext';
 import { useSafetyCheck } from '../context/SafetyCheckContext';
 import { useDoseLogs, type DoseLogEntry } from '../context/DoseLogContext';
+import { useSpeechFeedback } from '../hooks/useSpeechFeedback';
 import { PatientSummaryCard } from '../components/today/PatientSummaryCard';
 import { PillPicture } from '../components/today/PillPicture';
 import {
@@ -30,8 +31,11 @@ import {
   translateOverallSafetyMessage,
   translateSafetyReason,
 } from '../i18n';
-import { EN_STRINGS } from '../i18n/en';
-import { speakHumanText } from '../lib/speech';
+import {
+  buildDoseSpeechText,
+  buildNextDoseAndWarningSpeech,
+  buildWarningSpeechText,
+} from '../lib/speech';
 
 const TIME_ORDER: TimeOfDay[] = ['morning', 'afternoon', 'evening', 'night'];
 
@@ -99,35 +103,19 @@ export function TodayPage() {
     restoreDoseLog,
     fastForwardOneHour,
   } = useDoseLogs();
+  const {
+    speakingId,
+    notice: speechNotice,
+    canFallbackToEnglish,
+    speak,
+    readFallbackInEnglish,
+    dismissNotice,
+  } = useSpeechFeedback();
 
   const t = getTranslation(language);
 
   const [undoSnapshot, setUndoSnapshot] = useState<UndoSnapshot | null>(null);
   const [recentlyTakenId, setRecentlyTakenId] = useState<string | null>(null);
-  const [isSpeaking, setIsSpeaking] = useState(false);
-  const [speechNotice, setSpeechNotice] = useState<string | null>(null);
-  const [showEnglishVoiceFallback, setShowEnglishVoiceFallback] = useState(false);
-  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    const loadVoices = () => setVoices(window.speechSynthesis.getVoices());
-    loadVoices();
-    window.speechSynthesis.addEventListener('voiceschanged', loadVoices);
-    return () => {
-      window.speechSynthesis.removeEventListener('voiceschanged', loadVoices);
-      window.speechSynthesis.cancel();
-    };
-  }, []);
-
-  useEffect(() => {
-    setSpeechNotice(null);
-    setShowEnglishVoiceFallback(false);
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      setIsSpeaking(false);
-    }
-  }, [language, activeProfile.id]);
 
   const profileStates = useMemo(
     () => getTodayStatesForProfile(activeProfile.id),
@@ -165,72 +153,6 @@ export function TodayPage() {
     return t.today.status.dueToday;
   };
 
-  const handleReadAloudToday = (useEnglishFallback = false) => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      setSpeechNotice(t.today.noSpeechSupport);
-      setShowEnglishVoiceFallback(false);
-      announce(t.today.noSpeechSupport);
-      return;
-    }
-
-    if (isSpeaking && !useEnglishFallback) {
-      window.speechSynthesis.cancel();
-      setIsSpeaking(false);
-      setSpeechNotice(null);
-      setShowEnglishVoiceFallback(false);
-      return;
-    }
-
-    const spokenText = useEnglishFallback
-      ? nextDoseState
-        ? EN_STRINGS.today.speechSummaryNext(
-            activeProfile.shortName,
-            nextDoseState.dose.medicineName,
-            nextDoseState.dose.timeLabel,
-            nextDoseState.dose.foodInstruction,
-          )
-        : EN_STRINGS.today.speechSummaryAllDone(activeProfile.shortName)
-      : nextDoseState
-        ? t.today.speechSummaryNext(
-            activeProfile.shortName,
-            nextDoseState.dose.medicineName,
-            nextDoseState.dose.timeLabel,
-            translateFoodNote(nextDoseState.dose.foodInstruction, t),
-          )
-        : t.today.speechSummaryAllDone(activeProfile.shortName);
-
-    const outcome = speakHumanText({
-      text: spokenText,
-      language: useEnglishFallback ? 'en' : language,
-      voices,
-      fallbackToEnglish: false,
-      onStart: (voiceName) => {
-        setIsSpeaking(true);
-        setShowEnglishVoiceFallback(false);
-        setSpeechNotice(`${t.today.readingNow} (${voiceName})`);
-      },
-      onEnd: () => {
-        setIsSpeaking(false);
-        setSpeechNotice(null);
-      },
-      onError: () => {
-        setIsSpeaking(false);
-        setSpeechNotice(t.today.noVoiceForLanguage);
-        setShowEnglishVoiceFallback(language !== 'en');
-      },
-    });
-
-    if (!outcome.started) {
-      const msg =
-        outcome.reason === 'unsupported'
-          ? t.today.noSpeechSupport
-          : t.today.noVoiceForLanguage;
-      setSpeechNotice(msg);
-      setShowEnglishVoiceFallback(outcome.reason === 'no-voice' && language !== 'en');
-      announce(msg);
-    }
-  };
-
   const handleAction = (dose: DemoDose, nextStatus: DoseLogStatus) => {
     const previousLog = logDoseAction(dose, nextStatus);
 
@@ -262,6 +184,15 @@ export function TodayPage() {
     setUndoSnapshot(null);
   };
 
+  const topUrgentReason = useMemo(() => {
+    if (!safetyResult || safetyResult.reasons.length === 0) return null;
+    return (
+      safetyResult.reasons.find((r) => r.severity === 'red') ??
+      safetyResult.reasons.find((r) => r.severity === 'yellow') ??
+      safetyResult.reasons[0]
+    );
+  }, [safetyResult]);
+
   // Live banner synced with Safety screen (/check result)
   const safetyBanner = useMemo(() => {
     if (safetyLoading && !safetyResult) {
@@ -271,12 +202,13 @@ export function TodayPage() {
         title: t.today.checkingSafety,
         summary: t.today.checkingSafetyBody,
         showDraftNotice: false,
+        canListen: false,
       };
     }
     if (!safetyResult) return null;
 
-    const firstReason = safetyResult.reasons[0]
-      ? translateSafetyReason(safetyResult.reasons[0], safetyResult.backendReachable, t)
+    const firstReason = topUrgentReason
+      ? translateSafetyReason(topUrgentReason, safetyResult.backendReachable, t)
       : null;
     const overallMessage = translateOverallSafetyMessage(safetyResult, t);
     const showDraftNotice = !t.safetyTranslationReviewed;
@@ -288,6 +220,7 @@ export function TodayPage() {
         title: firstReason?.title || t.safety.badgeRed,
         summary: firstReason?.what || overallMessage,
         showDraftNotice,
+        canListen: Boolean(topUrgentReason),
       };
     }
     if (safetyResult.status === 'yellow') {
@@ -297,6 +230,7 @@ export function TodayPage() {
         title: firstReason?.title || t.safety.badgeYellow,
         summary: firstReason?.what || overallMessage,
         showDraftNotice,
+        canListen: Boolean(topUrgentReason),
       };
     }
     if (safetyResult.status === 'green') {
@@ -306,6 +240,7 @@ export function TodayPage() {
         title: t.today.checkedMedicinesTitle,
         summary: overallMessage,
         showDraftNotice,
+        canListen: false,
       };
     }
     return {
@@ -314,12 +249,13 @@ export function TodayPage() {
       title: firstReason?.title || t.safety.statusMessageUnreachable,
       summary: overallMessage,
       showDraftNotice,
+      canListen: Boolean(topUrgentReason),
     };
-  }, [safetyLoading, safetyResult, t]);
+  }, [safetyLoading, safetyResult, topUrgentReason, t]);
 
   return (
     <div className="space-y-8">
-      {/* Page title + read-aloud + demo clock control */}
+      {/* Page title + demo clock control */}
       <div className="space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
@@ -329,30 +265,14 @@ export function TodayPage() {
             <h1 className="mt-1 type-display text-ink">{t.today.title}</h1>
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => handleReadAloudToday(false)}
-              aria-pressed={isSpeaking}
-              className="inline-flex min-h-[48px] items-center gap-2 rounded-full border border-border-subtle bg-card px-4 type-caption font-bold text-ink hover:bg-subtle"
-            >
-              {isSpeaking ? (
-                <VolumeX className="h-4 w-4 text-primary" aria-hidden="true" />
-              ) : (
-                <Volume2 className="h-4 w-4 text-primary" aria-hidden="true" />
-              )}
-              <span>{isSpeaking ? t.today.stopReading : t.today.readAloud}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={fastForwardOneHour}
-              className="inline-flex min-h-[48px] items-center gap-2 rounded-full border border-border-subtle bg-card px-4 type-caption font-bold text-ink hover:bg-subtle"
-            >
-              <FastForward className="h-4 w-4 text-primary" aria-hidden="true" />
-              <span>{t.today.fastForward}</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={fastForwardOneHour}
+            className="inline-flex min-h-[48px] items-center gap-2 rounded-full border border-border-subtle bg-card px-4 type-caption font-bold text-ink hover:bg-subtle"
+          >
+            <FastForward className="h-4 w-4 text-primary" aria-hidden="true" />
+            <span>{t.today.fastForward}</span>
+          </button>
         </div>
 
         {speechNotice && (
@@ -362,15 +282,24 @@ export function TodayPage() {
             className="flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-border-subtle bg-subtle px-4 py-3 type-caption font-bold text-ink"
           >
             <span>{speechNotice}</span>
-            {showEnglishVoiceFallback && (
+            <div className="flex flex-wrap items-center gap-2">
+              {canFallbackToEnglish && (
+                <button
+                  type="button"
+                  onClick={() => void readFallbackInEnglish()}
+                  className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-border-subtle bg-card px-4 type-caption font-bold text-ink hover:bg-canvas"
+                >
+                  Read in English
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => handleReadAloudToday(true)}
-                className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-border-subtle bg-card px-4 type-caption font-bold text-ink hover:bg-canvas"
+                onClick={dismissNotice}
+                className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-border-subtle bg-canvas px-4 type-caption font-bold text-muted hover:bg-card"
               >
-                Read in English voice instead
+                Dismiss
               </button>
-            )}
+            </div>
           </div>
         )}
       </div>
@@ -398,12 +327,38 @@ export function TodayPage() {
               </div>
             </div>
 
-            <Link
-              to="/app/safety"
-              className="inline-flex min-h-[48px] shrink-0 items-center justify-center rounded-full border border-current/30 bg-card px-5 type-caption font-bold text-ink no-underline hover:bg-canvas"
-            >
-              {t.today.openSafetyWarnings}
-            </Link>
+            <div className="flex flex-wrap items-center gap-2">
+              {safetyBanner.canListen && topUrgentReason && safetyResult && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void speak('today-warning', (lang) =>
+                      buildWarningSpeechText(
+                        topUrgentReason,
+                        safetyResult.backendReachable,
+                        lang,
+                      ),
+                    )
+                  }
+                  aria-pressed={speakingId === 'today-warning'}
+                  className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-current/30 bg-card px-4 type-caption font-bold text-ink hover:bg-canvas"
+                >
+                  {speakingId === 'today-warning' ? (
+                    <VolumeX className="h-4 w-4 text-primary" aria-hidden="true" />
+                  ) : (
+                    <Volume2 className="h-4 w-4 text-primary" aria-hidden="true" />
+                  )}
+                  <span>{speakingId === 'today-warning' ? 'Stop' : 'Listen'}</span>
+                </button>
+              )}
+
+              <Link
+                to="/app/safety"
+                className="inline-flex min-h-[48px] shrink-0 items-center justify-center rounded-full border border-current/30 bg-card px-5 type-caption font-bold text-ink no-underline hover:bg-canvas"
+              >
+                {t.today.openSafetyWarnings}
+              </Link>
+            </div>
           </div>
         </section>
       )}
@@ -413,7 +368,32 @@ export function TodayPage() {
         aria-labelledby="next-dose-heading"
         className="rounded-[28px] border border-border-subtle bg-subtle p-6 sm:p-7"
       >
-        <p className="type-caption font-bold text-primary">{t.today.whatToTakeNow}</p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="type-caption font-bold text-primary">{t.today.whatToTakeNow}</p>
+
+          <button
+            type="button"
+            onClick={() =>
+              void speak('next-dose-card', (lang) =>
+                buildNextDoseAndWarningSpeech(
+                  activeProfile.shortName,
+                  nextDoseState?.dose ?? null,
+                  safetyResult,
+                  lang,
+                ),
+              )
+            }
+            aria-pressed={speakingId === 'next-dose-card'}
+            className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-border-subtle bg-card px-4 type-caption font-bold text-ink hover:bg-canvas"
+          >
+            {speakingId === 'next-dose-card' ? (
+              <VolumeX className="h-4 w-4 text-primary" aria-hidden="true" />
+            ) : (
+              <Volume2 className="h-4 w-4 text-primary" aria-hidden="true" />
+            )}
+            <span>{speakingId === 'next-dose-card' ? 'Stop' : 'Listen'}</span>
+          </button>
+        </div>
 
         {nextDoseState ? (
           <div className="mt-3 space-y-5">
@@ -514,6 +494,8 @@ export function TodayPage() {
                     const { dose } = state;
                     const isTaken = state.status === 'taken';
                     const isTicking = recentlyTakenId === dose.id;
+                    const doseSpeechId = `dose-${dose.id}`;
+                    const isReadingThisDose = speakingId === doseSpeechId;
 
                     return (
                       <article
@@ -531,15 +513,34 @@ export function TodayPage() {
                               <p className="type-caption font-bold text-primary">
                                 {dose.timeLabel}
                               </p>
-                              <StatusBadge
-                                status={state.status}
-                                label={formatStatusLabel(
-                                  state.status,
-                                  state.log?.displayTime,
-                                  state.overdueMinutes,
-                                  dose.timeLabel,
-                                )}
-                              />
+                              <div className="flex flex-wrap items-center gap-2">
+                                <StatusBadge
+                                  status={state.status}
+                                  label={formatStatusLabel(
+                                    state.status,
+                                    state.log?.displayTime,
+                                    state.overdueMinutes,
+                                    dose.timeLabel,
+                                  )}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void speak(doseSpeechId, (lang) =>
+                                      buildDoseSpeechText(activeProfile.shortName, dose, lang),
+                                    )
+                                  }
+                                  aria-pressed={isReadingThisDose}
+                                  className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-3.5 type-caption font-bold text-ink hover:bg-subtle"
+                                >
+                                  {isReadingThisDose ? (
+                                    <VolumeX className="h-4 w-4 text-primary" aria-hidden="true" />
+                                  ) : (
+                                    <Volume2 className="h-4 w-4 text-primary" aria-hidden="true" />
+                                  )}
+                                  <span>{isReadingThisDose ? 'Stop' : 'Listen'}</span>
+                                </button>
+                              </div>
                             </div>
 
                             <h4 className="font-display text-[1.375rem] font-semibold leading-tight tracking-[-0.015em] text-ink">

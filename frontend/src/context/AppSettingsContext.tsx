@@ -28,7 +28,9 @@ export interface LanguageOption {
   statusNote: string;
 }
 
-export const LANGUAGE_OPTIONS: LanguageOption[] = [
+export const ENABLE_EXTENDED_INDIC_LANGUAGES = false;
+
+const CORE_LANGUAGE_OPTIONS: LanguageOption[] = [
   { code: 'en', label: 'English', nativeLabel: 'English', statusNote: 'Active' },
   {
     code: 'hi',
@@ -42,6 +44,9 @@ export const LANGUAGE_OPTIONS: LanguageOption[] = [
     nativeLabel: 'मराठी',
     statusNote: 'Today, Safety & Emergency (draft)',
   },
+];
+
+const EXTENDED_LANGUAGE_OPTIONS: LanguageOption[] = [
   { code: 'bn', label: 'Bengali', nativeLabel: 'বাংলা', statusNote: 'Today, Safety & Emergency (draft)' },
   { code: 'te', label: 'Telugu', nativeLabel: 'తెలుగు', statusNote: 'Today, Safety & Emergency (draft)' },
   { code: 'ta', label: 'Tamil', nativeLabel: 'தமிழ்', statusNote: 'Today, Safety & Emergency (draft)' },
@@ -50,6 +55,10 @@ export const LANGUAGE_OPTIONS: LanguageOption[] = [
   { code: 'ml', label: 'Malayalam', nativeLabel: 'മലയാളം', statusNote: 'Today, Safety & Emergency (draft)' },
   { code: 'pa', label: 'Punjabi', nativeLabel: 'ਪੰਜਾਬੀ', statusNote: 'Today, Safety & Emergency (draft)' },
 ];
+
+export const LANGUAGE_OPTIONS: LanguageOption[] = ENABLE_EXTENDED_INDIC_LANGUAGES
+  ? [...CORE_LANGUAGE_OPTIONS, ...EXTENDED_LANGUAGE_OPTIONS]
+  : CORE_LANGUAGE_OPTIONS;
 
 const SUPPORTED_LANGUAGE_CODES = new Set<string>(LANGUAGE_OPTIONS.map((item) => item.code));
 

@@ -120,3 +120,11 @@
   - `run_evaluation.py`: **10 / 10 passed**, Red precision **100.0%**, Red recall **100.0%**, False greens **0**, Unknown handled as grey **4 / 4**, Average response time **0.072 ms**.
   - `pytest`: **12 / 12 passed**.
   - `npm run build` (`tsc -b && vite build`): **Passed** (0 errors).
+
+### Read-Aloud Fix & Language Selector Scope (Done)
+- Removed all whole-page DOM reading; all spoken text is now built strictly from structured data in `frontend/src/lib/speech.ts` (max 3 short sentences: `"[Name], it is time for [medicine], [food instruction]"` plus the single most urgent warning).
+- Added phonetic local-script mapping for demo medicine names in speech only (`frontend/src/i18n/speechMedicineNames.ts`) while keeping all on-screen medicine names in English.
+- Added `waitForVoices()` (`voiceschanged` listener) and set both `utterance.lang` and `utterance.voice`; when no voice exists for the active language, speech does not play and a clear message with a **"Read in English"** button is shown (`frontend/src/hooks/useSpeechFeedback.ts`).
+- Added small **Listen** buttons to the next-dose card, each day-path dose, Today's safety banner, and each warning on `SafetyPage`; updated top-bar **Listen** (`UtilityBar.tsx`) to read only the next dose and top warning.
+- Limited the Language selector to **English, Hindi, and Marathi** (`ENABLE_EXTENDED_INDIC_LANGUAGES = false` in `AppSettingsContext.tsx`), keeping `frontend/src/i18n/indic.ts` intact behind the flag.
+- Verified with `npm run build` (`tsc -b && vite build`) passing with 0 errors.

@@ -1,67 +1,49 @@
-import { useEffect, useState } from 'react';
 import { Globe, HelpCircle, PhoneCall, Volume2, VolumeX } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { LANGUAGE_OPTIONS, useAppSettings } from '../../context/AppSettingsContext';
-import { speakHumanText } from '../../lib/speech';
+import { useDemoFamily } from '../../context/DemoFamilyContext';
+import { useDoseLogs } from '../../context/DoseLogContext';
+import { useSafetyCheck } from '../../context/SafetyCheckContext';
+import { useSpeechFeedback } from '../../hooks/useSpeechFeedback';
+import { buildNextDoseAndWarningSpeech } from '../../lib/speech';
 
 interface UtilityBarProps {
   showBrand?: boolean;
 }
 
 export function UtilityBar({ showBrand = false }: UtilityBarProps) {
-  const { language, openLanguage, openHelp, openEmergency, announce } = useAppSettings();
-  const [isReading, setIsReading] = useState(false);
-  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    const load = () => setVoices(window.speechSynthesis.getVoices());
-    load();
-    window.speechSynthesis.addEventListener('voiceschanged', load);
-    return () => window.speechSynthesis.removeEventListener('voiceschanged', load);
-  }, []);
+  const { language, openLanguage, openHelp, openEmergency } = useAppSettings();
+  const { activeProfile } = useDemoFamily();
+  const { getTodayStatesForProfile } = useDoseLogs();
+  const { result: safetyResult } = useSafetyCheck();
+  const {
+    speakingId,
+    notice,
+    canFallbackToEnglish,
+    speak,
+    readFallbackInEnglish,
+    dismissNotice,
+  } = useSpeechFeedback();
 
   const currentLang =
     LANGUAGE_OPTIONS.find((item) => item.code === language) ?? LANGUAGE_OPTIONS[0];
+  const isReading = speakingId === 'topbar-summary';
 
-  const handleListen = () => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      announce('Read-aloud is not supported in this browser.');
-      return;
-    }
+  const handleTopBarListen = () => {
+    const states = getTodayStatesForProfile(activeProfile.id);
+    const nextState =
+      states.find(
+        (s) => s.status === 'missed' || s.status === 'pending' || s.status === 'snoozed',
+      ) ?? null;
 
-    if (isReading) {
-      window.speechSynthesis.cancel();
-      setIsReading(false);
-      announce('Stopped reading aloud.');
-      return;
-    }
-
-    const mainEl = document.getElementById('main-content');
-    const text =
-      mainEl?.innerText?.trim().slice(0, 600) ||
-      'Paracetamol medication safety and adherence assistant.';
-
-    const outcome = speakHumanText({
-      text,
-      language,
-      voices,
-      fallbackToEnglish: true,
-      onStart: (voiceName, usedFallback) => {
-        setIsReading(true);
-        announce(
-          usedFallback
-            ? `No ${currentLang.label} voice on this device. Reading with ${voiceName}.`
-            : `Reading aloud using ${voiceName}.`,
-        );
-      },
-      onEnd: () => setIsReading(false),
-      onError: () => setIsReading(false),
-    });
-
-    if (!outcome.started) {
-      announce(`No voice available on this device for ${currentLang.label}.`);
-    }
+    void speak('topbar-summary', (lang) =>
+      buildNextDoseAndWarningSpeech(
+        activeProfile.shortName,
+        nextState?.dose ?? null,
+        safetyResult,
+        lang,
+      ),
+    );
   };
 
   return (
@@ -111,7 +93,7 @@ export function UtilityBar({ showBrand = false }: UtilityBarProps) {
 
           <button
             type="button"
-            onClick={handleListen}
+            onClick={handleTopBarListen}
             aria-pressed={isReading}
             className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-border-subtle bg-card px-3.5 type-caption font-bold text-ink hover:bg-subtle"
           >
@@ -142,6 +124,34 @@ export function UtilityBar({ showBrand = false }: UtilityBarProps) {
           </button>
         </div>
       </div>
+
+      {notice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mx-auto mt-2 flex w-full max-w-6xl flex-wrap items-center justify-between gap-2.5 rounded-[20px] border border-border-subtle bg-subtle px-4 py-2.5 type-caption font-bold text-ink"
+        >
+          <span>{notice}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            {canFallbackToEnglish && (
+              <button
+                type="button"
+                onClick={() => void readFallbackInEnglish()}
+                className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-border-subtle bg-card px-4 type-caption font-bold text-ink hover:bg-canvas"
+              >
+                Read in English
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={dismissNotice}
+              className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-border-subtle bg-canvas px-4 type-caption font-bold text-muted hover:bg-card"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
     </header>
   );
 }

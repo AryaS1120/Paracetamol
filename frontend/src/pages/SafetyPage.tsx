@@ -5,10 +5,13 @@ import {
   HelpCircle,
   RefreshCw,
   ShieldAlert,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { useDemoFamily } from '../context/DemoFamilyContext';
 import { useSafetyCheck } from '../context/SafetyCheckContext';
 import { useAppSettings } from '../context/AppSettingsContext';
+import { useSpeechFeedback } from '../hooks/useSpeechFeedback';
 import type { ReasonSeverity, SafetyStatus } from '../lib/safetyApi';
 import {
   getTranslation,
@@ -16,6 +19,7 @@ import {
   translateSafetyReason,
 } from '../i18n';
 import type { AppTranslation } from '../i18n/en';
+import { buildWarningSpeechText } from '../lib/speech';
 
 function statusPalette(status: SafetyStatus | ReasonSeverity, t: AppTranslation) {
   if (status === 'red') {
@@ -54,6 +58,14 @@ export function SafetyPage() {
   const { activeProfile } = useDemoFamily();
   const { language } = useAppSettings();
   const { result, isLoading, refreshCheck } = useSafetyCheck();
+  const {
+    speakingId,
+    notice: speechNotice,
+    canFallbackToEnglish,
+    speak,
+    readFallbackInEnglish,
+    dismissNotice,
+  } = useSpeechFeedback();
   const t = getTranslation(language);
 
   const overall = result ? statusPalette(result.status, t) : null;
@@ -91,6 +103,34 @@ export function SafetyPage() {
           </Link>
         </div>
       </div>
+
+      {speechNotice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-border-subtle bg-subtle px-4 py-3 type-caption font-bold text-ink"
+        >
+          <span>{speechNotice}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            {canFallbackToEnglish && (
+              <button
+                type="button"
+                onClick={() => void readFallbackInEnglish()}
+                className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-border-subtle bg-card px-4 type-caption font-bold text-ink hover:bg-canvas"
+              >
+                Read in English
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={dismissNotice}
+              className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-border-subtle bg-canvas px-4 type-caption font-bold text-muted hover:bg-card"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Draft translation notice for Hindi / Marathi */}
       {showDraftNotice && (
@@ -157,6 +197,9 @@ export function SafetyPage() {
             {result.reasons.map((reason, idx) => {
               const palette = statusPalette(reason.severity, t);
               const localized = translateSafetyReason(reason, result.backendReachable, t);
+              const reasonSpeechId = `safety-reason-${idx}`;
+              const isReadingThis = speakingId === reasonSpeechId;
+
               return (
                 <article
                   key={`${reason.type}-${reason.title}-${idx}`}
@@ -184,11 +227,31 @@ export function SafetyPage() {
                       )}
                     </div>
 
-                    {reason.medicines.length > 0 && (
-                      <p className="type-caption font-bold text-ink">
-                        {reason.medicines.join(' + ')}
-                      </p>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {reason.medicines.length > 0 && (
+                        <p className="type-caption font-bold text-ink">
+                          {reason.medicines.join(' + ')}
+                        </p>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void speak(reasonSpeechId, (lang) =>
+                            buildWarningSpeechText(reason, result.backendReachable, lang),
+                          )
+                        }
+                        aria-pressed={isReadingThis}
+                        className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-current/30 bg-card px-4 type-caption font-bold text-ink hover:bg-canvas"
+                      >
+                        {isReadingThis ? (
+                          <VolumeX className="h-4 w-4 text-primary" aria-hidden="true" />
+                        ) : (
+                          <Volume2 className="h-4 w-4 text-primary" aria-hidden="true" />
+                        )}
+                        <span>{isReadingThis ? 'Stop' : 'Listen'}</span>
+                      </button>
+                    </div>
                   </div>
 
                   <h3 className="type-heading text-current">{localized.title}</h3>
