@@ -128,3 +128,17 @@
 - Added small **Listen** buttons to the next-dose card, each day-path dose, Today's safety banner, and each warning on `SafetyPage`; updated top-bar **Listen** (`UtilityBar.tsx`) to read only the next dose and top warning.
 - Limited the Language selector to **English, Hindi, and Marathi** (`ENABLE_EXTENDED_INDIC_LANGUAGES = false` in `AppSettingsContext.tsx`), keeping `frontend/src/i18n/indic.ts` intact behind the flag.
 - Verified with `npm run build` (`tsc -b && vite build`) passing with 0 errors.
+
+## Phase 5A-1: Login, Roles, Supabase RLS & Database Persistence (Done)
+- Restored all **9 prime Indian languages + English** in the Language selector (`ENABLE_EXTENDED_INDIC_LANGUAGES = true`).
+- Installed `@supabase/supabase-js` and added `frontend/src/lib/supabase.ts` reading `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (never a service key), plus `frontend/.env.example`.
+- Wrote SQL migration `supabase/migrations/001_phase5a_schema_and_rls.sql` creating `profiles`, `patient_profiles`, `medicines`, `dose_logs`, `families`, and `family_members` with Row Level Security enabled on every table:
+  - Own-row read/write policies for patients.
+  - Explicit read-only caregiver policies gated by `share_profile`, `share_medicines`, and `share_dose_logs` flags in `family_members`.
+  - Immutable `role` enforced by both RLS `WITH CHECK` and `enforce_immutable_role` trigger; public sign-up trigger whitelists `patient`, `caregiver`, `doctor` only (no `admin`).
+  - Zero patient-data policies for doctors yet.
+- Added `AuthContext.tsx` and `/auth` (`AuthPage.tsx`) for email/password sign-up and sign-in with role choice (`patient`, `caregiver`, `doctor`), plain-language errors, and one-tap **Guest Demo** preserved unchanged.
+- Added route guards (`RouteGuards.tsx`): `/app/*` for patients, caregivers, and guests; `/doctor/*` (`DoctorDashboardPage.tsx`) for doctors only; redirects for anyone in the wrong area.
+- Moved medicines, health profile updates, and dose logs for signed-in users to Supabase (`DemoFamilyContext.tsx`, `DoseLogContext.tsx`) while keeping guests on local demo data.
+- Added manual RLS verification checklist at `docs/RLS_TEST_PLAN.md`.
+- Verified with `npm run build` (`tsc -b && vite build`) passing with 0 errors.

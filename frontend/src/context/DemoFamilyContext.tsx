@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -12,8 +13,11 @@ import {
   type ProfileMedicine,
 } from '../data/demoProfiles';
 import { useAppSettings } from './AppSettingsContext';
+import { useAuth } from './AuthContext';
+import { supabase } from '../lib/supabase';
 
 interface DemoFamilyContextValue {
+  isSignedInMode: boolean;
   profiles: PatientProfile[];
   activeProfile: PatientProfile;
   setActiveProfileId: (id: string) => void;
@@ -28,47 +32,218 @@ function formatMedicineLine(med: ProfileMedicine): string {
   return med.scheduleNote ? `${med.name} — ${med.scheduleNote}` : med.name;
 }
 
+function buildEmptySignedInProfile(
+  userId: string,
+  fullName: string,
+  role: string,
+): PatientProfile {
+  const shortName = fullName.trim().split(' ')[0] || 'You';
+  return {
+    id: userId,
+    shortName,
+    fullName: fullName || shortName,
+    age: 0,
+    roleLabel: role === 'caregiver' ? 'Caregiver' : 'Patient',
+    isChildManaged: false,
+    city: '',
+    bloodGroup: '',
+    weightKg: '',
+    allergies: [],
+    conditions: [],
+    kidneyNotes: '',
+    liverNotes: '',
+    medicines: [],
+    currentMedicines: [],
+    emergencyContactName: '',
+    emergencyContactRelation: '',
+    emergencyContactPhone: '',
+  };
+}
+
 export function DemoFamilyProvider({ children }: { children: ReactNode }) {
   const { announce } = useAppSettings();
-  const [profiles, setProfiles] = useState<PatientProfile[]>(INITIAL_DEMO_PROFILES);
-  const [activeId, setActiveId] = useState<string>(INITIAL_DEMO_PROFILES[0].id);
+  const { user, profile: authProfile, role } = useAuth();
 
-  const activeProfile = useMemo(
-    () => profiles.find((p) => p.id === activeId) ?? profiles[0],
-    [profiles, activeId],
+  const isSignedInMode = Boolean(user && supabase && role !== 'doctor');
+
+  const [demoProfiles, setDemoProfiles] = useState<PatientProfile[]>(INITIAL_DEMO_PROFILES);
+  const [activeDemoId, setActiveDemoId] = useState<string>(INITIAL_DEMO_PROFILES[0].id);
+
+  const [signedInProfile, setSignedInProfile] = useState<PatientProfile | null>(null);
+
+  // Load signed-in user's profile & medicines from Supabase
+  useEffect(() => {
+    if (!isSignedInMode || !user || !supabase) {
+      setSignedInProfile(null);
+      return;
+    }
+
+    let cancelled = false;
+    const base = buildEmptySignedInProfile(
+      user.id,
+      authProfile?.full_name || user.email?.split('@')[0] || 'You',
+      role || 'patient',
+    );
+    setSignedInProfile(base);
+
+    void (async () => {
+      const [{ data: healthRow }, { data: medRows }] = await Promise.all([
+        supabase
+          .from('patient_profiles')
+          .select('*')
+          .eq('user_id', user.id)
+          .maybeSingle(),
+        supabase
+          .from('medicines')
+          .select('id, name, schedule_note, resolved_ingredient')
+          .eq('patient_user_id', user.id)
+          .order('created_at', { ascending: true }),
+      ]);
+
+      if (cancelled) return;
+
+      const medicines: ProfileMedicine[] = (medRows ?? []).map((row) => ({
+        id: String(row.id),
+        name: String(row.name),
+        scheduleNote: String(row.schedule_note || ''),
+        resolvedIngredient: (row.resolved_ingredient as string | null) ?? null,
+      }));
+
+      setSignedInProfile({
+        ...base,
+        age: typeof healthRow?.age === 'number' ? healthRow.age : 0,
+        city: String(healthRow?.city || ''),
+        bloodGroup: String(healthRow?.blood_group || ''),
+        weightKg: String(healthRow?.weight_kg || ''),
+        allergies: Array.isArray(healthRow?.allergies) ? (healthRow.allergies as string[]) : [],
+        conditions: Array.isArray(healthRow?.conditions) ? (healthRow.conditions as string[]) : [],
+        kidneyNotes: String(healthRow?.kidney_notes || ''),
+        liverNotes: String(healthRow?.liver_notes || ''),
+        emergencyContactName: String(healthRow?.emergency_contact_name || ''),
+        emergencyContactRelation: String(healthRow?.emergency_contact_relation || ''),
+        emergencyContactPhone: String(healthRow?.emergency_contact_phone || ''),
+        medicines,
+        currentMedicines: medicines.map(formatMedicineLine),
+      });
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isSignedInMode, user, authProfile?.full_name, role]);
+
+  const profiles = useMemo(
+    () => (isSignedInMode && signedInProfile ? [signedInProfile] : demoProfiles),
+    [isSignedInMode, signedInProfile, demoProfiles],
   );
+
+  const activeProfile = useMemo(() => {
+    if (isSignedInMode && signedInProfile) return signedInProfile;
+    return demoProfiles.find((p) => p.id === activeDemoId) ?? demoProfiles[0];
+  }, [isSignedInMode, signedInProfile, demoProfiles, activeDemoId]);
 
   const setActiveProfileId = useCallback(
     (id: string) => {
-      const target = profiles.find((p) => p.id === id);
+      if (isSignedInMode) return;
+      const target = demoProfiles.find((p) => p.id === id);
       if (!target) return;
-      setActiveId(id);
+      setActiveDemoId(id);
       announce(`Switched active profile to ${target.shortName}, age ${target.age}.`);
     },
-    [profiles, announce],
+    [isSignedInMode, demoProfiles, announce],
   );
 
   const updateActiveProfile = useCallback(
     (updates: Partial<PatientProfile>) => {
-      setProfiles((prev) =>
+      if (isSignedInMode && user && supabase) {
+        const client = supabase;
+        setSignedInProfile((prev) => {
+          if (!prev) return prev;
+          const next = { ...prev, ...updates };
+          void client.from('patient_profiles').upsert(
+            {
+              user_id: user.id,
+              blood_group: next.bloodGroup,
+              weight_kg: next.weightKg,
+              allergies: next.allergies,
+              conditions: next.conditions,
+              kidney_notes: next.kidneyNotes,
+              liver_notes: next.liverNotes,
+              emergency_contact_name: next.emergencyContactName,
+              emergency_contact_relation: next.emergencyContactRelation,
+              emergency_contact_phone: next.emergencyContactPhone,
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: 'user_id' },
+          );
+          return next;
+        });
+        announce('Health profile saved to your account.');
+        return;
+      }
+
+      setDemoProfiles((prev) =>
         prev.map((profile) =>
-          profile.id === activeId ? { ...profile, ...updates } : profile,
+          profile.id === activeDemoId ? { ...profile, ...updates } : profile,
         ),
       );
       announce('Health profile updated (demo data).');
     },
-    [activeId, announce],
+    [isSignedInMode, user, activeDemoId, announce],
   );
 
   const addMedicineToActiveProfile = useCallback(
     (medicine: Omit<ProfileMedicine, 'id'>) => {
+      if (isSignedInMode && user && supabase) {
+        const tempId = `temp-${Date.now()}`;
+        const optimistic: ProfileMedicine = { ...medicine, id: tempId };
+
+        setSignedInProfile((prev) => {
+          if (!prev) return prev;
+          const nextMeds = [...prev.medicines, optimistic];
+          return {
+            ...prev,
+            medicines: nextMeds,
+            currentMedicines: nextMeds.map(formatMedicineLine),
+          };
+        });
+
+        void supabase
+          .from('medicines')
+          .insert({
+            patient_user_id: user.id,
+            name: medicine.name,
+            schedule_note: medicine.scheduleNote,
+            resolved_ingredient: medicine.resolvedIngredient ?? null,
+          })
+          .select('id')
+          .single()
+          .then(({ data }) => {
+            if (!data?.id) return;
+            setSignedInProfile((prev) => {
+              if (!prev) return prev;
+              const nextMeds = prev.medicines.map((m) =>
+                m.id === tempId ? { ...m, id: String(data.id) } : m,
+              );
+              return {
+                ...prev,
+                medicines: nextMeds,
+                currentMedicines: nextMeds.map(formatMedicineLine),
+              };
+            });
+          });
+
+        announce(`Saved ${medicine.name} to your account.`);
+        return;
+      }
+
       const newEntry: ProfileMedicine = {
         ...medicine,
-        id: `${activeId}-med-${Date.now()}`,
+        id: `${activeDemoId}-med-${Date.now()}`,
       };
-      setProfiles((prev) =>
+      setDemoProfiles((prev) =>
         prev.map((profile) => {
-          if (profile.id !== activeId || profile.isChildManaged) return profile;
+          if (profile.id !== activeDemoId || profile.isChildManaged) return profile;
           const nextMedicines = [...profile.medicines, newEntry];
           return {
             ...profile,
@@ -79,14 +254,37 @@ export function DemoFamilyProvider({ children }: { children: ReactNode }) {
       );
       announce(`Added ${medicine.name} to ${activeProfile.shortName}'s medicines.`);
     },
-    [activeId, activeProfile.shortName, announce],
+    [isSignedInMode, user, activeDemoId, activeProfile.shortName, announce],
   );
 
   const removeMedicineFromActiveProfile = useCallback(
     (medicineId: string) => {
-      setProfiles((prev) =>
+      if (isSignedInMode && user && supabase) {
+        setSignedInProfile((prev) => {
+          if (!prev) return prev;
+          const nextMeds = prev.medicines.filter((m) => m.id !== medicineId);
+          return {
+            ...prev,
+            medicines: nextMeds,
+            currentMedicines: nextMeds.map(formatMedicineLine),
+          };
+        });
+
+        if (!medicineId.startsWith('temp-')) {
+          void supabase
+            .from('medicines')
+            .delete()
+            .eq('id', medicineId)
+            .eq('patient_user_id', user.id);
+        }
+
+        announce('Removed medicine from your account.');
+        return;
+      }
+
+      setDemoProfiles((prev) =>
         prev.map((profile) => {
-          if (profile.id !== activeId || profile.isChildManaged) return profile;
+          if (profile.id !== activeDemoId || profile.isChildManaged) return profile;
           const nextMedicines = profile.medicines.filter((m) => m.id !== medicineId);
           return {
             ...profile,
@@ -97,11 +295,12 @@ export function DemoFamilyProvider({ children }: { children: ReactNode }) {
       );
       announce('Removed medicine from list.');
     },
-    [activeId, announce],
+    [isSignedInMode, user, activeDemoId, announce],
   );
 
   const value = useMemo<DemoFamilyContextValue>(
     () => ({
+      isSignedInMode,
       profiles,
       activeProfile,
       setActiveProfileId,
@@ -110,6 +309,7 @@ export function DemoFamilyProvider({ children }: { children: ReactNode }) {
       removeMedicineFromActiveProfile,
     }),
     [
+      isSignedInMode,
       profiles,
       activeProfile,
       setActiveProfileId,

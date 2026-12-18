@@ -28,7 +28,7 @@ export interface LanguageOption {
   statusNote: string;
 }
 
-export const ENABLE_EXTENDED_INDIC_LANGUAGES = false;
+export const ENABLE_EXTENDED_INDIC_LANGUAGES = true;
 
 const CORE_LANGUAGE_OPTIONS: LanguageOption[] = [
   { code: 'en', label: 'English', nativeLabel: 'English', statusNote: 'Active' },

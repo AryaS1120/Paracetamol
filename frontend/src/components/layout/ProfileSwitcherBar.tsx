@@ -1,7 +1,40 @@
+import { Link, useNavigate } from 'react-router-dom';
 import { useDemoFamily } from '../../context/DemoFamilyContext';
+import { useAuth } from '../../context/AuthContext';
 
 export function ProfileSwitcherBar() {
-  const { profiles, activeProfile, setActiveProfileId } = useDemoFamily();
+  const navigate = useNavigate();
+  const { isSignedInMode, profiles, activeProfile, setActiveProfileId } = useDemoFamily();
+  const { user, role, signOut } = useAuth();
+
+  if (isSignedInMode && user) {
+    return (
+      <section
+        aria-label="Signed-in account"
+        className="print:hidden px-3 pt-3 sm:px-6"
+      >
+        <div className="mx-auto flex w-full max-w-4xl flex-wrap items-center justify-between gap-2 rounded-[28px] border border-border-subtle bg-subtle px-4 py-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="type-caption font-bold text-ink">{activeProfile.fullName}</span>
+            <span className="rounded-full bg-card border border-border-subtle px-3 py-0.5 type-caption font-bold capitalize text-primary">
+              {role || 'patient'}
+            </span>
+            <span className="type-caption text-muted">{user.email}</span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              void signOut().then(() => navigate('/', { replace: true }));
+            }}
+            className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-border-subtle bg-card px-4 type-caption font-bold text-ink hover:bg-canvas"
+          >
+            Sign out
+          </button>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section
@@ -40,9 +73,17 @@ export function ProfileSwitcherBar() {
           })}
         </div>
 
-        <span className="inline-flex items-center rounded-full border border-caution-fg/25 bg-caution-bg px-3 py-1 type-caption font-bold text-caution-fg">
-          Demo data
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="inline-flex items-center rounded-full border border-caution-fg/25 bg-caution-bg px-3 py-1 type-caption font-bold text-caution-fg">
+            Demo data
+          </span>
+          <Link
+            to="/auth"
+            className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-border-subtle bg-card px-4 type-caption font-bold text-ink no-underline hover:bg-canvas"
+          >
+            Sign in
+          </Link>
+        </div>
       </div>
     </section>
   );

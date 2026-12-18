@@ -97,7 +97,6 @@ const FEATURE_TABS: FeatureTab[] = [
 export function LandingPage() {
   const { enterGuestDemo, announcement } = useAppSettings();
   const [activeTabIndex, setActiveTabIndex] = useState(0);
-  const [signInNoteOpen, setSignInNoteOpen] = useState(false);
 
   const activeTab = FEATURE_TABS[activeTabIndex];
 
@@ -148,28 +147,13 @@ export function LandingPage() {
                 >
                   Try the demo
                 </Link>
-                <button
-                  type="button"
-                  onClick={() => setSignInNoteOpen((prev) => !prev)}
-                  aria-expanded={signInNoteOpen}
-                  className="inline-flex min-h-[56px] items-center justify-center rounded-full border border-border-subtle bg-card px-7 type-body font-bold text-ink hover:bg-subtle"
+                <Link
+                  to="/auth"
+                  className="inline-flex min-h-[56px] items-center justify-center rounded-full border border-border-subtle bg-card px-7 type-body font-bold text-ink no-underline hover:bg-subtle"
                 >
                   Sign in
-                </button>
+                </Link>
               </div>
-
-              {signInNoteOpen && (
-                <div
-                  role="status"
-                  className="max-w-[56ch] rounded-[20px] border border-border-subtle bg-card p-4 type-caption text-muted"
-                >
-                  Sign-in with phone OTP, email, or Google opens in a later phase. Use{' '}
-                  <Link to="/app/today" onClick={enterGuestDemo} className="font-bold text-primary underline">
-                    Try the demo
-                  </Link>{' '}
-                  to explore the full guest family right away.
-                </div>
-              )}
 
               <p className="max-w-[56ch] type-caption text-muted">
                 Guest demo opens in one tap with sample Pune family data. No sign-up needed.
