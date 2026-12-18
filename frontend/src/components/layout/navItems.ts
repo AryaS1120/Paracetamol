@@ -14,9 +14,9 @@ export interface NavItem {
 }
 
 export const PRIMARY_NAV_ITEMS: NavItem[] = [
-  { to: '/today', label: 'Today', icon: CalendarClock },
-  { to: '/medicines', label: 'Medicines', icon: Pill },
-  { to: '/safety', label: 'Safety', icon: ShieldAlert },
-  { to: '/family', label: 'Family', icon: Users },
-  { to: '/all', label: 'All', icon: LayoutGrid },
+  { to: '/app/today', label: 'Today', icon: CalendarClock },
+  { to: '/app/medicines', label: 'Medicines', icon: Pill },
+  { to: '/app/safety', label: 'Safety', icon: ShieldAlert },
+  { to: '/app/family', label: 'Family', icon: Users },
+  { to: '/app/all', label: 'All', icon: LayoutGrid },
 ];

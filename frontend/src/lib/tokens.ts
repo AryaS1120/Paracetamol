@@ -3,7 +3,7 @@ export const DESIGN_TOKENS = {
     canvas: '#FBF7F0',
     card: '#FFFFFF',
     subtle: '#F3ECE1',
-    borderSubtle: '#E2D8C8',
+    borderSubtle: '#E8DFD2',
     ink: '#231C17',
     muted: '#5C5048',
     primary: '#A84B2B',
@@ -23,7 +23,8 @@ export const DESIGN_TOKENS = {
     bodyLargePx: 22,
     mainButtonMinHeightPx: 56,
     secondaryButtonMinHeightPx: 48,
-    cardRadiusPx: 24,
+    cardRadiusPx: 28,
+    inputRadiusPx: 16,
   },
 } as const;
 

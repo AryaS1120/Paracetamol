@@ -24,8 +24,19 @@
 - Expanded the Language picker to English + 9 prime Indian languages (Hindi, Marathi, Bengali, Telugu, Tamil, Gujarati, Kannada, Malayalam, Punjabi).
 - Verified with `npm run build` (`tsc -b && vite build`) passing with 0 errors.
 
+### Step 3 — `/app/*` Routes, Child Profile Guard, Today Screen & Design Pass (Done)
+- Moved all patient routes under `/app/*` (`/app/today`, `/app/profile`, `/app/card`, `/app/medicines`, `/app/safety`, `/app/family`, `/app/all`), keeping `/doctor/*` and `/admin/*` reserved for later phases.
+- On Aarav's child profile (`/app/profile`), replaced the Edit button with a **"Parent only — managed by a parent"** notice.
+- Built the complete **Today** screen (`/app/today`, `frontend/src/pages/TodayPage.tsx`) with guest demo data (`demoDoses.ts` + inline SVG `PillPicture.tsx`):
+  - Patient summary card at the top with name, age, allergies, "Demo data" pill, and "View my health profile" button.
+  - One demo warning banner per profile (e.g., Warfarin + Ibuprofen clash for Aaji, with color + icon + plain words + link to `/app/safety`).
+  - Next-dose card ("What to take now") with pill picture, time, food instruction, `56px` **"I took it"** button, plus **Snooze 15 min** and **Skip** buttons.
+  - Morning-to-night vertical **Day path** timeline with status badges and gentle tap-tick animation (`prefers-reduced-motion` safe).
+  - **Undo toast** after every action (`I took it`, `Snooze`, `Skip`) with polite live-region announcements.
+- Completed the **Design quality pass** across tokens, floating solid-cream navbar (`1px` `#E8DFD2` hairline borders, no frosted glass), 4-size type scale (`Fraunces` tight `1.05` line-height headings + `Atkinson Hyperlegible`), `28px` card radius / `16px` inputs / pill buttons, asymmetric layouts, warm Pune-friendly copy (no banned buzzwords, no emoji, no exclamation marks), and Landing hero with an `"Add licensed photo"` card beside the headline on solid cream.
+- Verified with `npm run build` (`tsc -b && vite build`) passing with 0 errors.
+
 ### Remaining in Phase 1
-- [ ] Step 3: Today screen with guest demo data
 - [ ] Step 4: All screen with grouped tiles and search
-- [ ] Step 5: Landing page
+- [ ] Step 5: Landing page (tabbed feature section if needed & final review)
 - [ ] Step 6: Placeholder tab pages, automated WCAG contrast check, and Lighthouse accessibility check (95+)

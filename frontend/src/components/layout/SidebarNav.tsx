@@ -13,10 +13,10 @@ export function SidebarNav() {
       <div className="flex h-full flex-col p-5">
         <Link
           to="/"
-          className="inline-flex min-h-[48px] items-center gap-2.5 rounded-2xl px-2 font-display text-2xl font-semibold text-ink no-underline"
+          className="inline-flex min-h-[48px] items-center gap-2.5 rounded-full px-2 font-display text-[1.375rem] font-semibold tracking-[-0.02em] text-ink no-underline"
         >
           <span
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-primary text-base font-bold text-on-primary"
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-primary type-body font-bold text-on-primary"
             aria-hidden="true"
           >
             P
@@ -25,8 +25,8 @@ export function SidebarNav() {
         </Link>
 
         {isGuestDemo && (
-          <div className="mt-3 rounded-2xl border border-caution-fg/20 bg-caution-bg px-3.5 py-2 text-xs font-bold text-caution-fg">
-            Demo data active
+          <div className="mt-4 inline-flex self-start rounded-full border border-caution-fg/25 bg-caution-bg px-3.5 py-1.5 type-caption font-bold text-caution-fg">
+            Demo data
           </div>
         )}
 
@@ -37,7 +37,7 @@ export function SidebarNav() {
               to={to}
               className={({ isActive }) =>
                 [
-                  'inline-flex min-h-[52px] items-center gap-3 rounded-2xl px-4 text-base font-bold no-underline transition-colors',
+                  'inline-flex min-h-[52px] items-center gap-3 rounded-full px-4 type-body font-bold no-underline transition-colors',
                   isActive
                     ? 'bg-primary text-on-primary'
                     : 'text-ink hover:bg-subtle',
@@ -50,8 +50,8 @@ export function SidebarNav() {
           ))}
         </nav>
 
-        <p className="mt-6 border-t border-border-subtle pt-4 text-xs text-muted">
-          Supports healthcare professionals. Never replaces your doctor or pharmacist.
+        <p className="mt-6 border-t border-border-subtle pt-4 type-caption text-muted">
+          Supports doctors and pharmacists. Never replaces professional medical advice.
         </p>
       </div>
     </aside>

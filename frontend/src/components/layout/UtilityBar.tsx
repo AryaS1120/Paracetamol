@@ -8,13 +8,7 @@ interface UtilityBarProps {
 }
 
 export function UtilityBar({ showBrand = false }: UtilityBarProps) {
-  const {
-    language,
-    openLanguage,
-    openHelp,
-    openEmergency,
-    announce,
-  } = useAppSettings();
+  const { language, openLanguage, openHelp, openEmergency, announce } = useAppSettings();
   const [isReading, setIsReading] = useState(false);
 
   const currentLang =
@@ -49,15 +43,15 @@ export function UtilityBar({ showBrand = false }: UtilityBarProps) {
   };
 
   return (
-    <header className="sticky top-0 z-30 border-b border-border-subtle bg-canvas/95 backdrop-blur-xs print:hidden">
-      <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-6">
+    <header className="sticky top-0 z-30 px-3 pt-3 sm:px-6 print:hidden">
+      <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 rounded-[28px] border border-border-subtle bg-canvas px-3 py-2 sm:px-5">
         {showBrand ? (
           <Link
             to="/"
-            className="inline-flex min-h-[48px] items-center gap-2 rounded-full pr-2 font-display text-xl font-semibold text-ink no-underline"
+            className="inline-flex min-h-[48px] items-center gap-2.5 rounded-full pr-2 font-display text-[1.375rem] font-semibold tracking-[-0.02em] text-ink no-underline"
           >
             <span
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-sm font-bold text-on-primary"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-primary type-caption font-bold text-on-primary"
               aria-hidden="true"
             >
               P
@@ -67,10 +61,10 @@ export function UtilityBar({ showBrand = false }: UtilityBarProps) {
         ) : (
           <Link
             to="/"
-            className="inline-flex min-h-[48px] items-center gap-2 rounded-full pr-2 font-display text-lg font-semibold text-ink no-underline md:hidden"
+            className="inline-flex min-h-[48px] items-center gap-2 rounded-full pr-2 font-display text-[1.375rem] font-semibold tracking-[-0.02em] text-ink no-underline md:hidden"
           >
             <span
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-sm font-bold text-on-primary"
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-primary type-caption font-bold text-on-primary"
               aria-hidden="true"
             >
               P
@@ -87,7 +81,7 @@ export function UtilityBar({ showBrand = false }: UtilityBarProps) {
           <button
             type="button"
             onClick={openLanguage}
-            className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-border-subtle bg-card px-3 text-sm font-bold text-ink hover:bg-subtle"
+            className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-border-subtle bg-card px-3.5 type-caption font-bold text-ink hover:bg-subtle"
           >
             <Globe className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
             <span>{currentLang.code === 'en' ? 'Language' : currentLang.nativeLabel}</span>
@@ -97,7 +91,7 @@ export function UtilityBar({ showBrand = false }: UtilityBarProps) {
             type="button"
             onClick={handleListen}
             aria-pressed={isReading}
-            className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-border-subtle bg-card px-3 text-sm font-bold text-ink hover:bg-subtle"
+            className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-border-subtle bg-card px-3.5 type-caption font-bold text-ink hover:bg-subtle"
           >
             {isReading ? (
               <VolumeX className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
@@ -110,7 +104,7 @@ export function UtilityBar({ showBrand = false }: UtilityBarProps) {
           <button
             type="button"
             onClick={openHelp}
-            className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-border-subtle bg-card px-3 text-sm font-bold text-ink hover:bg-subtle"
+            className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-border-subtle bg-card px-3.5 type-caption font-bold text-ink hover:bg-subtle"
           >
             <HelpCircle className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
             <span>Help</span>
@@ -119,7 +113,7 @@ export function UtilityBar({ showBrand = false }: UtilityBarProps) {
           <button
             type="button"
             onClick={openEmergency}
-            className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-danger-fg/25 bg-danger-bg px-3.5 text-sm font-bold text-danger-fg hover:bg-danger-bg/80"
+            className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-danger-fg/30 bg-danger-bg px-4 type-caption font-bold text-danger-fg hover:bg-danger-bg/85"
           >
             <PhoneCall className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Emergency</span>

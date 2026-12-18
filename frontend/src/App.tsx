@@ -2,14 +2,11 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppSettingsProvider } from './context/AppSettingsContext';
 import { DemoFamilyProvider } from './context/DemoFamilyContext';
 import { AppShell } from './components/layout/AppShell';
-import {
-  AllStubPage,
-  LandingStubPage,
-  StepPlaceholderPage,
-  TodayStubPage,
-} from './pages/StepPlaceholders';
+import { LandingPage } from './pages/LandingPage';
+import { TodayPage } from './pages/TodayPage';
 import { HealthProfilePage } from './pages/HealthProfilePage';
 import { EmergencyCardPage } from './pages/EmergencyCardPage';
+import { AllStubPage, StepPlaceholderPage } from './pages/StepPlaceholders';
 
 export function App() {
   return (
@@ -17,43 +14,52 @@ export function App() {
       <DemoFamilyProvider>
         <BrowserRouter>
           <Routes>
-            <Route path="/" element={<LandingStubPage />} />
-            <Route element={<AppShell />}>
-              <Route path="/today" element={<TodayStubPage />} />
-              <Route path="/profile" element={<HealthProfilePage />} />
-              <Route path="/card" element={<EmergencyCardPage />} />
+            <Route path="/" element={<LandingPage />} />
+
+            {/* Patient app routes under /app/* (reserving /doctor/* and /admin/* for later phases) */}
+            <Route path="/app" element={<AppShell />}>
+              <Route index element={<Navigate to="/app/today" replace />} />
+              <Route path="today" element={<TodayPage />} />
+              <Route path="profile" element={<HealthProfilePage />} />
+              <Route path="card" element={<EmergencyCardPage />} />
               <Route
-                path="/medicines"
+                path="medicines"
                 element={
                   <StepPlaceholderPage
                     title="Medicines"
-                    stepLabel="Placeholder · Full logic in Phase 2"
-                    summary="Your medicine list and add-medicine flow will live here."
+                    stepLabel="Phase 2"
+                    summary="Your medicine list and add-medicine confirmation flow will live here."
                   />
                 }
               />
               <Route
-                path="/safety"
+                path="safety"
                 element={
                   <StepPlaceholderPage
-                    title="Safety"
-                    stepLabel="Placeholder · Full logic in Phase 2"
+                    title="Safety warnings"
+                    stepLabel="Phase 2"
                     summary="Rule-based safety warnings with What, Why, What to do, and source citations will live here."
                   />
                 }
               />
               <Route
-                path="/family"
+                path="family"
                 element={
                   <StepPlaceholderPage
-                    title="Family"
-                    stepLabel="Placeholder · Full logic in Phase 3"
+                    title="Family and caregivers"
+                    stepLabel="Phase 3"
                     summary="Caregiver dashboard, missed-dose alerts, and sharing permissions will live here."
                   />
                 }
               />
-              <Route path="/all" element={<AllStubPage />} />
+              <Route path="all" element={<AllStubPage />} />
             </Route>
+
+            {/* Convenience redirects for earlier root links */}
+            <Route path="/today" element={<Navigate to="/app/today" replace />} />
+            <Route path="/profile" element={<Navigate to="/app/profile" replace />} />
+            <Route path="/card" element={<Navigate to="/app/card" replace />} />
+            <Route path="/all" element={<Navigate to="/app/all" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </BrowserRouter>

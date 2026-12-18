@@ -3,7 +3,7 @@
   --bg-canvas: #fbf7f0;
   --bg-card: #ffffff;
   --bg-subtle: #f3ece1;
-  --border-subtle: #e2d8c8;
+  --border-subtle: #e8dfd2;
   --text-ink: #231c17;
   --text-muted: #5c5048;
 
@@ -22,16 +22,19 @@
   --status-unknown-fg: #47505a;
   --status-unknown-bg: #eceef1;
 
-  /* Shape & elevation */
-  --radius-card: 24px;
+  /* Shape */
+  --radius-card: 28px;
   --radius-control: 16px;
   --radius-pill: 9999px;
-  --shadow-card: 0 2px 12px rgba(35, 28, 23, 0.05);
 
-  /* Typography */
+  /* Typography — strictly 4 sizes across the app */
   --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
   --font-sans: 'Atkinson Hyperlegible', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
   --text-base: 18px;
+  --type-display: clamp(2rem, 4.2vw, 3rem);
+  --type-heading: 1.375rem;
+  --type-body: 1rem;
+  --type-caption: 0.8125rem;
 }
 
 :root[data-text-size='large'] {

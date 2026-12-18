@@ -54,15 +54,15 @@ export function BottomSheet({
         aria-modal="true"
         aria-labelledby="sheet-title"
         aria-describedby={description ? 'sheet-description' : undefined}
-        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-[24px] border border-border-subtle bg-card p-5 shadow-card sm:rounded-[24px] sm:p-6"
+        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-[28px] border border-border-subtle bg-card p-6 sm:rounded-[28px]"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 id="sheet-title" className="font-display text-2xl font-semibold text-ink">
+            <h2 id="sheet-title" className="type-heading text-ink">
               {title}
             </h2>
             {description && (
-              <p id="sheet-description" className="mt-1 text-sm text-muted">
+              <p id="sheet-description" className="mt-1 max-w-[60ch] type-caption text-muted">
                 {description}
               </p>
             )}
@@ -71,7 +71,7 @@ export function BottomSheet({
             ref={closeButtonRef}
             type="button"
             onClick={onClose}
-            className="inline-flex min-h-[48px] shrink-0 items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-4 text-sm font-bold text-ink hover:bg-subtle"
+            className="inline-flex min-h-[48px] shrink-0 items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-4 type-caption font-bold text-ink hover:bg-subtle"
           >
             <X className="h-5 w-5" aria-hidden="true" />
             <span>Close</span>

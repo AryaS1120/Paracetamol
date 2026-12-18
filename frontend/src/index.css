@@ -27,7 +27,6 @@
   --radius-card: var(--radius-card);
   --radius-control: var(--radius-control);
   --radius-pill: var(--radius-pill);
-  --shadow-card: var(--shadow-card);
 }
 
 @layer base {
@@ -45,6 +44,7 @@
     min-height: 100dvh;
     background-color: var(--bg-canvas);
     color: var(--text-ink);
+    font-size: var(--type-body);
     line-height: 1.5;
     overflow-x: hidden;
   }
@@ -54,13 +54,55 @@
   h3 {
     font-family: var(--font-display);
     color: var(--text-ink);
-    letter-spacing: -0.015em;
+    letter-spacing: -0.02em;
   }
 
   :focus-visible {
     outline: 3px solid var(--brand-primary);
     outline-offset: 2px;
   }
+}
+
+.type-display {
+  font-family: var(--font-display);
+  font-size: var(--type-display);
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+  font-weight: 600;
+}
+
+.type-heading {
+  font-family: var(--font-display);
+  font-size: var(--type-heading);
+  line-height: 1.18;
+  letter-spacing: -0.015em;
+  font-weight: 600;
+}
+
+.type-body {
+  font-size: var(--type-body);
+  line-height: 1.5;
+}
+
+.type-caption {
+  font-size: var(--type-caption);
+  line-height: 1.4;
+}
+
+@keyframes doseTickPop {
+  0% {
+    transform: scale(0.92);
+  }
+  55% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-dose-tick {
+  animation: doseTickPop 240ms ease-out;
 }
 
 @media (prefers-reduced-motion: reduce) {
