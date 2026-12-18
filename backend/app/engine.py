@@ -17,7 +17,6 @@ ReasonType = Literal[
     "empty",
 ]
 
-GREEN_MESSAGE = "No known problem found in our checked list"
 CONFIDENCE_THRESHOLD = 0.85
 
 # Severity rank for overall status precedence: red > yellow > grey > green
@@ -172,6 +171,13 @@ class SafetyRulesEngine:
                 )
                 self.allergy_groups.setdefault(ingredient, []).append(rule)
                 self.known_ingredients.add(ingredient)
+
+    def green_message(self) -> str:
+        pair_count = len(self.interactions)
+        return (
+            f"No known problem found in our checked list of {pair_count} pairs. "
+            "This is not a complete check."
+        )
 
     def _resolve_medicine(self, item: MedicineInputItem) -> ResolvedMedicine:
         norm = normalize_name(item.name)
@@ -374,7 +380,7 @@ class SafetyRulesEngine:
         if not reasons:
             return SafetyCheckResult(
                 status="green",
-                message=GREEN_MESSAGE,
+                message=self.green_message(),
                 reasons=[],
                 resolved_medicines=resolved,
             )
@@ -389,7 +395,7 @@ class SafetyRulesEngine:
             "red": "Do not take these together until you speak with your doctor or pharmacist.",
             "yellow": "Check with your doctor or pharmacist before taking these.",
             "grey": "We could not check every medicine. Confirm with your doctor or pharmacist.",
-            "green": GREEN_MESSAGE,
+            "green": self.green_message(),
         }
 
         return SafetyCheckResult(

@@ -1,4 +1,3 @@
-import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -8,12 +7,8 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { useDemoFamily } from '../context/DemoFamilyContext';
-import {
-  checkMedicinesSafety,
-  type ReasonSeverity,
-  type SafetyCheckResponse,
-  type SafetyStatus,
-} from '../lib/safetyApi';
+import { useSafetyCheck } from '../context/SafetyCheckContext';
+import type { ReasonSeverity, SafetyStatus } from '../lib/safetyApi';
 
 function statusPalette(status: SafetyStatus | ReasonSeverity) {
   if (status === 'red') {
@@ -50,31 +45,7 @@ function statusPalette(status: SafetyStatus | ReasonSeverity) {
 
 export function SafetyPage() {
   const { activeProfile } = useDemoFamily();
-  const [result, setResult] = useState<SafetyCheckResponse | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-
-  const medicineNamesKey = activeProfile.medicines.map((m) => m.name).join('|');
-  const allergiesKey = activeProfile.allergies.join('|');
-
-  const runCheck = useCallback(
-    async (signal?: AbortSignal) => {
-      setIsLoading(true);
-      const medNames = activeProfile.medicines.map((m) => m.name);
-      const response = await checkMedicinesSafety(medNames, activeProfile.allergies, signal);
-      if (!signal?.aborted) {
-        setResult(response);
-        setIsLoading(false);
-      }
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [activeProfile.id, medicineNamesKey, allergiesKey],
-  );
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void runCheck(controller.signal);
-    return () => controller.abort();
-  }, [runCheck]);
+  const { result, isLoading, refreshCheck } = useSafetyCheck();
 
   const overall = result ? statusPalette(result.status) : null;
 
@@ -92,7 +63,7 @@ export function SafetyPage() {
         <div className="flex flex-wrap gap-2.5">
           <button
             type="button"
-            onClick={() => void runCheck()}
+            onClick={() => void refreshCheck()}
             disabled={isLoading}
             className="inline-flex min-h-[48px] items-center gap-2 rounded-full border border-border-subtle bg-card px-5 type-caption font-bold text-ink hover:bg-subtle disabled:opacity-50"
           >

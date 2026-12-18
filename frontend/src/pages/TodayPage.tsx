@@ -4,20 +4,23 @@ import {
   AlertTriangle,
   Check,
   Clock,
+  FastForward,
   HelpCircle,
   RotateCcw,
+  ShieldAlert,
   SkipForward,
 } from 'lucide-react';
 import {
-  DEMO_WARNING_BANNERS,
-  INITIAL_DEMO_DOSES,
   TIME_OF_DAY_META,
   type DemoDose,
-  type DoseStatus,
+  type DoseLogStatus,
+  type EffectiveDoseStatus,
   type TimeOfDay,
 } from '../data/demoDoses';
 import { useDemoFamily } from '../context/DemoFamilyContext';
 import { useAppSettings } from '../context/AppSettingsContext';
+import { useSafetyCheck } from '../context/SafetyCheckContext';
+import { useDoseLogs, type DoseLogEntry } from '../context/DoseLogContext';
 import { PatientSummaryCard } from '../components/today/PatientSummaryCard';
 import { PillPicture } from '../components/today/PillPicture';
 
@@ -25,12 +28,11 @@ const TIME_ORDER: TimeOfDay[] = ['morning', 'afternoon', 'evening', 'night'];
 
 interface UndoSnapshot {
   doseId: string;
-  previousStatus: DoseStatus;
-  previousNote?: string;
+  previousLog: DoseLogEntry | undefined;
   message: string;
 }
 
-function StatusBadge({ status, note }: { status: DoseStatus; note?: string }) {
+function StatusBadge({ status, note }: { status: EffectiveDoseStatus; note?: string }) {
   if (status === 'taken') {
     return (
       <span className="inline-flex items-center gap-1.5 rounded-full bg-safe-bg px-3 py-1 type-caption font-bold text-safe-fg">
@@ -39,11 +41,19 @@ function StatusBadge({ status, note }: { status: DoseStatus; note?: string }) {
       </span>
     );
   }
+  if (status === 'missed') {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-danger-bg px-3 py-1 type-caption font-bold text-danger-fg">
+        <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span>{note || 'Missed'}</span>
+      </span>
+    );
+  }
   if (status === 'snoozed') {
     return (
       <span className="inline-flex items-center gap-1.5 rounded-full bg-caution-bg px-3 py-1 type-caption font-bold text-caution-fg">
         <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span>{note || 'Snoozed 15 min'}</span>
+        <span>{note || 'Snoozed'}</span>
       </span>
     );
   }
@@ -51,7 +61,7 @@ function StatusBadge({ status, note }: { status: DoseStatus; note?: string }) {
     return (
       <span className="inline-flex items-center gap-1.5 rounded-full bg-unknown-bg px-3 py-1 type-caption font-bold text-unknown-fg">
         <SkipForward className="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span>Skipped</span>
+        <span>{note || 'Skipped'}</span>
       </span>
     );
   }
@@ -66,38 +76,35 @@ function StatusBadge({ status, note }: { status: DoseStatus; note?: string }) {
 export function TodayPage() {
   const { activeProfile } = useDemoFamily();
   const { announce } = useAppSettings();
+  const { result: safetyResult, isLoading: safetyLoading } = useSafetyCheck();
+  const {
+    appClockLabel,
+    getTodayStatesForProfile,
+    logDoseAction,
+    restoreDoseLog,
+    fastForwardOneHour,
+  } = useDoseLogs();
 
-  const [doses, setDoses] = useState<DemoDose[]>(INITIAL_DEMO_DOSES);
   const [undoSnapshot, setUndoSnapshot] = useState<UndoSnapshot | null>(null);
   const [recentlyTakenId, setRecentlyTakenId] = useState<string | null>(null);
 
-  const profileDoses = useMemo(
-    () => doses.filter((dose) => dose.profileId === activeProfile.id),
-    [doses, activeProfile.id],
+  const profileStates = useMemo(
+    () => getTodayStatesForProfile(activeProfile.id),
+    [getTodayStatesForProfile, activeProfile.id],
   );
 
-  const nextDose = useMemo(
+  const nextDoseState = useMemo(
     () =>
-      profileDoses.find((dose) => dose.status === 'pending' || dose.status === 'snoozed') ??
-      null,
-    [profileDoses],
+      profileStates.find(
+        (s) => s.status === 'missed' || s.status === 'pending' || s.status === 'snoozed',
+      ) ?? null,
+    [profileStates],
   );
 
-  const takenCount = profileDoses.filter((d) => d.status === 'taken').length;
-  const warning = DEMO_WARNING_BANNERS[activeProfile.id] ?? DEMO_WARNING_BANNERS.aaji;
+  const takenCount = profileStates.filter((s) => s.status === 'taken').length;
 
-  const updateDose = (dose: DemoDose, nextStatus: DoseStatus) => {
-    const nowTime = new Date().toLocaleTimeString('en-IN', {
-      hour: 'numeric',
-      minute: '2-digit',
-    });
-
-    const nextNote =
-      nextStatus === 'taken'
-        ? `Taken at ${nowTime}`
-        : nextStatus === 'snoozed'
-          ? 'Snoozed 15 min'
-          : undefined;
+  const handleAction = (dose: DemoDose, nextStatus: DoseLogStatus) => {
+    const previousLog = logDoseAction(dose, nextStatus);
 
     const actionMessage =
       nextStatus === 'taken'
@@ -108,18 +115,9 @@ export function TodayPage() {
 
     setUndoSnapshot({
       doseId: dose.id,
-      previousStatus: dose.status,
-      previousNote: dose.statusNote,
+      previousLog,
       message: actionMessage,
     });
-
-    setDoses((prev) =>
-      prev.map((item) =>
-        item.id === dose.id
-          ? { ...item, status: nextStatus, statusNote: nextNote }
-          : item,
-      ),
-    );
 
     if (nextStatus === 'taken') {
       setRecentlyTakenId(dose.id);
@@ -131,67 +129,103 @@ export function TodayPage() {
 
   const handleUndo = () => {
     if (!undoSnapshot) return;
-    setDoses((prev) =>
-      prev.map((item) =>
-        item.id === undoSnapshot.doseId
-          ? {
-              ...item,
-              status: undoSnapshot.previousStatus,
-              statusNote: undoSnapshot.previousNote,
-            }
-          : item,
-      ),
-    );
+    restoreDoseLog(undoSnapshot.doseId, undoSnapshot.previousLog);
     announce('Undid last medicine action.');
     setUndoSnapshot(null);
   };
 
-  const warningStyles =
-    warning.severity === 'danger'
-      ? 'border-danger-fg/30 bg-danger-bg text-danger-fg'
-      : warning.severity === 'caution'
-        ? 'border-caution-fg/30 bg-caution-bg text-caution-fg'
-        : 'border-unknown-fg/25 bg-unknown-bg text-unknown-fg';
+  // Live banner synced with Safety screen (/check result)
+  const safetyBanner = useMemo(() => {
+    if (safetyLoading && !safetyResult) {
+      return {
+        styles: 'border-unknown-fg/25 bg-unknown-bg text-unknown-fg',
+        Icon: HelpCircle,
+        title: 'Checking medicine safety...',
+        summary: 'Running fixed safety rules for your current medicines.',
+      };
+    }
+    if (!safetyResult) return null;
+
+    if (safetyResult.status === 'red') {
+      return {
+        styles: 'border-danger-fg/35 bg-danger-bg text-danger-fg',
+        Icon: ShieldAlert,
+        title: safetyResult.reasons[0]?.title || 'Urgent safety warning',
+        summary: safetyResult.reasons[0]?.what || safetyResult.message,
+      };
+    }
+    if (safetyResult.status === 'yellow') {
+      return {
+        styles: 'border-caution-fg/35 bg-caution-bg text-caution-fg',
+        Icon: AlertTriangle,
+        title: safetyResult.reasons[0]?.title || 'Check before taking',
+        summary: safetyResult.reasons[0]?.what || safetyResult.message,
+      };
+    }
+    if (safetyResult.status === 'green') {
+      return {
+        styles: 'border-safe-fg/30 bg-safe-bg text-safe-fg',
+        Icon: Check,
+        title: 'Checked medicines',
+        summary: safetyResult.message,
+      };
+    }
+    return {
+      styles: 'border-unknown-fg/30 bg-unknown-bg text-unknown-fg',
+      Icon: HelpCircle,
+      title: safetyResult.reasons[0]?.title || 'We could not check this',
+      summary: safetyResult.message,
+    };
+  }, [safetyLoading, safetyResult]);
 
   return (
     <div className="space-y-8">
-      {/* Page title */}
-      <div>
-        <p className="type-caption font-bold text-muted">
-          {takenCount} of {profileDoses.length} doses taken today
-        </p>
-        <h1 className="mt-1 type-display text-ink">Today&apos;s medicines</h1>
+      {/* Page title + demo clock control */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="type-caption font-bold text-muted">
+            {takenCount} of {profileStates.length} doses taken today · App clock {appClockLabel}
+          </p>
+          <h1 className="mt-1 type-display text-ink">Today&apos;s medicines</h1>
+        </div>
+
+        <button
+          type="button"
+          onClick={fastForwardOneHour}
+          className="inline-flex min-h-[48px] items-center gap-2 rounded-full border border-border-subtle bg-card px-4 type-caption font-bold text-ink hover:bg-subtle"
+        >
+          <FastForward className="h-4 w-4 text-primary" aria-hidden="true" />
+          <span>Fast-forward time (+1 hr)</span>
+        </button>
       </div>
 
       {/* Patient card */}
       <PatientSummaryCard />
 
-      {/* One demo warning banner */}
-      <section
-        aria-label="Safety alert"
-        className={`rounded-[28px] border p-5 sm:p-6 ${warningStyles}`}
-      >
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-start gap-3">
-            {warning.severity === 'unknown' ? (
-              <HelpCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-            ) : (
-              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-            )}
-            <div className="max-w-[60ch] space-y-1">
-              <h2 className="type-heading text-current">{warning.title}</h2>
-              <p className="type-body text-ink">{warning.summary}</p>
+      {/* Live safety banner synced with POST /check */}
+      {safetyBanner && (
+        <section
+          aria-label="Safety status"
+          className={`rounded-[28px] border p-5 sm:p-6 ${safetyBanner.styles}`}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <safetyBanner.Icon className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+              <div className="max-w-[60ch] space-y-1">
+                <h2 className="type-heading text-current">{safetyBanner.title}</h2>
+                <p className="type-body text-ink">{safetyBanner.summary}</p>
+              </div>
             </div>
-          </div>
 
-          <Link
-            to="/app/safety"
-            className="inline-flex min-h-[48px] shrink-0 items-center justify-center rounded-full border border-current/30 bg-card px-5 type-caption font-bold text-ink no-underline hover:bg-canvas"
-          >
-            {warning.actionLabel}
-          </Link>
-        </div>
-      </section>
+            <Link
+              to="/app/safety"
+              className="inline-flex min-h-[48px] shrink-0 items-center justify-center rounded-full border border-current/30 bg-card px-5 type-caption font-bold text-ink no-underline hover:bg-canvas"
+            >
+              Open Safety warnings
+            </Link>
+          </div>
+        </section>
+      )}
 
       {/* Next-dose card: answers "What do I take now?" */}
       <section
@@ -200,22 +234,22 @@ export function TodayPage() {
       >
         <p className="type-caption font-bold text-primary">What to take now</p>
 
-        {nextDose ? (
+        {nextDoseState ? (
           <div className="mt-3 space-y-5">
             <div className="flex flex-wrap items-start gap-4">
-              <PillPicture shape={nextDose.pillShape} />
+              <PillPicture shape={nextDoseState.dose.pillShape} />
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex flex-wrap items-center gap-2.5">
                   <h2 id="next-dose-heading" className="type-heading text-ink">
-                    {nextDose.medicineName}
+                    {nextDoseState.dose.medicineName}
                   </h2>
-                  <StatusBadge status={nextDose.status} note={nextDose.statusNote} />
+                  <StatusBadge status={nextDoseState.status} note={nextDoseState.statusNote} />
                 </div>
                 <p className="type-body text-ink">
-                  {nextDose.timeLabel} · {nextDose.doseDetail}
+                  {nextDoseState.dose.timeLabel} · {nextDoseState.dose.doseDetail}
                 </p>
                 <p className="max-w-[60ch] type-caption text-muted">
-                  {nextDose.foodInstruction}
+                  {nextDoseState.dose.foodInstruction}
                 </p>
               </div>
             </div>
@@ -223,7 +257,7 @@ export function TodayPage() {
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
-                onClick={() => updateDose(nextDose, 'taken')}
+                onClick={() => handleAction(nextDoseState.dose, 'taken')}
                 className="inline-flex min-h-[56px] flex-1 items-center justify-center gap-2 rounded-full bg-primary px-6 type-body font-bold text-on-primary hover:bg-primary-hover sm:flex-none"
               >
                 <Check className="h-5 w-5" aria-hidden="true" />
@@ -231,14 +265,14 @@ export function TodayPage() {
               </button>
               <button
                 type="button"
-                onClick={() => updateDose(nextDose, 'snoozed')}
+                onClick={() => handleAction(nextDoseState.dose, 'snoozed')}
                 className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-border-subtle bg-card px-5 type-caption font-bold text-ink hover:bg-canvas"
               >
                 Snooze 15 min
               </button>
               <button
                 type="button"
-                onClick={() => updateDose(nextDose, 'skipped')}
+                onClick={() => handleAction(nextDoseState.dose, 'skipped')}
                 className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-border-subtle bg-card px-5 type-caption font-bold text-muted hover:bg-canvas"
               >
                 Skip this dose
@@ -251,7 +285,7 @@ export function TodayPage() {
               All scheduled doses are done for today
             </h2>
             <p className="max-w-[60ch] type-body text-muted">
-              No further doses are due today for {activeProfile.shortName}. You can still undo or review any stop below.
+              No further doses are due today for {activeProfile.shortName}. Logs are saved in this browser.
             </p>
           </div>
         )}
@@ -264,14 +298,14 @@ export function TodayPage() {
             Day path from morning to night
           </h2>
           <p className="mt-1 max-w-[62ch] type-caption text-muted">
-            Tap &ldquo;I took it&rdquo; as you go through the day. If you tap by mistake, use Undo right away.
+            Tap &ldquo;I took it&rdquo; as you go through the day. Actions are saved locally with a timestamp.
           </p>
         </div>
 
         <ol className="relative space-y-6 border-l-2 border-border-subtle pl-5 sm:pl-7">
           {TIME_ORDER.map((period) => {
-            const periodDoses = profileDoses.filter((d) => d.timeOfDay === period);
-            if (periodDoses.length === 0) return null;
+            const periodStates = profileStates.filter((s) => s.dose.timeOfDay === period);
+            if (periodStates.length === 0) return null;
             const meta = TIME_OF_DAY_META[period];
 
             return (
@@ -287,8 +321,9 @@ export function TodayPage() {
                 </div>
 
                 <div className="space-y-3">
-                  {periodDoses.map((dose) => {
-                    const isTaken = dose.status === 'taken';
+                  {periodStates.map((state) => {
+                    const { dose } = state;
+                    const isTaken = state.status === 'taken';
                     const isTicking = recentlyTakenId === dose.id;
 
                     return (
@@ -307,7 +342,7 @@ export function TodayPage() {
                               <p className="type-caption font-bold text-primary">
                                 {dose.timeLabel}
                               </p>
-                              <StatusBadge status={dose.status} note={dose.statusNote} />
+                              <StatusBadge status={state.status} note={state.statusNote} />
                             </div>
 
                             <h4 className="font-display text-[1.375rem] font-semibold leading-tight tracking-[-0.015em] text-ink">
@@ -324,7 +359,7 @@ export function TodayPage() {
                           <div className="mt-4 flex flex-wrap items-center gap-2.5 border-t border-border-subtle pt-4">
                             <button
                               type="button"
-                              onClick={() => updateDose(dose, 'taken')}
+                              onClick={() => handleAction(dose, 'taken')}
                               className="inline-flex min-h-[56px] flex-1 items-center justify-center gap-2 rounded-full bg-primary px-6 type-body font-bold text-on-primary hover:bg-primary-hover sm:flex-none"
                             >
                               <Check className="h-5 w-5" aria-hidden="true" />
@@ -332,14 +367,14 @@ export function TodayPage() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => updateDose(dose, 'snoozed')}
+                              onClick={() => handleAction(dose, 'snoozed')}
                               className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-border-subtle bg-canvas px-4 type-caption font-bold text-ink hover:bg-subtle"
                             >
                               Snooze 15 min
                             </button>
                             <button
                               type="button"
-                              onClick={() => updateDose(dose, 'skipped')}
+                              onClick={() => handleAction(dose, 'skipped')}
                               className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-border-subtle bg-canvas px-4 type-caption font-bold text-muted hover:bg-subtle"
                             >
                               Skip

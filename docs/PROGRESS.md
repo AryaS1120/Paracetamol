@@ -83,3 +83,18 @@
 - Built **Safety screen** (`/app/safety`, `frontend/src/pages/SafetyPage.tsx`): calls `POST /check` with active profile's medicines and allergies, renders Red / Yellow / Green / Grey states from the spec, shows **What**, **Why**, **What to do**, **Source**, and a **"Not yet verified"** badge when `verified` is `false`.
 - Updated `AllPage.tsx` so `My medicines` and `Safety warnings` are marked live.
 - Verified with `npm run build` (`tsc -b && vite build`) passing with 0 errors.
+
+## Phase 3a: Fixes, Persistent Dose Logs, Caregiver Family View & Weekly Summary (Done)
+- **Three Phase 2b fixes:**
+  1. Updated backend green message in `backend/app/engine.py` to `"No known problem found in our checked list of N pairs. This is not a complete check."` where `N` is the real row count from `interactions.csv`.
+  2. Added `test_warfarin_ibuprofen_and_unknown_returns_red_with_unchecked_note` in `backend/tests/test_safety_engine.py` verifying `red` overall status plus an `unknown` reason for the unchecked medicine — **11/11 pytest tests passed**.
+  3. Added shared `SafetyCheckContext` (`frontend/src/context/SafetyCheckContext.tsx`) so Today's warning banner and the Safety screen always display the exact same `POST /check` result.
+- **Persistent dose logs & demo clock (`frontend/src/context/DoseLogContext.tsx`):**
+  - Persists `taken`, `skipped`, and `snoozed` dose logs with timestamps and simulated app clock in `localStorage` (no external services or accounts).
+  - Detects missed doses deterministically when `appClock > scheduledTime + 60 minutes` with no `taken` log.
+  - Added visible **"Fast-forward time (+1 hr)"** demo button (and **Reset demo clock**) on Family and Today.
+- **Caregiver Family screen (`/app/family`, `frontend/src/pages/FamilyPage.tsx`):**
+  - Displays missed-dose alerts at the top with quick jump to that person's Today view.
+  - Shows today's doses per family member (Aaji, Rohan, Aarav) with live timestamps and statuses.
+  - Computes 7-day **Weekly adherence summary** (`taken`, `skipped`, `snoozed`, `missed`, and adherence %) directly from saved logs (labelled **Demo data**).
+- Verified with `pytest` (**11/11 passed**) and `npm run build` (`tsc -b && vite build`, 0 errors).

@@ -152,9 +152,9 @@ const FEATURE_TILES: FeatureTile[] = [
     id: 'family',
     group: 'family',
     title: 'Family and caregivers',
-    description: 'Missed-dose alerts, family invites, and per-person sharing rules.',
+    description: 'Today doses per person, missed-dose alerts, fast-forward clock, and weekly summary.',
     to: '/app/family',
-    status: 'later',
+    status: 'ready',
   },
   {
     id: 'doctors',

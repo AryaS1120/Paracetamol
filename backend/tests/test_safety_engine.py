@@ -1,7 +1,6 @@
 from fastapi.testclient import TestClient
 
-from app.engine import GREEN_MESSAGE
-from app.main import app
+from app.main import app, engine
 
 client = TestClient(app)
 
@@ -110,9 +109,28 @@ def test_known_safe_medicines_return_green_with_exact_message():
     )
     assert res.status_code == 200
     body = res.json()
+    expected_count = len(engine.interactions)
     assert body["status"] == "green"
-    assert body["message"] == GREEN_MESSAGE
+    assert (
+        body["message"]
+        == f"No known problem found in our checked list of {expected_count} pairs. This is not a complete check."
+    )
     assert body["reasons"] == []
+
+
+def test_warfarin_ibuprofen_and_unknown_returns_red_with_unchecked_note():
+    res = client.post(
+        "/check",
+        json={"medicines": ["Warfarin", "Ibuprofen", "Zorblax 500"], "allergies": []},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "red"
+    reason_types = {r["type"] for r in body["reasons"]}
+    assert "interaction" in reason_types
+    assert "unknown" in reason_types
+    unknown_reasons = [r for r in body["reasons"] if r["type"] == "unknown"]
+    assert "zorblax 500" in unknown_reasons[0]["what"].lower()
 
 
 def test_cors_allows_localhost():
