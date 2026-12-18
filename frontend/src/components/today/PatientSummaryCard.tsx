@@ -16,9 +16,6 @@ export function PatientSummaryCard() {
             <h2 className="type-heading text-ink">
               {activeProfile.fullName} ({activeProfile.shortName})
             </h2>
-            <span className="inline-flex items-center rounded-full border border-caution-fg/25 bg-caution-bg px-3 py-1 type-caption font-bold text-caution-fg">
-              Demo data
-            </span>
           </div>
 
           <p className="type-caption text-muted">
@@ -27,8 +24,8 @@ export function PatientSummaryCard() {
 
           <div>
             {activeProfile.allergies.length > 0 ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-danger-fg/25 bg-danger-bg px-3.5 py-1.5 type-caption font-bold text-danger-fg">
-                <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="inline-flex max-w-full items-start gap-1.5 rounded-[20px] border border-danger-fg/25 bg-danger-bg px-3.5 py-2 type-caption font-bold text-danger-fg">
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>Allergy: {activeProfile.allergies.join(', ')}</span>
               </span>
             ) : (
