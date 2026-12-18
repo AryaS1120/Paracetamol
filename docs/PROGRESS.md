@@ -59,4 +59,19 @@
     - All (`/app/all`): **100 / 100** (0 failures)
   - **Production build (`tsc -b && vite build`):** Passed with 0 errors.
 
-## Phase 1 Status: Complete — awaiting approval for Phase 2
+## Phase 1 Status: Complete
+
+## Phase 2: Safety Engine (Backend)
+
+### Step 1 — Deterministic FastAPI Safety Engine & CSV Data Files (Done)
+- Created Python virtual environment in `backend/.venv` and froze dependencies to `backend/requirements.txt` (`fastapi`, `uvicorn`, `pytest`, `httpx`).
+- Created seed CSV data files in `backend/data/` with `verified=false` and empty `source_link` on every row (no invented medical data):
+  - `brands.csv`: `Crocin`, `Dolo 650`, `Calpol` → `paracetamol`.
+  - `interactions.csv`: `warfarin` + `ibuprofen` → `red`.
+  - `allergy_groups.csv`: `amoxicillin` → `penicillin`.
+- Built deterministic rules engine (`backend/app/engine.py`) and FastAPI app (`backend/app/main.py`) with:
+  - `POST /check` accepting `medicines` (strings or `{name, confirmed, confidence}`) and `allergies`, returning `red`, `yellow`, `green`, or `grey` with structured plain-language reasons.
+  - Duplicate ingredients → `yellow`; unknown, empty, or unconfirmed/low-confidence medicines → `grey` (never `green`); `green` only when every medicine is known, confirmed, and has no findings, returning `"No known problem found in our checked list"`.
+  - `GET /health` endpoint and CORS middleware for `localhost` / `127.0.0.1`.
+- Added 10 `pytest` tests (`backend/tests/test_safety_engine.py`) covering all 5 demo cases, empty input, mixed known+unknown, safe green message, health check, and localhost CORS — **10/10 passed**.
+- Added `README.md` with run and test commands for backend and frontend.

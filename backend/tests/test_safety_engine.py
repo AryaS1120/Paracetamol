@@ -1,0 +1,127 @@
+from fastapi.testclient import TestClient
+
+from app.engine import GREEN_MESSAGE
+from app.main import app
+
+client = TestClient(app)
+
+
+def test_health_endpoint():
+    res = client.get("/health")
+    assert res.status_code == 200
+    assert res.json() == {"status": "ok"}
+
+
+def test_demo_case_1_warfarin_and_ibuprofen_returns_red():
+    res = client.post(
+        "/check",
+        json={"medicines": ["Warfarin", "Ibuprofen"], "allergies": []},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "red"
+    assert any(r["type"] == "interaction" and r["severity"] == "red" for r in body["reasons"])
+    assert all(r["verified"] is False for r in body["reasons"])
+
+
+def test_demo_case_2_crocin_and_dolo_650_duplicate_returns_yellow():
+    res = client.post(
+        "/check",
+        json={"medicines": ["Crocin", "Dolo 650"], "allergies": []},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "yellow"
+    dup_reasons = [r for r in body["reasons"] if r["type"] == "duplicate"]
+    assert len(dup_reasons) == 1
+    assert dup_reasons[0]["severity"] == "yellow"
+    assert "paracetamol" in dup_reasons[0]["what"].lower()
+
+
+def test_demo_case_3_penicillin_allergy_and_amoxicillin_returns_red():
+    res = client.post(
+        "/check",
+        json={"medicines": ["amoxicillin"], "allergies": ["Penicillin"]},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "red"
+    allergy_reasons = [r for r in body["reasons"] if r["type"] == "allergy"]
+    assert len(allergy_reasons) == 1
+    assert allergy_reasons[0]["severity"] == "red"
+    assert "penicillin" in allergy_reasons[0]["what"].lower()
+
+
+def test_demo_case_4_smudged_or_unconfirmed_prescription_returns_grey():
+    res = client.post(
+        "/check",
+        json={
+            "medicines": [{"name": "Dolo 650", "confirmed": False, "confidence": 0.42}],
+            "allergies": [],
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "grey"
+    assert body["status"] != "green"
+    assert any(r["type"] == "unconfirmed" for r in body["reasons"])
+
+
+def test_demo_case_5_made_up_medicine_returns_grey_never_green():
+    res = client.post(
+        "/check",
+        json={"medicines": ["Zorblax 500"], "allergies": []},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "grey"
+    assert body["status"] != "green"
+    assert any(r["type"] == "unknown" for r in body["reasons"])
+
+
+def test_unknown_mixed_with_known_never_returns_green():
+    res = client.post(
+        "/check",
+        json={"medicines": ["Calpol", "NotARealDrug"], "allergies": []},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "grey"
+    assert body["status"] != "green"
+
+
+def test_empty_input_never_returns_green():
+    for payload in [
+        {"medicines": [], "allergies": []},
+        {"medicines": ["   "], "allergies": []},
+    ]:
+        res = client.post("/check", json=payload)
+        assert res.status_code == 200
+        body = res.json()
+        assert body["status"] == "grey"
+        assert body["status"] != "green"
+        assert any(r["type"] == "empty" for r in body["reasons"])
+
+
+def test_known_safe_medicines_return_green_with_exact_message():
+    res = client.post(
+        "/check",
+        json={"medicines": ["Calpol", "amoxicillin"], "allergies": []},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "green"
+    assert body["message"] == GREEN_MESSAGE
+    assert body["reasons"] == []
+
+
+def test_cors_allows_localhost():
+    res = client.options(
+        "/check",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert res.status_code == 200
+    assert res.headers.get("access-control-allow-origin") == "http://localhost:5173"
