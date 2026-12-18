@@ -9,9 +9,6 @@ export function EmergencyCardPage() {
     <section aria-labelledby="card-heading" className="space-y-8">
       <div className="print:hidden flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-2">
-          <span className="inline-flex items-center rounded-full border border-caution-fg/25 bg-caution-bg px-3 py-1 type-caption font-bold text-caution-fg">
-            Demo data
-          </span>
           <h1 id="card-heading" className="type-display text-ink">
             Emergency health card
           </h1>

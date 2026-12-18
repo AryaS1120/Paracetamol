@@ -156,16 +156,11 @@ export function TodayPage() {
   return (
     <div className="space-y-8">
       {/* Page title */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="type-caption font-bold text-muted">
-            {takenCount} of {profileDoses.length} doses taken today
-          </p>
-          <h1 className="mt-1 type-display text-ink">Today&apos;s medicines</h1>
-        </div>
-        <span className="inline-flex items-center rounded-full border border-caution-fg/25 bg-caution-bg px-3.5 py-1.5 type-caption font-bold text-caution-fg">
-          Demo data
-        </span>
+      <div>
+        <p className="type-caption font-bold text-muted">
+          {takenCount} of {profileDoses.length} doses taken today
+        </p>
+        <h1 className="mt-1 type-display text-ink">Today&apos;s medicines</h1>
       </div>
 
       {/* Patient card */}
@@ -184,12 +179,7 @@ export function TodayPage() {
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
             )}
             <div className="max-w-[60ch] space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="type-heading text-current">{warning.title}</h2>
-                <span className="rounded-full border border-current/25 px-2.5 py-0.5 type-caption font-bold">
-                  Demo data
-                </span>
-              </div>
+              <h2 className="type-heading text-current">{warning.title}</h2>
               <p className="type-body text-ink">{warning.summary}</p>
             </div>
           </div>

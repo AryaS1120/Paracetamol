@@ -1,10 +1,7 @@
 import { Link, NavLink } from 'react-router-dom';
 import { PRIMARY_NAV_ITEMS } from './navItems';
-import { useAppSettings } from '../../context/AppSettingsContext';
 
 export function SidebarNav() {
-  const { isGuestDemo } = useAppSettings();
-
   return (
     <aside
       aria-label="Main navigation"
@@ -23,12 +20,6 @@ export function SidebarNav() {
           </span>
           <span>Paracetamol</span>
         </Link>
-
-        {isGuestDemo && (
-          <div className="mt-4 inline-flex self-start rounded-full border border-caution-fg/25 bg-caution-bg px-3.5 py-1.5 type-caption font-bold text-caution-fg">
-            Demo data
-          </div>
-        )}
 
         <nav aria-label="Primary sections" className="mt-6 flex flex-1 flex-col gap-1.5">
           {PRIMARY_NAV_ITEMS.map(({ to, label, icon: Icon }) => (

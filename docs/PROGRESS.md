@@ -36,7 +36,13 @@
 - Completed the **Design quality pass** across tokens, floating solid-cream navbar (`1px` `#E8DFD2` hairline borders, no frosted glass), 4-size type scale (`Fraunces` tight `1.05` line-height headings + `Atkinson Hyperlegible`), `28px` card radius / `16px` inputs / pill buttons, asymmetric layouts, warm Pune-friendly copy (no banned buzzwords, no emoji, no exclamation marks), and Landing hero with an `"Add licensed photo"` card beside the headline on solid cream.
 - Verified with `npm run build` (`tsc -b && vite build`) passing with 0 errors.
 
+### Step 4 — All Screen & Single "Demo data" Pill Rule (Done)
+- Built `frontend/src/pages/AllPage.tsx` at `/app/all` with tiles grouped under **Daily Care**, **Safety and Records**, **Family and Doctors**, and **About and Testing**.
+- Added an accessible live search box (`16px` radius, clear button, polite result count, and calm empty state).
+- Marked all unbuilt features **"Coming in a later phase"**, while live tiles open `/app/today`, `/app/profile`, `/app/card`, and the Emergency sheet.
+- Enforced at most one **"Demo data"** pill per screen across the app (kept once in `ProfileSwitcherBar`, removed redundant pills from `SidebarNav`, `TodayPage`, `HealthProfilePage`, and `EmergencyCardPage`).
+- Verified with `npm run build` (`tsc -b && vite build`) passing with 0 errors.
+
 ### Remaining in Phase 1
-- [ ] Step 4: All screen with grouped tiles and search
-- [ ] Step 5: Landing page (tabbed feature section if needed & final review)
+- [ ] Step 5: Landing page (tabbed feature section & final review)
 - [ ] Step 6: Placeholder tab pages, automated WCAG contrast check, and Lighthouse accessibility check (95+)

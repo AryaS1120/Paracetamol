@@ -6,7 +6,8 @@ import { LandingPage } from './pages/LandingPage';
 import { TodayPage } from './pages/TodayPage';
 import { HealthProfilePage } from './pages/HealthProfilePage';
 import { EmergencyCardPage } from './pages/EmergencyCardPage';
-import { AllStubPage, StepPlaceholderPage } from './pages/StepPlaceholders';
+import { AllPage } from './pages/AllPage';
+import { StepPlaceholderPage } from './pages/StepPlaceholders';
 
 export function App() {
   return (
@@ -52,7 +53,7 @@ export function App() {
                   />
                 }
               />
-              <Route path="all" element={<AllStubPage />} />
+              <Route path="all" element={<AllPage />} />
             </Route>
 
             {/* Convenience redirects for earlier root links */}
