@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Globe, HelpCircle, PhoneCall, Volume2, VolumeX } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { LANGUAGE_OPTIONS, useAppSettings } from '../../context/AppSettingsContext';
+import { speakHumanText } from '../../lib/speech';
 
 interface UtilityBarProps {
   showBrand?: boolean;
@@ -10,6 +11,15 @@ interface UtilityBarProps {
 export function UtilityBar({ showBrand = false }: UtilityBarProps) {
   const { language, openLanguage, openHelp, openEmergency, announce } = useAppSettings();
   const [isReading, setIsReading] = useState(false);
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const load = () => setVoices(window.speechSynthesis.getVoices());
+    load();
+    window.speechSynthesis.addEventListener('voiceschanged', load);
+    return () => window.speechSynthesis.removeEventListener('voiceschanged', load);
+  }, []);
 
   const currentLang =
     LANGUAGE_OPTIONS.find((item) => item.code === language) ?? LANGUAGE_OPTIONS[0];
@@ -32,14 +42,26 @@ export function UtilityBar({ showBrand = false }: UtilityBarProps) {
       mainEl?.innerText?.trim().slice(0, 600) ||
       'Paracetamol medication safety and adherence assistant.';
 
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = `${language}-IN`;
-    utterance.onend = () => setIsReading(false);
-    utterance.onerror = () => setIsReading(false);
-    setIsReading(true);
-    announce('Reading page summary aloud.');
-    window.speechSynthesis.speak(utterance);
+    const outcome = speakHumanText({
+      text,
+      language,
+      voices,
+      fallbackToEnglish: true,
+      onStart: (voiceName, usedFallback) => {
+        setIsReading(true);
+        announce(
+          usedFallback
+            ? `No ${currentLang.label} voice on this device. Reading with ${voiceName}.`
+            : `Reading aloud using ${voiceName}.`,
+        );
+      },
+      onEnd: () => setIsReading(false),
+      onError: () => setIsReading(false),
+    });
+
+    if (!outcome.started) {
+      announce(`No voice available on this device for ${currentLang.label}.`);
+    }
   };
 
   return (

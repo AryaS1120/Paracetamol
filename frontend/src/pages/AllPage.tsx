@@ -183,8 +183,9 @@ const FEATURE_TILES: FeatureTile[] = [
     id: 'testing',
     group: 'about',
     title: 'How we tested',
-    description: 'Test cases, precision, recall, known misses, and clear limits.',
-    status: 'later',
+    description: 'Live test cases, precision, recall, false greens, and clear limits.',
+    to: '/app/testing',
+    status: 'ready',
   },
   {
     id: 'privacy',

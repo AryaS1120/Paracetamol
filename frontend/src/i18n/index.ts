@@ -3,11 +3,13 @@ import type { SafetyCheckResponse, SafetyReason } from '../lib/safetyApi';
 import { EN_STRINGS, type AppTranslation } from './en';
 import { HI_STRINGS } from './hi';
 import { MR_STRINGS } from './mr';
+import { INDIC_TRANSLATIONS } from './indic';
 
 export function getTranslation(language: SupportedLanguage): AppTranslation {
+  if (language === 'en') return EN_STRINGS;
   if (language === 'hi') return HI_STRINGS;
   if (language === 'mr') return MR_STRINGS;
-  return EN_STRINGS;
+  return INDIC_TRANSLATIONS[language] ?? EN_STRINGS;
 }
 
 export function translateFoodNote(note: string, t: AppTranslation): string {

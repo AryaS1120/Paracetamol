@@ -1,5 +1,7 @@
+import type { SupportedLanguage } from '../context/AppSettingsContext';
+
 export interface AppTranslation {
-  langCode: 'en' | 'hi' | 'mr';
+  langCode: SupportedLanguage;
   speechLocale: string;
   speechLangPrefix: string;
   languageDisplayName: string;

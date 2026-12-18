@@ -107,3 +107,16 @@
 - Added visible **"Draft translation, not yet reviewed"** notices on Hindi and Marathi safety warnings (both on Safety and on Today's synced safety banner).
 - Added a dedicated **Read today aloud** button on `TodayPage.tsx` using `window.speechSynthesis`, matching an installed voice for the active language (`en`, `hi`, `mr`) and displaying a clear inline message if the device has no voice installed for that language.
 - Verified with `npm run build` (`tsc -b && vite build`) passing with 0 errors.
+
+## Phase 4b & Evaluation: Human-Voice Read-Aloud, All 10 Languages & "How we tested" (`/app/testing`) (Done)
+- **Improved Read-Aloud & All 10 Languages:**
+  - Added `frontend/src/lib/speech.ts` that ranks installed voices to prefer Natural / Neural / Online / Google / Enhanced voices at a calm `0.93` pace across all 10 locales (`en-IN`, `hi-IN`, `mr-IN`, `bn-IN`, `te-IN`, `ta-IN`, `gu-IN`, `kn-IN`, `ml-IN`, `pa-IN`), with a clear missing-voice notice and one-tap English voice fallback on `TodayPage`.
+  - Added pre-written draft translations (`frontend/src/i18n/indic.ts`) for Bengali, Telugu, Tamil, Gujarati, Kannada, Malayalam, and Punjabi (`safetyTranslationReviewed: false`, showing `"Draft translation, not yet reviewed"` on safety warnings, keeping all medicine names in English).
+- **Evaluation runner & "How we tested" (`/app/testing`):**
+  - Created `backend/tests/cases.csv` (`id, medicines, allergies, expected_status, note`) with the 5 demo cases plus 5 extra cases (10 total).
+  - Built `backend/app/evaluator.py`, CLI runner `backend/tests/run_evaluation.py`, and `GET /evaluation` endpoint in `backend/app/main.py`.
+  - Built `/app/testing` (`frontend/src/pages/TestingPage.tsx`, linked from `AllPage.tsx`) showing live measured metrics, a pass/fail table of every case, and a clear **Assumptions and limitations** section (small unverified data set, not medical advice, supports professionals and never replaces them).
+- **Real verification results:**
+  - `run_evaluation.py`: **10 / 10 passed**, Red precision **100.0%**, Red recall **100.0%**, False greens **0**, Unknown handled as grey **4 / 4**, Average response time **0.072 ms**.
+  - `pytest`: **12 / 12 passed**.
+  - `npm run build` (`tsc -b && vite build`): **Passed** (0 errors).

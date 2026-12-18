@@ -12,6 +12,7 @@ import { AllPage } from './pages/AllPage';
 import { MedicinesPage } from './pages/MedicinesPage';
 import { SafetyPage } from './pages/SafetyPage';
 import { FamilyPage } from './pages/FamilyPage';
+import { TestingPage } from './pages/TestingPage';
 
 export function App() {
   return (
@@ -32,6 +33,7 @@ export function App() {
                   <Route path="medicines" element={<MedicinesPage />} />
                   <Route path="safety" element={<SafetyPage />} />
                   <Route path="family" element={<FamilyPage />} />
+                  <Route path="testing" element={<TestingPage />} />
                   <Route path="all" element={<AllPage />} />
                 </Route>
 

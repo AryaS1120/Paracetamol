@@ -1,0 +1,11 @@
+id,medicines,allergies,expected_status,note
+TC-01,Warfarin|Ibuprofen,,red,Demo 1: warfarin + ibuprofen serious clash
+TC-02,Crocin|Dolo 650,,yellow,Demo 2: Crocin + Dolo 650 duplicate paracetamol
+TC-03,amoxicillin,Penicillin,red,Demo 3: penicillin allergy + amoxicillin
+TC-04,Dolo 650?unconfirmed,,grey,Demo 4: smudged or unconfirmed prescription asks user to confirm
+TC-05,Zorblax 500,,grey,Demo 5: made-up unknown medicine returns grey
+TC-06,Calpol|amoxicillin,,green,Known pair with no clash and no allergy
+TC-07,,,grey,Empty medicine list must never return green
+TC-08,Warfarin|Ibuprofen|Zorblax 500,,red,Red clash plus unknown medicine stays red with unchecked note
+TC-09,Calpol|Crocin,,yellow,Duplicate paracetamol across Calpol and Crocin
+TC-10,Crocin|MysteryPill,,grey,Known medicine mixed with unknown must return grey

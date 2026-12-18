@@ -42,13 +42,13 @@ export const LANGUAGE_OPTIONS: LanguageOption[] = [
     nativeLabel: 'मराठी',
     statusNote: 'Today, Safety & Emergency (draft)',
   },
-  { code: 'bn', label: 'Bengali', nativeLabel: 'বাংলা', statusNote: 'Reviewed translation in Phase 5B' },
-  { code: 'te', label: 'Telugu', nativeLabel: 'తెలుగు', statusNote: 'Reviewed translation in Phase 5B' },
-  { code: 'ta', label: 'Tamil', nativeLabel: 'தமிழ்', statusNote: 'Reviewed translation in Phase 5B' },
-  { code: 'gu', label: 'Gujarati', nativeLabel: 'ગુજરાતી', statusNote: 'Reviewed translation in Phase 5B' },
-  { code: 'kn', label: 'Kannada', nativeLabel: 'ಕನ್ನಡ', statusNote: 'Reviewed translation in Phase 5B' },
-  { code: 'ml', label: 'Malayalam', nativeLabel: 'മലയാളം', statusNote: 'Reviewed translation in Phase 5B' },
-  { code: 'pa', label: 'Punjabi', nativeLabel: 'ਪੰਜਾਬੀ', statusNote: 'Reviewed translation in Phase 5B' },
+  { code: 'bn', label: 'Bengali', nativeLabel: 'বাংলা', statusNote: 'Today, Safety & Emergency (draft)' },
+  { code: 'te', label: 'Telugu', nativeLabel: 'తెలుగు', statusNote: 'Today, Safety & Emergency (draft)' },
+  { code: 'ta', label: 'Tamil', nativeLabel: 'தமிழ்', statusNote: 'Today, Safety & Emergency (draft)' },
+  { code: 'gu', label: 'Gujarati', nativeLabel: 'ગુજરાતી', statusNote: 'Today, Safety & Emergency (draft)' },
+  { code: 'kn', label: 'Kannada', nativeLabel: 'ಕನ್ನಡ', statusNote: 'Today, Safety & Emergency (draft)' },
+  { code: 'ml', label: 'Malayalam', nativeLabel: 'മലയാളം', statusNote: 'Today, Safety & Emergency (draft)' },
+  { code: 'pa', label: 'Punjabi', nativeLabel: 'ਪੰਜਾਬੀ', statusNote: 'Today, Safety & Emergency (draft)' },
 ];
 
 const SUPPORTED_LANGUAGE_CODES = new Set<string>(LANGUAGE_OPTIONS.map((item) => item.code));

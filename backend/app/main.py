@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from app.engine import MedicineInputItem, SafetyRulesEngine
+from app.evaluator import run_evaluation
 
 
 class MedicineItemPayload(BaseModel):
@@ -67,6 +68,23 @@ app.add_middleware(
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/evaluation")
+def get_evaluation() -> dict[str, object]:
+    report = run_evaluation(engine=engine)
+    return {
+        "total_cases": report.total_cases,
+        "passed_cases": report.passed_cases,
+        "failed_cases": report.failed_cases,
+        "red_precision": report.red_precision,
+        "red_recall": report.red_recall,
+        "false_greens": report.false_greens,
+        "unknown_grey_passed": report.unknown_grey_passed,
+        "unknown_grey_total": report.unknown_grey_total,
+        "avg_response_ms": report.avg_response_ms,
+        "cases": [asdict(c) for c in report.cases],
+    }
 
 
 @app.post("/check", response_model=CheckResponse)

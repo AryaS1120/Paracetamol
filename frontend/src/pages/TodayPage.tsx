@@ -30,6 +30,8 @@ import {
   translateOverallSafetyMessage,
   translateSafetyReason,
 } from '../i18n';
+import { EN_STRINGS } from '../i18n/en';
+import { speakHumanText } from '../lib/speech';
 
 const TIME_ORDER: TimeOfDay[] = ['morning', 'afternoon', 'evening', 'night'];
 
@@ -104,6 +106,7 @@ export function TodayPage() {
   const [recentlyTakenId, setRecentlyTakenId] = useState<string | null>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [speechNotice, setSpeechNotice] = useState<string | null>(null);
+  const [showEnglishVoiceFallback, setShowEnglishVoiceFallback] = useState(false);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
 
   useEffect(() => {
@@ -119,6 +122,7 @@ export function TodayPage() {
 
   useEffect(() => {
     setSpeechNotice(null);
+    setShowEnglishVoiceFallback(false);
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
       setIsSpeaking(false);
@@ -161,56 +165,70 @@ export function TodayPage() {
     return t.today.status.dueToday;
   };
 
-  const handleReadAloudToday = () => {
+  const handleReadAloudToday = (useEnglishFallback = false) => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
       setSpeechNotice(t.today.noSpeechSupport);
+      setShowEnglishVoiceFallback(false);
       announce(t.today.noSpeechSupport);
       return;
     }
 
-    if (isSpeaking) {
+    if (isSpeaking && !useEnglishFallback) {
       window.speechSynthesis.cancel();
       setIsSpeaking(false);
       setSpeechNotice(null);
+      setShowEnglishVoiceFallback(false);
       return;
     }
 
-    const available = voices.length > 0 ? voices : window.speechSynthesis.getVoices();
-    const matchingVoice = available.find((v) =>
-      v.lang.toLowerCase().startsWith(t.speechLangPrefix),
-    );
+    const spokenText = useEnglishFallback
+      ? nextDoseState
+        ? EN_STRINGS.today.speechSummaryNext(
+            activeProfile.shortName,
+            nextDoseState.dose.medicineName,
+            nextDoseState.dose.timeLabel,
+            nextDoseState.dose.foodInstruction,
+          )
+        : EN_STRINGS.today.speechSummaryAllDone(activeProfile.shortName)
+      : nextDoseState
+        ? t.today.speechSummaryNext(
+            activeProfile.shortName,
+            nextDoseState.dose.medicineName,
+            nextDoseState.dose.timeLabel,
+            translateFoodNote(nextDoseState.dose.foodInstruction, t),
+          )
+        : t.today.speechSummaryAllDone(activeProfile.shortName);
 
-    if (!matchingVoice) {
-      setSpeechNotice(t.today.noVoiceForLanguage);
-      announce(t.today.noVoiceForLanguage);
-      return;
+    const outcome = speakHumanText({
+      text: spokenText,
+      language: useEnglishFallback ? 'en' : language,
+      voices,
+      fallbackToEnglish: false,
+      onStart: (voiceName) => {
+        setIsSpeaking(true);
+        setShowEnglishVoiceFallback(false);
+        setSpeechNotice(`${t.today.readingNow} (${voiceName})`);
+      },
+      onEnd: () => {
+        setIsSpeaking(false);
+        setSpeechNotice(null);
+      },
+      onError: () => {
+        setIsSpeaking(false);
+        setSpeechNotice(t.today.noVoiceForLanguage);
+        setShowEnglishVoiceFallback(language !== 'en');
+      },
+    });
+
+    if (!outcome.started) {
+      const msg =
+        outcome.reason === 'unsupported'
+          ? t.today.noSpeechSupport
+          : t.today.noVoiceForLanguage;
+      setSpeechNotice(msg);
+      setShowEnglishVoiceFallback(outcome.reason === 'no-voice' && language !== 'en');
+      announce(msg);
     }
-
-    const spokenText = nextDoseState
-      ? t.today.speechSummaryNext(
-          activeProfile.shortName,
-          nextDoseState.dose.medicineName,
-          nextDoseState.dose.timeLabel,
-          translateFoodNote(nextDoseState.dose.foodInstruction, t),
-        )
-      : t.today.speechSummaryAllDone(activeProfile.shortName);
-
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(spokenText);
-    utterance.voice = matchingVoice;
-    utterance.lang = matchingVoice.lang || t.speechLocale;
-    utterance.onend = () => {
-      setIsSpeaking(false);
-      setSpeechNotice(null);
-    };
-    utterance.onerror = () => {
-      setIsSpeaking(false);
-      setSpeechNotice(t.today.noVoiceForLanguage);
-    };
-
-    setIsSpeaking(true);
-    setSpeechNotice(t.today.readingNow);
-    window.speechSynthesis.speak(utterance);
   };
 
   const handleAction = (dose: DemoDose, nextStatus: DoseLogStatus) => {
@@ -314,7 +332,7 @@ export function TodayPage() {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={handleReadAloudToday}
+              onClick={() => handleReadAloudToday(false)}
               aria-pressed={isSpeaking}
               className="inline-flex min-h-[48px] items-center gap-2 rounded-full border border-border-subtle bg-card px-4 type-caption font-bold text-ink hover:bg-subtle"
             >
@@ -341,9 +359,18 @@ export function TodayPage() {
           <div
             role="status"
             aria-live="polite"
-            className="rounded-[20px] border border-border-subtle bg-subtle px-4 py-3 type-caption font-bold text-ink"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-border-subtle bg-subtle px-4 py-3 type-caption font-bold text-ink"
           >
-            {speechNotice}
+            <span>{speechNotice}</span>
+            {showEnglishVoiceFallback && (
+              <button
+                type="button"
+                onClick={() => handleReadAloudToday(true)}
+                className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-border-subtle bg-card px-4 type-caption font-bold text-ink hover:bg-canvas"
+              >
+                Read in English voice instead
+              </button>
+            )}
           </div>
         )}
       </div>

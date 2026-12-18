@@ -143,3 +143,16 @@ def test_cors_allows_localhost():
     )
     assert res.status_code == 200
     assert res.headers.get("access-control-allow-origin") == "http://localhost:5173"
+
+
+def test_evaluation_endpoint_runs_cases_csv_with_zero_false_greens():
+    res = client.get("/evaluation")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["total_cases"] >= 10
+    assert body["failed_cases"] == 0
+    assert body["false_greens"] == 0
+    assert body["red_precision"] == 1.0
+    assert body["red_recall"] == 1.0
+    assert body["unknown_grey_passed"] == body["unknown_grey_total"]
+    assert len(body["cases"]) == body["total_cases"]
