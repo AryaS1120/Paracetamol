@@ -43,6 +43,20 @@
 - Enforced at most one **"Demo data"** pill per screen across the app (kept once in `ProfileSwitcherBar`, removed redundant pills from `SidebarNav`, `TodayPage`, `HealthProfilePage`, and `EmergencyCardPage`).
 - Verified with `npm run build` (`tsc -b && vite build`) passing with 0 errors.
 
-### Remaining in Phase 1
-- [ ] Step 5: Landing page (tabbed feature section & final review)
-- [ ] Step 6: Placeholder tab pages, automated WCAG contrast check, and Lighthouse accessibility check (95+)
+### Step 5 & Step 6 — Landing Audit, Printed Card Note, Placeholders & Accessibility Checks (Done)
+- Added a print-only notice on `/app/card` (`EmergencyCardPage.tsx`): *"Demo data — sample record for preview only, not a real medical document."* while preserving at most one "Demo data" pill on screen.
+- Audited `LandingPage.tsx` against Section 3 of `docs/SPECS.md` and added only what was missing: explicit **01 Add**, **02 Check**, **03 Remind** steps, an accessible WAI-ARIA **tabbed feature section** (with keyboard arrow support), a **Sign in** phase note, and explicit **Safety disclaimer**, **Known limitations**, and **Privacy** cards.
+- Built clean placeholder pages with working navigation links for `/app/medicines`, `/app/safety` (showing all 4 honest safety states: Red, Yellow, Green, Grey), and `/app/family`.
+- Added automated WCAG 2.2 AA contrast verification script (`frontend/scripts/check-contrast.mjs`, `npm run check:contrast`).
+- **Measured verification results:**
+  - **WCAG 2.2 AA contrast (`npm run check:contrast`):** 13/13 pairs passed (minimum `5.31:1` Primary Terracotta on Canvas; maximum `16.80:1` Ink on Card).
+  - **Responsive & zoom check (headless Chrome CDP across all 8 routes):**
+    - `320px` mobile width (`18px` text): 8/8 passed, `scrollWidth = 320px` (0 horizontal overflow), 0 broken links.
+    - `200%` zoom (`640px` CSS viewport + `22px` text): 8/8 passed, `scrollWidth = 625px` (0 horizontal overflow), 0 broken links.
+  - **Lighthouse Accessibility (`--only-categories=accessibility`):**
+    - Landing (`/`): **100 / 100** (0 failures)
+    - Today (`/app/today`): **100 / 100** (0 failures)
+    - All (`/app/all`): **100 / 100** (0 failures)
+  - **Production build (`tsc -b && vite build`):** Passed with 0 errors.
+
+## Phase 1 Status: Complete — awaiting approval for Phase 2

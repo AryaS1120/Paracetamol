@@ -1,3 +1,4 @@
+import { useState, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { UtilityBar } from '../components/layout/UtilityBar';
 import { UtilitySheets } from '../components/layout/UtilitySheets';
@@ -6,26 +7,109 @@ import { useAppSettings } from '../context/AppSettingsContext';
 const STEPS = [
   {
     number: '01',
-    title: 'Add your medicines',
+    title: 'Add',
     description:
       'Type a medicine name, speak it, or scan a prescription. You always check and confirm each detail before saving.',
   },
   {
     number: '02',
-    title: 'Check with fixed rules',
+    title: 'Check',
     description:
       'Fixed medical rules check for clashes, duplicate ingredients, and allergies. If a medicine is unknown, we show grey rather than guessing.',
   },
   {
     number: '03',
-    title: 'Follow a calm day path',
+    title: 'Remind',
     description:
-      'See morning to night doses in plain language, tap I took it in one step, and let a family member know if a dose is missed.',
+      'Follow a calm morning-to-night day path, tap I took it in one step, and let a family member know if a dose is missed.',
+  },
+];
+
+interface FeatureTab {
+  id: string;
+  label: string;
+  heading: string;
+  summary: string;
+  points: string[];
+  previewLabel: string;
+  previewNote: string;
+}
+
+const FEATURE_TABS: FeatureTab[] = [
+  {
+    id: 'day-path',
+    label: "Today's day path",
+    heading: 'See what to take now in seconds',
+    summary:
+      'Morning, afternoon, evening, and night doses sit on one vertical path with pill pictures, meal notes, and a large I took it button.',
+    points: [
+      'Undo toast after taking, snoozing, or skipping a dose.',
+      'Large 18px or 22px text that stays clear on small phones.',
+      'Works without hunting through menus.',
+    ],
+    previewLabel: 'Day path preview',
+    previewNote: '1:30 PM · Dolo 650 · After lunch, only if knee aches · I took it',
+  },
+  {
+    id: 'safety-checks',
+    label: 'Rule-based safety',
+    heading: 'Fixed rules decide every warning',
+    summary:
+      'Every clash, duplicate brand check, and allergy warning comes from versioned medical rules, never from AI guesses.',
+    points: [
+      'Plain words like Medicines that clash, with What, Why, and What to do.',
+      'Unknown medicines always show grey, never green.',
+      'Indian brand names map to active ingredients (for example Crocin and Dolo 650).',
+    ],
+    previewLabel: 'Four honest states',
+    previewNote: 'Red: Do not take together · Yellow: Check · Green: No known problem in our list · Grey: Could not check',
+  },
+  {
+    id: 'family-care',
+    label: 'Family and caregivers',
+    heading: 'Quiet alerts when someone misses a dose',
+    summary:
+      'Switch between family profiles in one tap, share only what each adult agrees to share, and keep an emergency card ready.',
+    points: [
+      'Caregivers see missed doses or risky additions.',
+      'Emergency help for 112 and 108 works without sign-in.',
+      'One-page printable Emergency health card.',
+    ],
+    previewLabel: 'Family sharing preview',
+    previewNote: 'Aaji (68) · Rohan (41, Caregiver) · Aarav (10, Parent-managed)',
+  },
+  {
+    id: 'every-age',
+    label: 'Made for every age',
+    heading: 'Calm for older adults and children',
+    summary:
+      'Designed for older readers with weak eyesight, Indian languages, and parent-managed child profiles without pressure or streaks.',
+    points: [
+      'English plus nine Indian languages planned, keeping medicine names untranslated.',
+      'Read-aloud button in the top bar on every screen.',
+      'Children cannot edit or add medicines on their own profile.',
+    ],
+    previewLabel: 'Child view note',
+    previewNote: 'Parent only — managed by a parent, with short sentences and no streak shame.',
   },
 ];
 
 export function LandingPage() {
   const { enterGuestDemo, announcement } = useAppSettings();
+  const [activeTabIndex, setActiveTabIndex] = useState(0);
+  const [signInNoteOpen, setSignInNoteOpen] = useState(false);
+
+  const activeTab = FEATURE_TABS[activeTabIndex];
+
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
+      event.preventDefault();
+      setActiveTabIndex((index + 1) % FEATURE_TABS.length);
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+      event.preventDefault();
+      setActiveTabIndex((index - 1 + FEATURE_TABS.length) % FEATURE_TABS.length);
+    }
+  };
 
   return (
     <div className="min-h-dvh bg-canvas text-ink">
@@ -64,14 +148,28 @@ export function LandingPage() {
                 >
                   Try the demo
                 </Link>
-                <Link
-                  to="/app/today"
-                  onClick={enterGuestDemo}
-                  className="inline-flex min-h-[56px] items-center justify-center rounded-full border border-border-subtle bg-card px-7 type-body font-bold text-ink no-underline hover:bg-subtle"
+                <button
+                  type="button"
+                  onClick={() => setSignInNoteOpen((prev) => !prev)}
+                  aria-expanded={signInNoteOpen}
+                  className="inline-flex min-h-[56px] items-center justify-center rounded-full border border-border-subtle bg-card px-7 type-body font-bold text-ink hover:bg-subtle"
                 >
                   Sign in
-                </Link>
+                </button>
               </div>
+
+              {signInNoteOpen && (
+                <div
+                  role="status"
+                  className="max-w-[56ch] rounded-[20px] border border-border-subtle bg-card p-4 type-caption text-muted"
+                >
+                  Sign-in with phone OTP, email, or Google opens in a later phase. Use{' '}
+                  <Link to="/app/today" onClick={enterGuestDemo} className="font-bold text-primary underline">
+                    Try the demo
+                  </Link>{' '}
+                  to explore the full guest family right away.
+                </div>
+              )}
 
               <p className="max-w-[56ch] type-caption text-muted">
                 Guest demo opens in one tap with sample Pune family data. No sign-up needed.
@@ -89,7 +187,7 @@ export function LandingPage() {
           </div>
         </section>
 
-        {/* Alternating warm band: 3 numbered steps */}
+        {/* Alternating warm band: 3 numbered steps (01 Add, 02 Check, 03 Remind) */}
         <section
           aria-labelledby="how-it-works-heading"
           className="mt-16 border-y border-border-subtle bg-subtle py-16 lg:mt-24 lg:py-24"
@@ -122,27 +220,117 @@ export function LandingPage() {
           </div>
         </section>
 
-        {/* Calm cream section: Privacy and safety boundaries */}
+        {/* Tabbed feature section */}
+        <section
+          aria-labelledby="features-heading"
+          className="mx-auto mt-16 max-w-6xl px-4 sm:px-6 lg:mt-24"
+        >
+          <div className="max-w-[56ch]">
+            <h2 id="features-heading" className="type-display text-ink">
+              What Paracetamol helps you do
+            </h2>
+            <p className="mt-3 type-body text-muted">
+              Select a topic to see how daily doses, safety rules, and family alerts fit together.
+            </p>
+          </div>
+
+          <div className="mt-10 grid gap-6 lg:grid-cols-12">
+            <div
+              role="tablist"
+              aria-label="Paracetamol features"
+              className="flex flex-col gap-2.5 lg:col-span-4"
+            >
+              {FEATURE_TABS.map((tab, index) => {
+                const isSelected = index === activeTabIndex;
+                return (
+                  <button
+                    key={tab.id}
+                    id={`tab-${tab.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    aria-controls={`panel-${tab.id}`}
+                    onClick={() => setActiveTabIndex(index)}
+                    onKeyDown={(e) => handleTabKeyDown(e, index)}
+                    className={[
+                      'min-h-[56px] w-full rounded-[20px] border px-5 py-3.5 text-left type-body font-bold transition-colors',
+                      isSelected
+                        ? 'border-primary bg-primary text-on-primary'
+                        : 'border-border-subtle bg-card text-ink hover:bg-subtle',
+                    ].join(' ')}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              id={`panel-${activeTab.id}`}
+              role="tabpanel"
+              aria-labelledby={`tab-${activeTab.id}`}
+              className="rounded-[28px] border border-border-subtle bg-card p-6 sm:p-8 lg:col-span-8 space-y-6"
+            >
+              <div className="space-y-2.5">
+                <h3 className="type-heading text-ink">{activeTab.heading}</h3>
+                <p className="max-w-[60ch] type-body text-muted">{activeTab.summary}</p>
+              </div>
+
+              <ul className="space-y-2.5 border-t border-border-subtle pt-5">
+                {activeTab.points.map((point) => (
+                  <li key={point} className="max-w-[60ch] type-body text-ink">
+                    • {point}
+                  </li>
+                ))}
+              </ul>
+
+              <div className="rounded-[20px] border border-border-subtle bg-subtle p-4">
+                <p className="type-caption font-bold text-primary">{activeTab.previewLabel}</p>
+                <p className="mt-1 max-w-[60ch] type-caption text-ink">{activeTab.previewNote}</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Privacy, safety disclaimer, and limitations */}
         <section
           aria-labelledby="privacy-heading"
           className="mx-auto mt-16 max-w-6xl px-4 sm:px-6 lg:mt-24"
         >
-          <div className="grid gap-6 rounded-[28px] border border-border-subtle bg-card p-6 sm:p-10 lg:grid-cols-12">
-            <div className="lg:col-span-5">
+          <div className="grid gap-6 rounded-[28px] border border-border-subtle bg-subtle p-6 sm:p-10 lg:grid-cols-12">
+            <div className="lg:col-span-4 space-y-2">
               <h2 id="privacy-heading" className="type-heading text-ink">
-                Honest about privacy and limits
+                Privacy, safety disclaimer, and limits
               </h2>
+              <p className="type-caption text-muted">
+                Read how we handle medical safety and your family&apos;s data.
+              </p>
             </div>
-            <div className="space-y-4 lg:col-span-7">
-              <p className="max-w-[60ch] type-body text-muted">
-                Paracetamol supports doctors and pharmacists and never replaces them. Fixed rules
-                make every medicine safety check. When a medicine is not in our checked list, we
-                mark it grey so you know to ask a professional.
-              </p>
-              <p className="max-w-[60ch] type-caption text-muted">
-                Designed with India&apos;s DPDP Act in mind. You choose what to share with family
-                members or doctors, and you can export or remove your data at any time.
-              </p>
+
+            <div className="grid gap-4 sm:grid-cols-3 lg:col-span-8">
+              <div className="rounded-[20px] border border-border-subtle bg-card p-5 space-y-2">
+                <h3 className="type-caption font-bold text-primary">Safety disclaimer</h3>
+                <p className="type-caption text-muted">
+                  Paracetamol supports doctors and pharmacists and never replaces them. Never stop
+                  or change a prescribed medicine without speaking to your doctor.
+                </p>
+              </div>
+
+              <div className="rounded-[20px] border border-border-subtle bg-card p-5 space-y-2">
+                <h3 className="type-caption font-bold text-primary">Known limitations</h3>
+                <p className="type-caption text-muted">
+                  Fixed rules only cover checked drug lists. Unknown medicines show grey, scans need
+                  manual confirmation, and this app is not an ambulance service.
+                </p>
+              </div>
+
+              <div className="rounded-[20px] border border-border-subtle bg-card p-5 space-y-2">
+                <h3 className="type-caption font-bold text-primary">Privacy</h3>
+                <p className="type-caption text-muted">
+                  Designed with India&apos;s DPDP Act in mind. You choose what to share with family
+                  or doctors, and you can export or delete your data.
+                </p>
+              </div>
             </div>
           </div>
         </section>

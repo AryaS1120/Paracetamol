@@ -7,7 +7,11 @@ import { TodayPage } from './pages/TodayPage';
 import { HealthProfilePage } from './pages/HealthProfilePage';
 import { EmergencyCardPage } from './pages/EmergencyCardPage';
 import { AllPage } from './pages/AllPage';
-import { StepPlaceholderPage } from './pages/StepPlaceholders';
+import {
+  FamilyPlaceholderPage,
+  MedicinesPlaceholderPage,
+  SafetyPlaceholderPage,
+} from './pages/StepPlaceholders';
 
 export function App() {
   return (
@@ -23,36 +27,9 @@ export function App() {
               <Route path="today" element={<TodayPage />} />
               <Route path="profile" element={<HealthProfilePage />} />
               <Route path="card" element={<EmergencyCardPage />} />
-              <Route
-                path="medicines"
-                element={
-                  <StepPlaceholderPage
-                    title="Medicines"
-                    stepLabel="Phase 2"
-                    summary="Your medicine list and add-medicine confirmation flow will live here."
-                  />
-                }
-              />
-              <Route
-                path="safety"
-                element={
-                  <StepPlaceholderPage
-                    title="Safety warnings"
-                    stepLabel="Phase 2"
-                    summary="Rule-based safety warnings with What, Why, What to do, and source citations will live here."
-                  />
-                }
-              />
-              <Route
-                path="family"
-                element={
-                  <StepPlaceholderPage
-                    title="Family and caregivers"
-                    stepLabel="Phase 3"
-                    summary="Caregiver dashboard, missed-dose alerts, and sharing permissions will live here."
-                  />
-                }
-              />
+              <Route path="medicines" element={<MedicinesPlaceholderPage />} />
+              <Route path="safety" element={<SafetyPlaceholderPage />} />
+              <Route path="family" element={<FamilyPlaceholderPage />} />
               <Route path="all" element={<AllPage />} />
             </Route>
 

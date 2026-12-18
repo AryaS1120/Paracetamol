@@ -36,6 +36,10 @@ export function EmergencyCardPage() {
       </div>
 
       <article className="space-y-6 rounded-[28px] border-2 border-danger-fg/35 bg-card p-6 sm:p-8 print:border-ink">
+        <div className="hidden print:block rounded-[16px] border border-ink px-4 py-2 type-caption font-bold text-ink">
+          Demo data — sample record for preview only, not a real medical document.
+        </div>
+
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border-subtle pb-5">
           <div>
             <p className="type-caption font-bold text-danger-fg">
