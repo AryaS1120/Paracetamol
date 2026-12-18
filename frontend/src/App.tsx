@@ -7,11 +7,9 @@ import { TodayPage } from './pages/TodayPage';
 import { HealthProfilePage } from './pages/HealthProfilePage';
 import { EmergencyCardPage } from './pages/EmergencyCardPage';
 import { AllPage } from './pages/AllPage';
-import {
-  FamilyPlaceholderPage,
-  MedicinesPlaceholderPage,
-  SafetyPlaceholderPage,
-} from './pages/StepPlaceholders';
+import { MedicinesPage } from './pages/MedicinesPage';
+import { SafetyPage } from './pages/SafetyPage';
+import { FamilyPlaceholderPage } from './pages/StepPlaceholders';
 
 export function App() {
   return (
@@ -27,8 +25,8 @@ export function App() {
               <Route path="today" element={<TodayPage />} />
               <Route path="profile" element={<HealthProfilePage />} />
               <Route path="card" element={<EmergencyCardPage />} />
-              <Route path="medicines" element={<MedicinesPlaceholderPage />} />
-              <Route path="safety" element={<SafetyPlaceholderPage />} />
+              <Route path="medicines" element={<MedicinesPage />} />
+              <Route path="safety" element={<SafetyPage />} />
               <Route path="family" element={<FamilyPlaceholderPage />} />
               <Route path="all" element={<AllPage />} />
             </Route>

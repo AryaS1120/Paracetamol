@@ -52,9 +52,9 @@ const FEATURE_TILES: FeatureTile[] = [
     id: 'medicines',
     group: 'daily',
     title: 'My medicines',
-    description: 'Add a medicine by typing, voice, or photo with a confirm step.',
+    description: 'Add a medicine by typing with a confirm step and resolved ingredient.',
     to: '/app/medicines',
-    status: 'later',
+    status: 'ready',
   },
   {
     id: 'trackers',
@@ -101,7 +101,7 @@ const FEATURE_TILES: FeatureTile[] = [
     title: 'Safety warnings',
     description: 'Fixed-rule checks for clashes, duplicate ingredients, and allergies.',
     to: '/app/safety',
-    status: 'later',
+    status: 'ready',
   },
   {
     id: 'scan',

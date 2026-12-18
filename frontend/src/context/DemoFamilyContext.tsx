@@ -6,7 +6,11 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { INITIAL_DEMO_PROFILES, type PatientProfile } from '../data/demoProfiles';
+import {
+  INITIAL_DEMO_PROFILES,
+  type PatientProfile,
+  type ProfileMedicine,
+} from '../data/demoProfiles';
 import { useAppSettings } from './AppSettingsContext';
 
 interface DemoFamilyContextValue {
@@ -14,9 +18,15 @@ interface DemoFamilyContextValue {
   activeProfile: PatientProfile;
   setActiveProfileId: (id: string) => void;
   updateActiveProfile: (updates: Partial<PatientProfile>) => void;
+  addMedicineToActiveProfile: (medicine: Omit<ProfileMedicine, 'id'>) => void;
+  removeMedicineFromActiveProfile: (medicineId: string) => void;
 }
 
 const DemoFamilyContext = createContext<DemoFamilyContextValue | null>(null);
+
+function formatMedicineLine(med: ProfileMedicine): string {
+  return med.scheduleNote ? `${med.name} — ${med.scheduleNote}` : med.name;
+}
 
 export function DemoFamilyProvider({ children }: { children: ReactNode }) {
   const { announce } = useAppSettings();
@@ -50,14 +60,63 @@ export function DemoFamilyProvider({ children }: { children: ReactNode }) {
     [activeId, announce],
   );
 
+  const addMedicineToActiveProfile = useCallback(
+    (medicine: Omit<ProfileMedicine, 'id'>) => {
+      const newEntry: ProfileMedicine = {
+        ...medicine,
+        id: `${activeId}-med-${Date.now()}`,
+      };
+      setProfiles((prev) =>
+        prev.map((profile) => {
+          if (profile.id !== activeId || profile.isChildManaged) return profile;
+          const nextMedicines = [...profile.medicines, newEntry];
+          return {
+            ...profile,
+            medicines: nextMedicines,
+            currentMedicines: nextMedicines.map(formatMedicineLine),
+          };
+        }),
+      );
+      announce(`Added ${medicine.name} to ${activeProfile.shortName}'s medicines.`);
+    },
+    [activeId, activeProfile.shortName, announce],
+  );
+
+  const removeMedicineFromActiveProfile = useCallback(
+    (medicineId: string) => {
+      setProfiles((prev) =>
+        prev.map((profile) => {
+          if (profile.id !== activeId || profile.isChildManaged) return profile;
+          const nextMedicines = profile.medicines.filter((m) => m.id !== medicineId);
+          return {
+            ...profile,
+            medicines: nextMedicines,
+            currentMedicines: nextMedicines.map(formatMedicineLine),
+          };
+        }),
+      );
+      announce('Removed medicine from list.');
+    },
+    [activeId, announce],
+  );
+
   const value = useMemo<DemoFamilyContextValue>(
     () => ({
       profiles,
       activeProfile,
       setActiveProfileId,
       updateActiveProfile,
+      addMedicineToActiveProfile,
+      removeMedicineFromActiveProfile,
     }),
-    [profiles, activeProfile, setActiveProfileId, updateActiveProfile],
+    [
+      profiles,
+      activeProfile,
+      setActiveProfileId,
+      updateActiveProfile,
+      addMedicineToActiveProfile,
+      removeMedicineFromActiveProfile,
+    ],
   );
 
   return (

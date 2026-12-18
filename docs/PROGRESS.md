@@ -75,3 +75,11 @@
   - `GET /health` endpoint and CORS middleware for `localhost` / `127.0.0.1`.
 - Added 10 `pytest` tests (`backend/tests/test_safety_engine.py`) covering all 5 demo cases, empty input, mixed known+unknown, safe green message, health check, and localhost CORS — **10/10 passed**.
 - Added `README.md` with run and test commands for backend and frontend.
+
+### Phase 2b — Wire Frontend Medicines & Safety Screens to Backend (Done)
+- Added API client (`frontend/src/lib/safetyApi.ts`) calling `POST http://localhost:8000/check` with allergy normalization (`"Penicillin (causes rash)"` → `"Penicillin"`) and a deterministic **grey** `"We could not check this"` fallback whenever the backend is unreachable (never green, never empty success).
+- Upgraded `DemoFamilyContext` and `demoProfiles.ts` to hold structured per-profile medicines (`Warfarin` + `Dolo 650` for Aaji, `Calpol` for Rohan and Aarav) with add/remove actions (blocked on Aarav's parent-managed child profile).
+- Built **Medicines screen** (`/app/medicines`, `frontend/src/pages/MedicinesPage.tsx`): add a medicine by typing with a 2-step **Confirm** flow showing the resolved ingredient (or grey warning if unknown/offline) before saving, plus saved medicines list.
+- Built **Safety screen** (`/app/safety`, `frontend/src/pages/SafetyPage.tsx`): calls `POST /check` with active profile's medicines and allergies, renders Red / Yellow / Green / Grey states from the spec, shows **What**, **Why**, **What to do**, **Source**, and a **"Not yet verified"** badge when `verified` is `false`.
+- Updated `AllPage.tsx` so `My medicines` and `Safety warnings` are marked live.
+- Verified with `npm run build` (`tsc -b && vite build`) passing with 0 errors.

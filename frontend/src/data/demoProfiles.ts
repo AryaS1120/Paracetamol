@@ -1,3 +1,10 @@
+export interface ProfileMedicine {
+  id: string;
+  name: string;
+  scheduleNote: string;
+  resolvedIngredient?: string | null;
+}
+
 export interface PatientProfile {
   id: string;
   shortName: string;
@@ -12,6 +19,7 @@ export interface PatientProfile {
   conditions: string[];
   kidneyNotes: string;
   liverNotes: string;
+  medicines: ProfileMedicine[];
   currentMedicines: string[];
   emergencyContactName: string;
   emergencyContactRelation: string;
@@ -33,10 +41,23 @@ export const INITIAL_DEMO_PROFILES: PatientProfile[] = [
     conditions: ['Atrial fibrillation', 'High blood pressure', 'Knee pain'],
     kidneyNotes: 'Mild reduced kidney function (eGFR 58, checked Jan 2026)',
     liverNotes: 'No known liver condition',
+    medicines: [
+      {
+        id: 'aaji-med-1',
+        name: 'Warfarin',
+        scheduleNote: '2 mg · Night after dinner',
+        resolvedIngredient: 'warfarin',
+      },
+      {
+        id: 'aaji-med-2',
+        name: 'Dolo 650',
+        scheduleNote: 'Afternoon as needed for knee pain',
+        resolvedIngredient: 'paracetamol',
+      },
+    ],
     currentMedicines: [
-      'Warfarin 2 mg — evening',
-      'Amlodipine 5 mg — morning',
-      'Dolo 650 (Paracetamol) — as needed',
+      'Warfarin — 2 mg · Night after dinner',
+      'Dolo 650 — Afternoon as needed for knee pain',
     ],
     emergencyContactName: 'Rohan Deshmukh',
     emergencyContactRelation: 'Son',
@@ -56,7 +77,15 @@ export const INITIAL_DEMO_PROFILES: PatientProfile[] = [
     conditions: ['Seasonal allergic rhinitis'],
     kidneyNotes: 'No known kidney condition',
     liverNotes: 'No known liver condition',
-    currentMedicines: ['Cetirizine 10 mg — as needed'],
+    medicines: [
+      {
+        id: 'rohan-med-1',
+        name: 'Calpol',
+        scheduleNote: 'As needed for fever',
+        resolvedIngredient: 'paracetamol',
+      },
+    ],
+    currentMedicines: ['Calpol — As needed for fever'],
     emergencyContactName: 'Meera Deshmukh',
     emergencyContactRelation: 'Spouse',
     emergencyContactPhone: '+91 98200 00001 (Demo)',
@@ -75,7 +104,15 @@ export const INITIAL_DEMO_PROFILES: PatientProfile[] = [
     conditions: ['Mild seasonal asthma'],
     kidneyNotes: 'No known kidney condition',
     liverNotes: 'No known liver condition',
-    currentMedicines: ['Salbutamol inhaler — as needed (with parent)'],
+    medicines: [
+      {
+        id: 'aarav-med-1',
+        name: 'Calpol',
+        scheduleNote: 'With parent, as needed for fever',
+        resolvedIngredient: 'paracetamol',
+      },
+    ],
+    currentMedicines: ['Calpol — With parent, as needed for fever'],
     emergencyContactName: 'Rohan Deshmukh',
     emergencyContactRelation: 'Father',
     emergencyContactPhone: '+91 98200 00000 (Demo)',
