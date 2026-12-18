@@ -3,10 +3,11 @@ import { SidebarNav } from './SidebarNav';
 import { BottomTabBar } from './BottomTabBar';
 import { UtilityBar } from './UtilityBar';
 import { UtilitySheets } from './UtilitySheets';
+import { ProfileSwitcherBar } from './ProfileSwitcherBar';
 import { useAppSettings } from '../../context/AppSettingsContext';
 
 export function AppShell() {
-  const { isGuestDemo, announcement } = useAppSettings();
+  const { announcement } = useAppSettings();
 
   return (
     <div className="flex min-h-dvh bg-canvas text-ink">
@@ -21,17 +22,12 @@ export function AppShell() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <UtilityBar />
-
-        {isGuestDemo && (
-          <div className="border-b border-caution-fg/20 bg-caution-bg px-4 py-2 text-xs font-bold text-caution-fg md:hidden">
-            Demo data — sample family loaded for preview
-          </div>
-        )}
+        <ProfileSwitcherBar />
 
         <main
           id="main-content"
           tabIndex={-1}
-          className="mx-auto w-full max-w-4xl flex-1 px-4 pb-28 pt-5 sm:px-6 md:pb-12 md:pt-8"
+          className="mx-auto w-full max-w-4xl flex-1 px-4 pb-28 pt-5 sm:px-6 md:pb-12 md:pt-8 print:p-0"
         >
           <Outlet />
         </main>

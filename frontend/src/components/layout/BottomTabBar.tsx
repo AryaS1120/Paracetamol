@@ -5,7 +5,7 @@ export function BottomTabBar() {
   return (
     <nav
       aria-label="Primary sections"
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-border-subtle bg-card md:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-border-subtle bg-card md:hidden print:hidden"
     >
       <ul className="mx-auto grid max-w-xl grid-cols-5 px-1 py-1">
         {PRIMARY_NAV_ITEMS.map(({ to, label, icon: Icon }) => (

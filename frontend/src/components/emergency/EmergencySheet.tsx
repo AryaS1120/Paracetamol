@@ -1,13 +1,6 @@
 import { useEffect, useState } from 'react';
-import {
-  AlertTriangle,
-  Droplets,
-  HeartPulse,
-  PhoneCall,
-  Pill,
-  ShieldAlert,
-  UserRound,
-} from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { AlertTriangle, CreditCard, PhoneCall } from 'lucide-react';
 import { BottomSheet } from '../ui/BottomSheet';
 import { useAppSettings } from '../../context/AppSettingsContext';
 
@@ -29,17 +22,6 @@ const EMERGENCY_SERVICES: EmergencyService[] = [
     subtitle: 'Emergency medical ambulance response',
   },
 ];
-
-const DEMO_EMERGENCY_CARD = {
-  patientName: 'Sunita Deshmukh (Aaji)',
-  ageAndCity: '68 years · Pune',
-  bloodGroup: 'B+',
-  allergies: ['Penicillin (causes rash and swelling)'],
-  conditions: ['Atrial fibrillation', 'High blood pressure'],
-  medicines: ['Warfarin 2 mg (evening)', 'Amlodipine 5 mg (morning)', 'Dolo 650 (as needed)'],
-  emergencyContactName: 'Rohan Deshmukh (Son)',
-  emergencyContactPhone: '+91 98200 00000 (Demo number)',
-};
 
 export function EmergencySheet() {
   const { emergencyOpen, closeEmergency, announce } = useAppSettings();
@@ -75,12 +57,10 @@ export function EmergencySheet() {
         >
           <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
           <p className="text-sm font-bold leading-snug">
-            Paracetamol is not an ambulance service. If someone has chest pain, trouble
-            breathing, or sudden weakness, call 112 or 108 right away.
+            Paracetamol is not an ambulance service. In a medical emergency, call 112 or 108 first.
           </p>
         </div>
 
-        {/* Two-step confirm call controls */}
         <section aria-labelledby="emergency-call-heading" className="space-y-3">
           <h3 id="emergency-call-heading" className="font-display text-lg font-semibold text-ink">
             Emergency numbers (India)
@@ -147,80 +127,16 @@ export function EmergencySheet() {
           )}
         </section>
 
-        {/* Emergency Health Card */}
-        <section
-          aria-labelledby="emergency-card-heading"
-          className="rounded-[24px] border border-border-subtle bg-canvas p-4 sm:p-5 space-y-4"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 id="emergency-card-heading" className="font-display text-lg font-semibold text-ink">
-              Emergency health card
-            </h3>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-caution-fg/25 bg-caution-bg px-3 py-1 text-xs font-bold text-caution-fg">
-              <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Demo data</span>
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-3">
-            <div className="flex items-center gap-2.5">
-              <UserRound className="h-5 w-5 text-primary shrink-0" aria-hidden="true" />
-              <div>
-                <p className="text-base font-bold text-ink">{DEMO_EMERGENCY_CARD.patientName}</p>
-                <p className="text-xs text-muted">{DEMO_EMERGENCY_CARD.ageAndCity}</p>
-              </div>
-            </div>
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-card border border-border-subtle px-3 py-1 text-sm font-bold text-ink">
-              <Droplets className="h-4 w-4 text-danger-fg" aria-hidden="true" />
-              <span>Blood group: {DEMO_EMERGENCY_CARD.bloodGroup}</span>
-            </div>
-          </div>
-
-          <dl className="space-y-3 text-sm">
-            <div>
-              <dt className="flex items-center gap-1.5 font-bold text-danger-fg">
-                <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>Allergies</span>
-              </dt>
-              <dd className="mt-1 rounded-xl bg-danger-bg px-3 py-2 font-bold text-danger-fg">
-                {DEMO_EMERGENCY_CARD.allergies.join(', ')}
-              </dd>
-            </div>
-
-            <div>
-              <dt className="flex items-center gap-1.5 font-bold text-ink">
-                <HeartPulse className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-                <span>Health conditions</span>
-              </dt>
-              <dd className="mt-1 text-muted">{DEMO_EMERGENCY_CARD.conditions.join(' · ')}</dd>
-            </div>
-
-            <div>
-              <dt className="flex items-center gap-1.5 font-bold text-ink">
-                <Pill className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-                <span>Current medicines</span>
-              </dt>
-              <dd className="mt-1 text-muted">
-                <ul className="list-disc pl-5 space-y-0.5">
-                  {DEMO_EMERGENCY_CARD.medicines.map((med) => (
-                    <li key={med}>{med}</li>
-                  ))}
-                </ul>
-              </dd>
-            </div>
-
-            <div className="border-t border-border-subtle pt-3">
-              <dt className="font-bold text-ink">Emergency contact</dt>
-              <dd className="mt-0.5 text-muted">
-                {DEMO_EMERGENCY_CARD.emergencyContactName} — {DEMO_EMERGENCY_CARD.emergencyContactPhone}
-              </dd>
-            </div>
-          </dl>
-
-          <p className="text-xs text-muted">
-            When you create an account, you choose which fields are shown on this card.
-          </p>
-        </section>
+        <div className="border-t border-border-subtle pt-4">
+          <Link
+            to="/card"
+            onClick={closeEmergency}
+            className="inline-flex min-h-[56px] w-full items-center justify-center gap-2 rounded-full border border-border-subtle bg-canvas px-5 text-base font-bold text-ink no-underline hover:bg-subtle"
+          >
+            <CreditCard className="h-5 w-5 text-primary" aria-hidden="true" />
+            <span>Open Emergency health card</span>
+          </Link>
+        </div>
       </div>
     </BottomSheet>
   );

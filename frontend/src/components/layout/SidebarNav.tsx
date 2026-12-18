@@ -8,7 +8,7 @@ export function SidebarNav() {
   return (
     <aside
       aria-label="Main navigation"
-      className="hidden md:flex md:w-64 md:shrink-0 md:flex-col md:border-r md:border-border-subtle md:bg-card"
+      className="hidden print:hidden md:flex md:w-64 md:shrink-0 md:flex-col md:border-r md:border-border-subtle md:bg-card"
     >
       <div className="flex h-full flex-col p-5">
         <Link

@@ -49,7 +49,7 @@ export function UtilityBar({ showBrand = false }: UtilityBarProps) {
   };
 
   return (
-    <header className="sticky top-0 z-30 border-b border-border-subtle bg-canvas/95 backdrop-blur-xs">
+    <header className="sticky top-0 z-30 border-b border-border-subtle bg-canvas/95 backdrop-blur-xs print:hidden">
       <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-6">
         {showBrand ? (
           <Link
