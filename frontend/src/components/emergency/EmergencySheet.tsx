@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { AlertTriangle, PhoneCall } from 'lucide-react';
 import { BottomSheet } from '../ui/BottomSheet';
 import { useAppSettings } from '../../context/AppSettingsContext';
+import { getTranslation } from '../../i18n';
 
 interface EmergencyService {
   number: '112' | '108';
@@ -10,22 +11,23 @@ interface EmergencyService {
   subtitle: string;
 }
 
-const EMERGENCY_SERVICES: EmergencyService[] = [
-  {
-    number: '112',
-    title: 'Call 112 — National Emergency',
-    subtitle: 'All-India medical, police, and fire helpline',
-  },
-  {
-    number: '108',
-    title: 'Call 108 — Ambulance',
-    subtitle: 'Emergency medical ambulance response',
-  },
-];
-
 export function EmergencySheet() {
-  const { emergencyOpen, closeEmergency, announce } = useAppSettings();
+  const { language, emergencyOpen, closeEmergency, announce } = useAppSettings();
   const [pendingService, setPendingService] = useState<EmergencyService | null>(null);
+  const t = getTranslation(language);
+
+  const services: EmergencyService[] = [
+    {
+      number: '112',
+      title: t.emergency.service112Title,
+      subtitle: t.emergency.service112Subtitle,
+    },
+    {
+      number: '108',
+      title: t.emergency.service108Title,
+      subtitle: t.emergency.service108Subtitle,
+    },
+  ];
 
   useEffect(() => {
     if (!emergencyOpen) {
@@ -35,20 +37,20 @@ export function EmergencySheet() {
 
   const handleSelectService = (service: EmergencyService) => {
     setPendingService(service);
-    announce(`Confirm calling ${service.number} before dialling.`);
+    announce(t.emergency.confirmCallHeading(service.number));
   };
 
   const handleCancelConfirm = () => {
     setPendingService(null);
-    announce('Call cancelled.');
+    announce(t.emergency.cancelButton);
   };
 
   return (
     <BottomSheet
       open={emergencyOpen}
       onClose={closeEmergency}
-      title="Emergency help"
-      description="Works without sign-in. Tap a number, then confirm to place the call."
+      title={t.emergency.sheetTitle}
+      description={t.emergency.sheetDescription}
     >
       <div className="space-y-5">
         <div
@@ -56,14 +58,12 @@ export function EmergencySheet() {
           role="note"
         >
           <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-          <p className="type-caption font-bold">
-            Paracetamol is not an ambulance service. In a medical emergency, call 112 or 108 first.
-          </p>
+          <p className="type-caption font-bold">{t.emergency.notAmbulanceNotice}</p>
         </div>
 
         <section aria-labelledby="emergency-call-heading" className="space-y-3">
           <h3 id="emergency-call-heading" className="type-heading text-ink">
-            Emergency numbers
+            {t.emergency.numbersHeading}
           </h3>
 
           {pendingService ? (
@@ -74,9 +74,11 @@ export function EmergencySheet() {
               <div className="flex items-start gap-2.5 text-danger-fg">
                 <PhoneCall className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
                 <div>
-                  <p className="type-body font-bold">Confirm call to {pendingService.number}?</p>
+                  <p className="type-body font-bold">
+                    {t.emergency.confirmCallHeading(pendingService.number)}
+                  </p>
                   <p className="mt-0.5 type-caption text-ink">
-                    {pendingService.title}. This opens your phone dialler.
+                    {t.emergency.confirmCallBody(pendingService.title)}
                   </p>
                 </div>
               </div>
@@ -87,20 +89,20 @@ export function EmergencySheet() {
                   className="inline-flex min-h-[56px] flex-1 items-center justify-center gap-2 rounded-full bg-danger-fg px-5 type-body font-bold text-on-primary no-underline hover:opacity-95"
                 >
                   <PhoneCall className="h-5 w-5 shrink-0" aria-hidden="true" />
-                  <span>Call {pendingService.number} now</span>
+                  <span>{t.emergency.callNowButton(pendingService.number)}</span>
                 </a>
                 <button
                   type="button"
                   onClick={handleCancelConfirm}
                   className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-border-subtle bg-card px-5 type-body font-bold text-ink hover:bg-subtle"
                 >
-                  Cancel
+                  {t.emergency.cancelButton}
                 </button>
               </div>
             </div>
           ) : (
             <div className="grid gap-3">
-              {EMERGENCY_SERVICES.map((service) => (
+              {services.map((service) => (
                 <button
                   key={service.number}
                   type="button"
@@ -117,7 +119,7 @@ export function EmergencySheet() {
                     </span>
                   </span>
                   <span className="shrink-0 rounded-full bg-danger-bg px-3 py-1 type-caption font-bold text-danger-fg">
-                    Confirm
+                    {t.emergency.confirmTapLabel}
                   </span>
                 </button>
               ))}
@@ -131,7 +133,7 @@ export function EmergencySheet() {
             onClick={closeEmergency}
             className="inline-flex min-h-[56px] w-full items-center justify-center rounded-full border border-border-subtle bg-canvas px-5 type-body font-bold text-ink no-underline hover:bg-subtle"
           >
-            Open Emergency health card
+            {t.emergency.openCardButton}
           </Link>
         </div>
       </div>

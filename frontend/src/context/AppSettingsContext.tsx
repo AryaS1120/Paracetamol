@@ -29,9 +29,19 @@ export interface LanguageOption {
 }
 
 export const LANGUAGE_OPTIONS: LanguageOption[] = [
-  { code: 'en', label: 'English', nativeLabel: 'English', statusNote: 'Active in Phase 1' },
-  { code: 'hi', label: 'Hindi', nativeLabel: 'हिन्दी', statusNote: 'Full translation in Phase 4' },
-  { code: 'mr', label: 'Marathi', nativeLabel: 'मराठी', statusNote: 'Full translation in Phase 4' },
+  { code: 'en', label: 'English', nativeLabel: 'English', statusNote: 'Active' },
+  {
+    code: 'hi',
+    label: 'Hindi',
+    nativeLabel: 'हिन्दी',
+    statusNote: 'Today, Safety & Emergency (draft)',
+  },
+  {
+    code: 'mr',
+    label: 'Marathi',
+    nativeLabel: 'मराठी',
+    statusNote: 'Today, Safety & Emergency (draft)',
+  },
   { code: 'bn', label: 'Bengali', nativeLabel: 'বাংলা', statusNote: 'Reviewed translation in Phase 5B' },
   { code: 'te', label: 'Telugu', nativeLabel: 'తెలుగు', statusNote: 'Reviewed translation in Phase 5B' },
   { code: 'ta', label: 'Tamil', nativeLabel: 'தமிழ்', statusNote: 'Reviewed translation in Phase 5B' },

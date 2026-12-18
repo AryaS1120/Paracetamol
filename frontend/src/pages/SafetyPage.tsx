@@ -8,14 +8,21 @@ import {
 } from 'lucide-react';
 import { useDemoFamily } from '../context/DemoFamilyContext';
 import { useSafetyCheck } from '../context/SafetyCheckContext';
+import { useAppSettings } from '../context/AppSettingsContext';
 import type { ReasonSeverity, SafetyStatus } from '../lib/safetyApi';
+import {
+  getTranslation,
+  translateOverallSafetyMessage,
+  translateSafetyReason,
+} from '../i18n';
+import type { AppTranslation } from '../i18n/en';
 
-function statusPalette(status: SafetyStatus | ReasonSeverity) {
+function statusPalette(status: SafetyStatus | ReasonSeverity, t: AppTranslation) {
   if (status === 'red') {
     return {
       card: 'border-danger-fg/35 bg-danger-bg text-danger-fg',
       badge: 'border-danger-fg/30 bg-card text-danger-fg',
-      label: 'Red — Stop and check',
+      label: t.safety.badgeRed,
       Icon: ShieldAlert,
     };
   }
@@ -23,7 +30,7 @@ function statusPalette(status: SafetyStatus | ReasonSeverity) {
     return {
       card: 'border-caution-fg/35 bg-caution-bg text-caution-fg',
       badge: 'border-caution-fg/30 bg-card text-caution-fg',
-      label: 'Yellow — Check first',
+      label: t.safety.badgeYellow,
       Icon: AlertTriangle,
     };
   }
@@ -31,32 +38,34 @@ function statusPalette(status: SafetyStatus | ReasonSeverity) {
     return {
       card: 'border-safe-fg/35 bg-safe-bg text-safe-fg',
       badge: 'border-safe-fg/30 bg-card text-safe-fg',
-      label: 'Green — Checked',
+      label: t.safety.badgeGreen,
       Icon: Check,
     };
   }
   return {
     card: 'border-unknown-fg/30 bg-unknown-bg text-unknown-fg',
     badge: 'border-unknown-fg/25 bg-card text-unknown-fg',
-    label: 'Grey — Could not check',
+    label: t.safety.badgeGrey,
     Icon: HelpCircle,
   };
 }
 
 export function SafetyPage() {
   const { activeProfile } = useDemoFamily();
+  const { language } = useAppSettings();
   const { result, isLoading, refreshCheck } = useSafetyCheck();
+  const t = getTranslation(language);
 
-  const overall = result ? statusPalette(result.status) : null;
+  const overall = result ? statusPalette(result.status, t) : null;
+  const showDraftNotice = !t.safetyTranslationReviewed;
 
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="type-display text-ink">Safety warnings</h1>
+          <h1 className="type-display text-ink">{t.safety.title}</h1>
           <p className="mt-2 max-w-[60ch] type-body text-muted">
-            Fixed safety rules check {activeProfile.shortName}&apos;s medicines and recorded
-            allergies. AI never decides whether a medicine is safe.
+            {t.safety.subtitle(activeProfile.shortName)}
           </p>
         </div>
 
@@ -71,17 +80,27 @@ export function SafetyPage() {
               className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`}
               aria-hidden="true"
             />
-            <span>{isLoading ? 'Checking...' : 'Check again'}</span>
+            <span>{isLoading ? t.safety.checking : t.safety.checkAgain}</span>
           </button>
 
           <Link
             to="/app/medicines"
             className="inline-flex min-h-[48px] items-center justify-center rounded-full bg-primary px-5 type-caption font-bold text-on-primary no-underline hover:bg-primary-hover"
           >
-            Add or edit medicines
+            {t.safety.addOrEditMedicines}
           </Link>
         </div>
       </div>
+
+      {/* Draft translation notice for Hindi / Marathi */}
+      {showDraftNotice && (
+        <div
+          role="note"
+          className="rounded-[20px] border border-caution-fg/30 bg-caution-bg px-4 py-3 type-caption font-bold text-caution-fg"
+        >
+          {t.draftTranslationNotice}
+        </div>
+      )}
 
       {/* Overall safety state banner */}
       {isLoading && !result ? (
@@ -89,7 +108,7 @@ export function SafetyPage() {
           aria-live="polite"
           className="rounded-[28px] border border-unknown-fg/25 bg-unknown-bg p-6 text-unknown-fg"
         >
-          <p className="type-body font-bold">Running fixed safety rules...</p>
+          <p className="type-body font-bold">{t.safety.runningRules}</p>
         </section>
       ) : (
         result &&
@@ -108,18 +127,20 @@ export function SafetyPage() {
               </span>
               {!result.backendReachable && (
                 <span className="inline-flex items-center rounded-full border border-unknown-fg/30 bg-card px-3 py-1 type-caption font-bold text-unknown-fg">
-                  Safety server unreachable
+                  {t.safety.serverUnreachable}
                 </span>
               )}
             </div>
 
-            <h2 className="type-heading text-current">{result.message}</h2>
+            <h2 className="type-heading text-current">
+              {translateOverallSafetyMessage(result, t)}
+            </h2>
             <p className="max-w-[60ch] type-caption text-ink">
-              Checked {activeProfile.medicines.length}{' '}
-              {activeProfile.medicines.length === 1 ? 'medicine' : 'medicines'} and{' '}
-              {activeProfile.allergies.length}{' '}
-              {activeProfile.allergies.length === 1 ? 'allergy' : 'allergies'} for{' '}
-              {activeProfile.shortName}.
+              {t.safety.checkedCount(
+                activeProfile.medicines.length,
+                activeProfile.allergies.length,
+                activeProfile.shortName,
+              )}
             </p>
           </section>
         )
@@ -129,12 +150,13 @@ export function SafetyPage() {
       {result && result.reasons.length > 0 && (
         <section aria-labelledby="findings-heading" className="space-y-4">
           <h2 id="findings-heading" className="type-heading text-ink">
-            Details ({result.reasons.length})
+            {t.safety.detailsHeading(result.reasons.length)}
           </h2>
 
           <div className="space-y-4">
             {result.reasons.map((reason, idx) => {
-              const palette = statusPalette(reason.severity);
+              const palette = statusPalette(reason.severity, t);
+              const localized = translateSafetyReason(reason, result.backendReachable, t);
               return (
                 <article
                   key={`${reason.type}-${reason.title}-${idx}`}
@@ -151,7 +173,13 @@ export function SafetyPage() {
 
                       {!reason.verified && (
                         <span className="inline-flex items-center rounded-full border border-current/30 bg-card px-3 py-1 type-caption font-bold text-ink">
-                          Not yet verified
+                          {t.safety.notYetVerified}
+                        </span>
+                      )}
+
+                      {showDraftNotice && (
+                        <span className="inline-flex items-center rounded-full border border-current/30 bg-card px-3 py-1 type-caption font-bold text-ink">
+                          Draft translation, not yet reviewed
                         </span>
                       )}
                     </div>
@@ -163,25 +191,27 @@ export function SafetyPage() {
                     )}
                   </div>
 
-                  <h3 className="type-heading text-current">{reason.title}</h3>
+                  <h3 className="type-heading text-current">{localized.title}</h3>
 
                   <dl className="grid gap-3 rounded-[20px] border border-border-subtle bg-card p-5 text-ink">
                     <div>
-                      <dt className="type-caption font-bold text-muted">What</dt>
-                      <dd className="mt-0.5 max-w-[60ch] type-body">{reason.what}</dd>
+                      <dt className="type-caption font-bold text-muted">{t.safety.whatLabel}</dt>
+                      <dd className="mt-0.5 max-w-[60ch] type-body">{localized.what}</dd>
                     </div>
                     <div>
-                      <dt className="type-caption font-bold text-muted">Why</dt>
-                      <dd className="mt-0.5 max-w-[60ch] type-body">{reason.why}</dd>
+                      <dt className="type-caption font-bold text-muted">{t.safety.whyLabel}</dt>
+                      <dd className="mt-0.5 max-w-[60ch] type-body">{localized.why}</dd>
                     </div>
                     <div>
-                      <dt className="type-caption font-bold text-muted">What to do</dt>
+                      <dt className="type-caption font-bold text-muted">
+                        {t.safety.whatToDoLabel}
+                      </dt>
                       <dd className="mt-0.5 max-w-[60ch] type-body font-bold">
-                        {reason.what_to_do}
+                        {localized.whatToDo}
                       </dd>
                     </div>
                     <div className="border-t border-border-subtle pt-3">
-                      <dt className="type-caption font-bold text-muted">Source</dt>
+                      <dt className="type-caption font-bold text-muted">{t.safety.sourceLabel}</dt>
                       <dd className="mt-0.5 type-caption text-muted">
                         {reason.source_link ? (
                           <a
@@ -193,7 +223,7 @@ export function SafetyPage() {
                             {reason.source_link}
                           </a>
                         ) : (
-                          <span>Source link pending clinical verification</span>
+                          <span>{t.safety.sourcePending}</span>
                         )}
                       </dd>
                     </div>
@@ -205,14 +235,14 @@ export function SafetyPage() {
         </section>
       )}
 
-      {/* Checked medicines summary */}
+      {/* Checked medicines summary (medicine names stay in English) */}
       {result && result.resolved_medicines.length > 0 && (
         <section
           aria-labelledby="resolved-heading"
           className="rounded-[28px] border border-border-subtle bg-card p-6 space-y-4"
         >
           <h2 id="resolved-heading" className="type-heading text-ink">
-            Medicines included in this check
+            {t.safety.includedMedicinesHeading}
           </h2>
 
           <ul className="divide-y divide-border-subtle">
@@ -224,11 +254,11 @@ export function SafetyPage() {
                 <span className="type-body font-bold text-ink">{med.input_name}</span>
                 {med.known && med.ingredient ? (
                   <span className="rounded-full bg-subtle px-3 py-1 type-caption font-bold text-ink">
-                    Ingredient: {med.ingredient}
+                    {t.safety.ingredientPrefix}: {med.ingredient}
                   </span>
                 ) : (
                   <span className="rounded-full bg-unknown-bg px-3 py-1 type-caption font-bold text-unknown-fg">
-                    Not in our checked list (grey)
+                    {t.safety.notInListGrey}
                   </span>
                 )}
               </li>

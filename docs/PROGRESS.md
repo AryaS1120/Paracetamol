@@ -98,3 +98,12 @@
   - Shows today's doses per family member (Aaji, Rohan, Aarav) with live timestamps and statuses.
   - Computes 7-day **Weekly adherence summary** (`taken`, `skipped`, `snoozed`, `missed`, and adherence %) directly from saved logs (labelled **Demo data**).
 - Verified with `pytest` (**11/11 passed**) and `npm run build` (`tsc -b && vite build`, 0 errors).
+
+## Phase 4a: Pre-written EN / HI / MR Translations & Read-Aloud on Today (Done)
+- Created pre-written translation files with zero live machine translation:
+  - `frontend/src/i18n/en.ts`, `frontend/src/i18n/hi.ts`, `frontend/src/i18n/mr.ts`, and `frontend/src/i18n/index.ts`.
+  - Each non-English file has a `safetyTranslationReviewed: false` flag that can be flipped to `true` once reviewed.
+- Translated **Today** (`TodayPage.tsx`, `PatientSummaryCard.tsx`), **Safety** (`SafetyPage.tsx`), and **Emergency** (`EmergencySheet.tsx`, `EmergencyCardPage.tsx`) in English, Hindi, and Marathi while keeping all medicine and ingredient names strictly in English.
+- Added visible **"Draft translation, not yet reviewed"** notices on Hindi and Marathi safety warnings (both on Safety and on Today's synced safety banner).
+- Added a dedicated **Read today aloud** button on `TodayPage.tsx` using `window.speechSynthesis`, matching an installed voice for the active language (`en`, `hi`, `mr`) and displaying a clear inline message if the device has no voice installed for that language.
+- Verified with `npm run build` (`tsc -b && vite build`) passing with 0 errors.
