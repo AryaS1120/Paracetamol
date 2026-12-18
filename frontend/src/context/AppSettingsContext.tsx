@@ -1,0 +1,200 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+
+export type SupportedLanguage = 'en' | 'hi' | 'mr';
+export type TextSizeMode = 'normal' | 'large';
+
+export interface LanguageOption {
+  code: SupportedLanguage;
+  label: string;
+  nativeLabel: string;
+  statusNote: string;
+}
+
+export const LANGUAGE_OPTIONS: LanguageOption[] = [
+  { code: 'en', label: 'English', nativeLabel: 'English', statusNote: 'Active in Phase 1' },
+  { code: 'hi', label: 'Hindi', nativeLabel: 'हिन्दी', statusNote: 'Full translation in Phase 4' },
+  { code: 'mr', label: 'Marathi', nativeLabel: 'मराठी', statusNote: 'Full translation in Phase 4' },
+];
+
+interface AppSettingsContextValue {
+  language: SupportedLanguage;
+  setLanguage: (lang: SupportedLanguage) => void;
+  textSize: TextSizeMode;
+  setTextSize: (size: TextSizeMode) => void;
+  toggleTextSize: () => void;
+  isGuestDemo: boolean;
+  enterGuestDemo: () => void;
+  exitGuestDemo: () => void;
+  emergencyOpen: boolean;
+  openEmergency: () => void;
+  closeEmergency: () => void;
+  helpOpen: boolean;
+  openHelp: () => void;
+  closeHelp: () => void;
+  languageOpen: boolean;
+  openLanguage: () => void;
+  closeLanguage: () => void;
+  announcement: string;
+  announce: (message: string) => void;
+}
+
+const AppSettingsContext = createContext<AppSettingsContextValue | null>(null);
+
+const STORAGE_LANG_KEY = 'paracetamol.language';
+const STORAGE_TEXT_KEY = 'paracetamol.textSize';
+
+export function AppSettingsProvider({ children }: { children: ReactNode }) {
+  const [language, setLanguageState] = useState<SupportedLanguage>(() => {
+    const saved = localStorage.getItem(STORAGE_LANG_KEY);
+    return saved === 'hi' || saved === 'mr' ? saved : 'en';
+  });
+
+  const [textSize, setTextSizeState] = useState<TextSizeMode>(() => {
+    const saved = localStorage.getItem(STORAGE_TEXT_KEY);
+    return saved === 'large' ? 'large' : 'normal';
+  });
+
+  const [isGuestDemo, setIsGuestDemo] = useState<boolean>(true);
+  const [emergencyOpen, setEmergencyOpen] = useState<boolean>(false);
+  const [helpOpen, setHelpOpen] = useState<boolean>(false);
+  const [languageOpen, setLanguageOpen] = useState<boolean>(false);
+  const [announcement, setAnnouncement] = useState<string>('');
+
+  useEffect(() => {
+    document.documentElement.dataset.textSize = textSize;
+    localStorage.setItem(STORAGE_TEXT_KEY, textSize);
+  }, [textSize]);
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+    localStorage.setItem(STORAGE_LANG_KEY, language);
+  }, [language]);
+
+  const announce = useCallback((message: string) => {
+    setAnnouncement('');
+    window.setTimeout(() => setAnnouncement(message), 30);
+  }, []);
+
+  const setLanguage = useCallback(
+    (lang: SupportedLanguage) => {
+      setLanguageState(lang);
+      const found = LANGUAGE_OPTIONS.find((item) => item.code === lang);
+      if (found) {
+        announce(`Language set to ${found.label}.`);
+      }
+    },
+    [announce],
+  );
+
+  const setTextSize = useCallback(
+    (size: TextSizeMode) => {
+      setTextSizeState(size);
+      announce(size === 'large' ? 'Larger text enabled (22px).' : 'Standard text enabled (18px).');
+    },
+    [announce],
+  );
+
+  const toggleTextSize = useCallback(() => {
+    setTextSizeState((prev) => {
+      const next = prev === 'normal' ? 'large' : 'normal';
+      announce(next === 'large' ? 'Larger text enabled (22px).' : 'Standard text enabled (18px).');
+      return next;
+    });
+  }, [announce]);
+
+  const enterGuestDemo = useCallback(() => {
+    setIsGuestDemo(true);
+    announce('Entered guest demo with sample family data.');
+  }, [announce]);
+
+  const exitGuestDemo = useCallback(() => {
+    setIsGuestDemo(false);
+  }, []);
+
+  const openEmergency = useCallback(() => {
+    setHelpOpen(false);
+    setLanguageOpen(false);
+    setEmergencyOpen(true);
+  }, []);
+
+  const closeEmergency = useCallback(() => setEmergencyOpen(false), []);
+
+  const openHelp = useCallback(() => {
+    setEmergencyOpen(false);
+    setLanguageOpen(false);
+    setHelpOpen(true);
+  }, []);
+
+  const closeHelp = useCallback(() => setHelpOpen(false), []);
+
+  const openLanguage = useCallback(() => {
+    setEmergencyOpen(false);
+    setHelpOpen(false);
+    setLanguageOpen(true);
+  }, []);
+
+  const closeLanguage = useCallback(() => setLanguageOpen(false), []);
+
+  const value = useMemo<AppSettingsContextValue>(
+    () => ({
+      language,
+      setLanguage,
+      textSize,
+      setTextSize,
+      toggleTextSize,
+      isGuestDemo,
+      enterGuestDemo,
+      exitGuestDemo,
+      emergencyOpen,
+      openEmergency,
+      closeEmergency,
+      helpOpen,
+      openHelp,
+      closeHelp,
+      languageOpen,
+      openLanguage,
+      closeLanguage,
+      announcement,
+      announce,
+    }),
+    [
+      language,
+      setLanguage,
+      textSize,
+      setTextSize,
+      toggleTextSize,
+      isGuestDemo,
+      enterGuestDemo,
+      exitGuestDemo,
+      emergencyOpen,
+      openEmergency,
+      closeEmergency,
+      helpOpen,
+      openHelp,
+      closeHelp,
+      languageOpen,
+      openLanguage,
+      closeLanguage,
+      announcement,
+      announce,
+    ],
+  );
+
+  return <AppSettingsContext.Provider value={value}>{children}</AppSettingsContext.Provider>;
+}
+
+export function useAppSettings() {
+  const ctx = useContext(AppSettingsContext);
+  if (!ctx) {
+    throw new Error('useAppSettings must be used inside AppSettingsProvider');
+  }
+  return ctx;
+}

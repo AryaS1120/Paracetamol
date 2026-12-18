@@ -1,0 +1,135 @@
+import { Check, Type } from 'lucide-react';
+import { BottomSheet } from '../ui/BottomSheet';
+import { LANGUAGE_OPTIONS, useAppSettings } from '../../context/AppSettingsContext';
+
+export function UtilitySheets() {
+  const {
+    language,
+    setLanguage,
+    textSize,
+    setTextSize,
+    languageOpen,
+    closeLanguage,
+    helpOpen,
+    closeHelp,
+    emergencyOpen,
+    closeEmergency,
+  } = useAppSettings();
+
+  return (
+    <>
+      <BottomSheet
+        open={languageOpen}
+        onClose={closeLanguage}
+        title="Choose language"
+        description="Medicine and brand names always stay untranslated for safety."
+      >
+        <div className="flex flex-col gap-2.5">
+          {LANGUAGE_OPTIONS.map((option) => {
+            const active = language === option.code;
+            return (
+              <button
+                key={option.code}
+                type="button"
+                onClick={() => {
+                  setLanguage(option.code);
+                  closeLanguage();
+                }}
+                aria-pressed={active}
+                className={[
+                  'flex min-h-[56px] w-full items-center justify-between rounded-2xl border px-4 py-3 text-left',
+                  active
+                    ? 'border-primary bg-subtle text-ink'
+                    : 'border-border-subtle bg-card text-ink hover:bg-subtle',
+                ].join(' ')}
+              >
+                <div>
+                  <div className="text-base font-bold">
+                    {option.nativeLabel}{' '}
+                    <span className="font-normal text-muted">({option.label})</span>
+                  </div>
+                  <div className="text-xs text-muted">{option.statusNote}</div>
+                </div>
+                {active && (
+                  <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-primary text-on-primary">
+                    <Check className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </BottomSheet>
+
+      <BottomSheet
+        open={helpOpen}
+        onClose={closeHelp}
+        title="Help & reading size"
+        description="Make text larger or learn how Paracetamol keeps you safe."
+      >
+        <div className="space-y-5">
+          <div className="rounded-2xl border border-border-subtle bg-canvas p-4">
+            <div className="flex items-center gap-2 font-bold text-ink">
+              <Type className="h-5 w-5 text-primary" aria-hidden="true" />
+              <span>Text size</span>
+            </div>
+            <p className="mt-1 text-sm text-muted">
+              Choose the size that feels easiest to read.
+            </p>
+            <div className="mt-3 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setTextSize('normal')}
+                aria-pressed={textSize === 'normal'}
+                className={[
+                  'min-h-[56px] rounded-full border px-4 text-base font-bold',
+                  textSize === 'normal'
+                    ? 'border-primary bg-primary text-on-primary'
+                    : 'border-border-subtle bg-card text-ink hover:bg-subtle',
+                ].join(' ')}
+              >
+                Standard (18px)
+              </button>
+              <button
+                type="button"
+                onClick={() => setTextSize('large')}
+                aria-pressed={textSize === 'large'}
+                className={[
+                  'min-h-[56px] rounded-full border px-4 text-base font-bold',
+                  textSize === 'large'
+                    ? 'border-primary bg-primary text-on-primary'
+                    : 'border-border-subtle bg-card text-ink hover:bg-subtle',
+                ].join(' ')}
+              >
+                Large (22px)
+              </button>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-border-subtle bg-canvas p-4 text-sm text-muted space-y-2">
+            <p className="font-bold text-ink">How safety checks work</p>
+            <p>
+              Fixed medical rules decide safety warnings—never AI. If a medicine is unknown,
+              Paracetamol shows a grey warning rather than saying it is safe.
+            </p>
+            <p>
+              Paracetamol supports doctors and pharmacists and never replaces professional
+              medical advice.
+            </p>
+          </div>
+        </div>
+      </BottomSheet>
+
+      <BottomSheet
+        open={emergencyOpen}
+        onClose={closeEmergency}
+        title="Emergency help"
+        description="Full Emergency sheet with 112 / 108 confirm-tap and Emergency Health Card is coming in Step 2."
+      >
+        <div className="rounded-2xl border border-danger-fg/25 bg-danger-bg p-4 text-sm font-bold text-danger-fg">
+          If someone is in immediate danger, dial 112 (National Emergency) or 108 (Ambulance).
+        </div>
+      </BottomSheet>
+    </>
+  );
+}

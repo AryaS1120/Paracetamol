@@ -1,0 +1,41 @@
+export const DESIGN_TOKENS = {
+  colors: {
+    canvas: '#FBF7F0',
+    card: '#FFFFFF',
+    subtle: '#F3ECE1',
+    borderSubtle: '#E2D8C8',
+    ink: '#231C17',
+    muted: '#5C5048',
+    primary: '#A84B2B',
+    primaryHover: '#8E3D21',
+    onPrimary: '#FFFFFF',
+    safeFg: '#1F6B4A',
+    safeBg: '#E3F2EA',
+    cautionFg: '#7A4E00',
+    cautionBg: '#FFF0C7',
+    dangerFg: '#A8201A',
+    dangerBg: '#FDE7E4',
+    unknownFg: '#47505A',
+    unknownBg: '#ECEEF1',
+  },
+  sizing: {
+    bodyNormalPx: 18,
+    bodyLargePx: 22,
+    mainButtonMinHeightPx: 56,
+    secondaryButtonMinHeightPx: 48,
+    cardRadiusPx: 24,
+  },
+} as const;
+
+export const CONTRAST_PAIRS = [
+  { name: 'Ink on Canvas', fg: DESIGN_TOKENS.colors.ink, bg: DESIGN_TOKENS.colors.canvas },
+  { name: 'Ink on Card', fg: DESIGN_TOKENS.colors.ink, bg: DESIGN_TOKENS.colors.card },
+  { name: 'Muted on Canvas', fg: DESIGN_TOKENS.colors.muted, bg: DESIGN_TOKENS.colors.canvas },
+  { name: 'Muted on Card', fg: DESIGN_TOKENS.colors.muted, bg: DESIGN_TOKENS.colors.card },
+  { name: 'White on Primary Terracotta', fg: DESIGN_TOKENS.colors.onPrimary, bg: DESIGN_TOKENS.colors.primary },
+  { name: 'Primary Terracotta on Canvas', fg: DESIGN_TOKENS.colors.primary, bg: DESIGN_TOKENS.colors.canvas },
+  { name: 'Safe text on Safe surface', fg: DESIGN_TOKENS.colors.safeFg, bg: DESIGN_TOKENS.colors.safeBg },
+  { name: 'Caution text on Caution surface', fg: DESIGN_TOKENS.colors.cautionFg, bg: DESIGN_TOKENS.colors.cautionBg },
+  { name: 'Danger text on Danger surface', fg: DESIGN_TOKENS.colors.dangerFg, bg: DESIGN_TOKENS.colors.dangerBg },
+  { name: 'Unknown text on Unknown surface', fg: DESIGN_TOKENS.colors.unknownFg, bg: DESIGN_TOKENS.colors.unknownBg },
+] as const;
