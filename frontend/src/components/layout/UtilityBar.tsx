@@ -40,7 +40,7 @@ export function UtilityBar({ showBrand = false }: UtilityBarProps) {
 
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = language === 'hi' ? 'hi-IN' : language === 'mr' ? 'mr-IN' : 'en-IN';
+    utterance.lang = `${language}-IN`;
     utterance.onend = () => setIsReading(false);
     utterance.onerror = () => setIsReading(false);
     setIsReading(true);

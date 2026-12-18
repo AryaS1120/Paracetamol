@@ -8,7 +8,17 @@ import {
   type ReactNode,
 } from 'react';
 
-export type SupportedLanguage = 'en' | 'hi' | 'mr';
+export type SupportedLanguage =
+  | 'en'
+  | 'hi'
+  | 'mr'
+  | 'bn'
+  | 'te'
+  | 'ta'
+  | 'gu'
+  | 'kn'
+  | 'ml'
+  | 'pa';
 export type TextSizeMode = 'normal' | 'large';
 
 export interface LanguageOption {
@@ -22,7 +32,16 @@ export const LANGUAGE_OPTIONS: LanguageOption[] = [
   { code: 'en', label: 'English', nativeLabel: 'English', statusNote: 'Active in Phase 1' },
   { code: 'hi', label: 'Hindi', nativeLabel: 'हिन्दी', statusNote: 'Full translation in Phase 4' },
   { code: 'mr', label: 'Marathi', nativeLabel: 'मराठी', statusNote: 'Full translation in Phase 4' },
+  { code: 'bn', label: 'Bengali', nativeLabel: 'বাংলা', statusNote: 'Reviewed translation in Phase 5B' },
+  { code: 'te', label: 'Telugu', nativeLabel: 'తెలుగు', statusNote: 'Reviewed translation in Phase 5B' },
+  { code: 'ta', label: 'Tamil', nativeLabel: 'தமிழ்', statusNote: 'Reviewed translation in Phase 5B' },
+  { code: 'gu', label: 'Gujarati', nativeLabel: 'ગુજરાતી', statusNote: 'Reviewed translation in Phase 5B' },
+  { code: 'kn', label: 'Kannada', nativeLabel: 'ಕನ್ನಡ', statusNote: 'Reviewed translation in Phase 5B' },
+  { code: 'ml', label: 'Malayalam', nativeLabel: 'മലയാളം', statusNote: 'Reviewed translation in Phase 5B' },
+  { code: 'pa', label: 'Punjabi', nativeLabel: 'ਪੰਜਾਬੀ', statusNote: 'Reviewed translation in Phase 5B' },
 ];
+
+const SUPPORTED_LANGUAGE_CODES = new Set<string>(LANGUAGE_OPTIONS.map((item) => item.code));
 
 interface AppSettingsContextValue {
   language: SupportedLanguage;
@@ -54,7 +73,7 @@ const STORAGE_TEXT_KEY = 'paracetamol.textSize';
 export function AppSettingsProvider({ children }: { children: ReactNode }) {
   const [language, setLanguageState] = useState<SupportedLanguage>(() => {
     const saved = localStorage.getItem(STORAGE_LANG_KEY);
-    return saved === 'hi' || saved === 'mr' ? saved : 'en';
+    return saved && SUPPORTED_LANGUAGE_CODES.has(saved) ? (saved as SupportedLanguage) : 'en';
   });
 
   const [textSize, setTextSizeState] = useState<TextSizeMode>(() => {

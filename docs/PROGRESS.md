@@ -13,8 +13,15 @@
   - Step 1 placeholder sheets/routes for Emergency (Step 2), Today (Step 3), All (Step 4), Landing (Step 5), and Phase 2–3 tabs (Step 6).
 - Verified with `npm run build` (`tsc -b && vite build`) passing with 0 errors.
 
+### Step 2 — Emergency Sheet & 9 Indian Languages (Done)
+- Built `frontend/src/components/emergency/EmergencySheet.tsx`, accessible from the persistent Emergency button on every screen (including Landing, without sign-in).
+- Implemented two-step confirm before `tel:112` (National Emergency) and `tel:108` (Ambulance) call links, with clear non-ambulance disclaimer and Cancel action.
+- Added the Emergency Health Card clearly marked **"Demo data"** (blood group, allergies, conditions, current medicines, emergency contact).
+- Closes with `Escape` (and backdrop click / labelled Close button), resetting any pending call confirmation on close.
+- Expanded the Language picker to English + 9 prime Indian languages: Hindi, Marathi, Bengali, Telugu, Tamil, Gujarati, Kannada, Malayalam, and Punjabi (native script labels, keeping medicine names untranslated).
+- Verified with `npm run build` (`tsc -b && vite build`) passing with 0 errors.
+
 ### Remaining in Phase 1
-- [ ] Step 2: Emergency sheet (112 / 108 confirm-tap + Emergency Health Card preview)
 - [ ] Step 3: Today screen with guest demo data
 - [ ] Step 4: All screen with grouped tiles and search
 - [ ] Step 5: Landing page

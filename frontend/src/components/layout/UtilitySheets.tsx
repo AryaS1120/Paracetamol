@@ -1,5 +1,6 @@
 import { Check, Type } from 'lucide-react';
 import { BottomSheet } from '../ui/BottomSheet';
+import { EmergencySheet } from '../emergency/EmergencySheet';
 import { LANGUAGE_OPTIONS, useAppSettings } from '../../context/AppSettingsContext';
 
 export function UtilitySheets() {
@@ -12,8 +13,6 @@ export function UtilitySheets() {
     closeLanguage,
     helpOpen,
     closeHelp,
-    emergencyOpen,
-    closeEmergency,
   } = useAppSettings();
 
   return (
@@ -120,16 +119,7 @@ export function UtilitySheets() {
         </div>
       </BottomSheet>
 
-      <BottomSheet
-        open={emergencyOpen}
-        onClose={closeEmergency}
-        title="Emergency help"
-        description="Full Emergency sheet with 112 / 108 confirm-tap and Emergency Health Card is coming in Step 2."
-      >
-        <div className="rounded-2xl border border-danger-fg/25 bg-danger-bg p-4 text-sm font-bold text-danger-fg">
-          If someone is in immediate danger, dial 112 (National Emergency) or 108 (Ambulance).
-        </div>
-      </BottomSheet>
+      <EmergencySheet />
     </>
   );
 }
