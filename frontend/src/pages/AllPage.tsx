@@ -74,8 +74,9 @@ const FEATURE_TILES: FeatureTile[] = [
     id: 'calendar',
     group: 'daily',
     title: 'Calendar export',
-    description: 'Download doses and appointments as calendar files.',
-    status: 'later',
+    description: 'Download doses as a recurring .ics calendar file.',
+    to: '/app/reports#calendar-export',
+    status: 'ready',
   },
 
   // Safety and Records
@@ -122,8 +123,9 @@ const FEATURE_TILES: FeatureTile[] = [
     id: 'reports',
     group: 'safety',
     title: 'Weekly report and doctor PDF',
-    description: 'Seven-day adherence summary and read-only sheet for your doctor.',
-    status: 'later',
+    description: 'Printable one-page doctor summary, 7-day chart, CSV, and .ics calendar export.',
+    to: '/app/reports',
+    status: 'ready',
   },
   {
     id: 'records',

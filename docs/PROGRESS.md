@@ -289,3 +289,14 @@
   - Shows consent version and timestamp, patient-visible doctor access log (with note that the app writes these entries), one-click **Export my data (JSON)** download, and **Delete my data** requiring `DELETE` confirmation with an explicit note that removing the Supabase Auth login account itself requires a server-side secret key.
 - Added automated migration/consent tests in `backend/tests/test_privacy_migration.py` and manual isolation test plan in `docs/PRIVACY_TEST_PLAN.md` proving one user cannot export or delete another user's data.
 - Verified with `pytest` (**38 / 38 passed**) and `npm run build` (`tsc -b && vite build`, **0 errors**).
+
+## Phase 2: Reports & Local Exports (Done)
+- Added client-side report & export generator (`frontend/src/lib/reportsExport.ts`) with zero new services and zero new database tables:
+  - 7-day adherence breakdown (`taken`, `skipped`, `snoozed`, `missed`, adherence percentage, and missed-dose caregiver alerts).
+  - RFC 4180 CSV exporter with spreadsheet formula-injection neutralization and `Demo data` vs `Account data` column.
+  - RFC 5545 `.ics` recurring dose schedule exporter (`FREQ=DAILY;COUNT=30`, 5-minute `VALARM` reminders, `[Demo data]` prefix for guests, and `"Information only. Not medical advice."` description).
+- Built `/app/reports` (`frontend/src/pages/ReportsPage.tsx`, wired in `App.tsx` and `AllPage.tsx`, plus print-to-PDF CSS in `index.css` and `print:hidden` chrome in `AppShell.tsx`):
+  - Printable one-page A4 doctor summary with medicines, allergies, conditions, 7-day adherence, current red or yellow safety warnings, generation date, `"Demo data"` label for guests, and footer `"Information only. Not medical advice"`.
+  - Weekly adherence report with taken/skipped/snoozed/missed counts, caregiver alerts, static accessible 7-day SVG bar chart, and CSV download.
+  - Calendar `.ics` export section (`#calendar-export`) linked from both `Weekly report and doctor PDF` and `Calendar export` tiles in `/app/all`.
+- Added automated test suite `frontend/scripts/test-reports-export.mjs` (`npm run test:reports`): **4 / 4 passed**, `pytest`: **38 / 38 passed**, and `npm run build` (`tsc -b && vite build`): **0 errors**.

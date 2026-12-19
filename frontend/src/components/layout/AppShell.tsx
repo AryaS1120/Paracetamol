@@ -18,23 +18,29 @@ export function AppShell() {
         Skip to main content
       </a>
 
-      <SidebarNav />
+      <div className="print:hidden">
+        <SidebarNav />
+      </div>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <UtilityBar />
-        <ProfileSwitcherBar />
+        <div className="print:hidden">
+          <UtilityBar />
+          <ProfileSwitcherBar />
+        </div>
 
         <main
           id="main-content"
           tabIndex={-1}
-          className="mx-auto w-full max-w-4xl flex-1 px-4 pb-28 pt-5 sm:px-6 md:pb-12 md:pt-8 print:p-0"
+          className="mx-auto w-full max-w-4xl flex-1 px-4 pb-28 pt-5 sm:px-6 md:pb-12 md:pt-8 print:max-w-none print:p-0"
         >
           <Outlet />
         </main>
       </div>
 
-      <BottomTabBar />
-      <UtilitySheets />
+      <div className="print:hidden">
+        <BottomTabBar />
+        <UtilitySheets />
+      </div>
 
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {announcement}
