@@ -145,10 +145,10 @@
 
 ### Landing Page & "How it works" Craft Pass (Done)
 - Updated `LandingPage.tsx`, `HeroIllustration.tsx`, `HowItWorksWidgets.tsx`, `UtilityBar.tsx`, and `index.css` (leaving `/app/*` untouched and motionless):
-  - Warm cream (`#FBF7F0`) page canvas with tinted cream (`#F4EDE2`) `28px`-radius cards and faint edges (`border-ink/[0.06]`, no hard borders).
-  - Editorial `Fraunces` (`400` + `400-italic`) section headings with one italic terracotta word (*safely*, *simple*, *next*, *limits*).
-  - Three numbered cards (**01 Add**, **02 Check**, **03 Remind**) built from real Paracetamol UI pieces: a demo medicine list card, a 4-state (`Red / Yellow / Green / Grey`) mini safety card with a draw-once chart labelled `Demo data`, and a slowly drifting row of day chips + single-row time chips with a visible **Pause motion** button.
-  - Floating rounded semi-opaque cream navbar with light blur on Landing only (`variant="landing"`), remaining solid cream on `/app/*`.
-  - Soft scroll reveals (`IntersectionObserver`), draw-once chart, and drifting day chips all scoped to Landing and fully disabled under `prefers-reduced-motion: reduce`.
-  - Hero features a warm placeholder illustration beside solid-cream typography.
-- Verified with visual comparison at `1280px` desktop, `390px` phone, and `320px` small phone (`0px` horizontal overflow on all three) and `npm run build` (`tsc -b && vite build`, 0 errors).
+  - Warm cream (`#FBF7F0`) page canvas with tinted cream (`#F5EEE1`) `28px`-radius cards and faint edges (`border-ink/[0.06]`), no hard borders.
+  - Measured editorial typography: hero headline ~`70px` desktop (`line-height: 0.94`, `-0.03em` tracking, scaled smoothly on phones), section headlines ~`57px` (`line-height: 1.0`, ink `#2A2B2F`) with one italic terracotta word (*safely*, *simple*, *next*, *limits*), and `18px` minimum body text.
+  - Floating landing navbar: `65px` tall (`12px 14px` padding), semi-opaque cream with light blur on Landing only (`variant="landing"`), remaining solid cream on `/app/*`.
+  - Three numbered cards (**01 Add**, **02 Check**, **03 Remind**) with bold terracotta numerals, serif titles, concise descriptions, and real UI pieces (medicine list, 4-state Red/Yellow/Green/Grey result card, and day + single-row time chips).
+  - Landing-only motion: slow sideways drifting row of faint medicine & condition names behind a small draw-once adherence chart (`Demo data`) with a visible **Pause motion** button underneath, plus soft card fade-up reveals; all motion stops under `prefers-reduced-motion: reduce`.
+  - Hero features a warm placeholder illustration beside solid-cream high-contrast typography (`#2A2B2F` on `#FBF7F0`, preserving WCAG AA/AAA contrast).
+- Verified with visual inspection at `1280px` desktop, `390px` phone, and `320px` small phone (`0px` horizontal overflow on all three) and `npm run build` (`tsc -b && vite build`, 0 errors).

@@ -1,6 +1,6 @@
 export function HeroIllustration() {
   return (
-    <figure className="m-0 rounded-[28px] border border-ink/[0.06] bg-[#F4EDE2] p-6 sm:p-8">
+    <figure className="m-0 rounded-[28px] border border-ink/[0.06] bg-[#F5EEE1] p-6 sm:p-8">
       <div className="overflow-hidden rounded-[22px] bg-[#EFE5D6]">
         <svg
           viewBox="0 0 440 330"

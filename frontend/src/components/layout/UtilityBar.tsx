@@ -49,13 +49,13 @@ export function UtilityBar({ showBrand = false, variant = 'app' }: UtilityBarPro
 
   const barSurfaceClass =
     variant === 'landing'
-      ? 'rounded-[28px] md:rounded-full border border-ink/[0.07] bg-[#FBF7F0]/90 backdrop-blur-md shadow-[0_2px_16px_rgba(35,28,23,0.04)]'
-      : 'rounded-[28px] border border-border-subtle bg-canvas';
+      ? 'min-h-[65px] rounded-[28px] md:rounded-full border border-ink/[0.08] bg-[#FBF7F0]/88 px-[14px] py-[12px] backdrop-blur-md shadow-[0_2px_16px_rgba(35,28,23,0.05)]'
+      : 'rounded-[28px] border border-border-subtle bg-canvas px-3 py-2 sm:px-5';
 
   return (
     <header className="sticky top-0 z-30 px-3 pt-3 sm:px-6 print:hidden">
       <div
-        className={`mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-5 ${barSurfaceClass}`}
+        className={`mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 ${barSurfaceClass}`}
       >
         {showBrand ? (
           <Link

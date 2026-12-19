@@ -5,6 +5,7 @@ import { UtilitySheets } from '../components/layout/UtilitySheets';
 import { HeroIllustration } from '../components/landing/HeroIllustration';
 import {
   AddMedicinesPreview,
+  MedicineDriftAndChartBand,
   ReminderChipsPreview,
   SafetyCheckPreview,
 } from '../components/landing/HowItWorksWidgets';
@@ -118,6 +119,7 @@ export function LandingPage() {
   const [activeTabIndex, setActiveTabIndex] = useState(0);
 
   const stepsReveal = useRevealOnce<HTMLElement>();
+  const chartReveal = useRevealOnce<HTMLDivElement>();
   const featuresReveal = useRevealOnce<HTMLElement>();
   const privacyReveal = useRevealOnce<HTMLElement>();
 
@@ -142,7 +144,7 @@ export function LandingPage() {
         Skip to main content
       </a>
 
-      {/* Floating, rounded, semi-opaque cream bar with light blur — Landing only */}
+      {/* Floating 65px rounded semi-opaque cream navbar with light blur — Landing only */}
       <UtilityBar showBrand variant="landing" />
 
       <main id="main-content" tabIndex={-1} className="pb-24">
@@ -154,7 +156,7 @@ export function LandingPage() {
                 Medication safety for Indian families
               </p>
 
-              <h1 className="type-display font-normal text-ink">
+              <h1 className="landing-hero-title">
                 Every medicine, <em className="italic text-primary">safely</em> on time.
               </h1>
 
@@ -198,60 +200,62 @@ export function LandingPage() {
           className="landing-reveal mx-auto mt-20 max-w-6xl px-4 sm:px-6 lg:mt-28"
         >
           <div className="mx-auto max-w-[48ch] text-center">
-            <h2
-              id="how-it-works-heading"
-              className="type-display font-normal text-ink"
-            >
+            <h2 id="how-it-works-heading" className="landing-section-title">
               Safe care, made <em className="italic text-primary">simple</em>
             </h2>
-            <p className="mt-3 type-body text-muted">
+            <p className="mt-4 type-body text-muted">
               Add your medicines, check them against fixed rules, and follow a calm daily schedule.
             </p>
           </div>
 
           <ol className="mt-12 grid grid-cols-1 gap-6 lg:grid-cols-3">
             {/* 01 Add */}
-            <li className="flex min-w-0 flex-col justify-between overflow-hidden rounded-[28px] border border-ink/[0.06] bg-[#F4EDE2] p-6 text-center sm:p-8">
+            <li className="flex min-w-0 flex-col justify-between overflow-hidden rounded-[28px] border border-ink/[0.06] bg-[#F5EEE1] p-6 text-center sm:p-8">
               <div>
                 <p className="type-caption font-bold text-primary">01</p>
-                <h3 className="mt-2 font-display text-[1.6rem] font-normal leading-tight tracking-[-0.02em] text-ink">
+                <h3 className="mt-2 font-display text-[1.6rem] font-normal leading-tight tracking-[-0.02em] text-[#2A2B2F]">
                   Add
                 </h3>
-                <p className="mx-auto mt-2 max-w-[30ch] type-caption text-muted">
-                  Type a brand or ingredient name and confirm the active ingredient before saving.
+                <p className="mx-auto mt-2 max-w-[32ch] type-caption text-muted">
+                  Confirm each medicine name and active ingredient.
                 </p>
               </div>
               <AddMedicinesPreview />
             </li>
 
             {/* 02 Check */}
-            <li className="flex min-w-0 flex-col justify-between overflow-hidden rounded-[28px] border border-ink/[0.06] bg-[#F4EDE2] p-6 text-center sm:p-8">
+            <li className="flex min-w-0 flex-col justify-between overflow-hidden rounded-[28px] border border-ink/[0.06] bg-[#F5EEE1] p-6 text-center sm:p-8">
               <div>
                 <p className="type-caption font-bold text-primary">02</p>
-                <h3 className="mt-2 font-display text-[1.6rem] font-normal leading-tight tracking-[-0.02em] text-ink">
+                <h3 className="mt-2 font-display text-[1.6rem] font-normal leading-tight tracking-[-0.02em] text-[#2A2B2F]">
                   Check
                 </h3>
-                <p className="mx-auto mt-2 max-w-[30ch] type-caption text-muted">
-                  Fixed medical rules spot clashes, duplicates, and allergies. Unknowns stay grey.
+                <p className="mx-auto mt-2 max-w-[32ch] type-caption text-muted">
+                  Fixed medical rules flag clashes; unknowns stay grey.
                 </p>
               </div>
-              <SafetyCheckPreview drawn={stepsReveal.visible} />
+              <SafetyCheckPreview />
             </li>
 
             {/* 03 Remind */}
-            <li className="flex min-w-0 flex-col justify-between overflow-hidden rounded-[28px] border border-ink/[0.06] bg-[#F4EDE2] p-6 text-center sm:p-8">
+            <li className="flex min-w-0 flex-col justify-between overflow-hidden rounded-[28px] border border-ink/[0.06] bg-[#F5EEE1] p-6 text-center sm:p-8">
               <div>
                 <p className="type-caption font-bold text-primary">03</p>
-                <h3 className="mt-2 font-display text-[1.6rem] font-normal leading-tight tracking-[-0.02em] text-ink">
+                <h3 className="mt-2 font-display text-[1.6rem] font-normal leading-tight tracking-[-0.02em] text-[#2A2B2F]">
                   Remind
                 </h3>
-                <p className="mx-auto mt-2 max-w-[30ch] type-caption text-muted">
-                  Follow your day path with one-tap Undo and caregiver alerts if a dose is missed.
+                <p className="mx-auto mt-2 max-w-[32ch] type-caption text-muted">
+                  One-tap Undo and caregiver alerts for missed doses.
                 </p>
               </div>
               <ReminderChipsPreview />
             </li>
           </ol>
+
+          {/* Drifting row of faint medicine & condition names + draw-once chart + Pause button */}
+          <div ref={chartReveal.ref}>
+            <MedicineDriftAndChartBand drawn={chartReveal.visible} />
+          </div>
         </section>
 
         {/* Tabbed feature section */}
@@ -262,10 +266,10 @@ export function LandingPage() {
           className="landing-reveal mx-auto mt-20 max-w-6xl px-4 sm:px-6 lg:mt-28"
         >
           <div className="max-w-[56ch]">
-            <h2 id="features-heading" className="type-display font-normal text-ink">
+            <h2 id="features-heading" className="landing-section-title">
               Know what to do <em className="italic text-primary">next</em>
             </h2>
-            <p className="mt-3 type-body text-muted">
+            <p className="mt-4 type-body text-muted">
               Select a topic to see how daily doses, safety rules, and family alerts fit together.
             </p>
           </div>
@@ -292,7 +296,7 @@ export function LandingPage() {
                       'min-h-[56px] w-full rounded-full border px-5 py-3.5 text-left type-body font-bold transition-colors',
                       isSelected
                         ? 'border-primary bg-primary text-on-primary'
-                        : 'border-ink/[0.06] bg-[#F4EDE2] text-ink hover:bg-[#ECE3D5]',
+                        : 'border-ink/[0.06] bg-[#F5EEE1] text-ink hover:bg-[#ECE3D5]',
                     ].join(' ')}
                   >
                     {tab.label}
@@ -305,10 +309,10 @@ export function LandingPage() {
               id={`panel-${activeTab.id}`}
               role="tabpanel"
               aria-labelledby={`tab-${activeTab.id}`}
-              className="space-y-6 rounded-[28px] border border-ink/[0.06] bg-[#F4EDE2] p-6 sm:p-8 lg:col-span-8"
+              className="space-y-6 rounded-[28px] border border-ink/[0.06] bg-[#F5EEE1] p-6 sm:p-8 lg:col-span-8"
             >
               <div className="space-y-2.5">
-                <h3 className="type-heading text-ink">{activeTab.heading}</h3>
+                <h3 className="type-heading text-[#2A2B2F]">{activeTab.heading}</h3>
                 <p className="max-w-[60ch] type-body text-muted">{activeTab.summary}</p>
               </div>
 
@@ -335,9 +339,9 @@ export function LandingPage() {
           aria-labelledby="privacy-heading"
           className="landing-reveal mx-auto mt-20 max-w-6xl px-4 sm:px-6 lg:mt-28"
         >
-          <div className="grid gap-6 rounded-[28px] border border-ink/[0.06] bg-[#F4EDE2] p-6 sm:p-10 lg:grid-cols-12">
+          <div className="grid gap-6 rounded-[28px] border border-ink/[0.06] bg-[#F5EEE1] p-6 sm:p-10 lg:grid-cols-12">
             <div className="space-y-2 lg:col-span-4">
-              <h2 id="privacy-heading" className="type-heading text-ink">
+              <h2 id="privacy-heading" className="type-heading text-[#2A2B2F]">
                 Honest about safety and <em className="italic text-primary">limits</em>
               </h2>
               <p className="type-caption text-muted">

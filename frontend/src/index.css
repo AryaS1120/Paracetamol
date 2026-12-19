@@ -107,7 +107,25 @@
   animation: doseTickPop 240ms ease-out;
 }
 
-/* Landing-only motion utilities (never used on /app/*) */
+/* Landing-only typography & motion utilities (never used on /app/*) */
+.landing-hero-title {
+  font-family: var(--font-display);
+  font-size: clamp(2.35rem, 5.2vw, 4.375rem);
+  line-height: 0.94;
+  letter-spacing: -0.03em;
+  font-weight: 400;
+  color: #2a2b2f;
+}
+
+.landing-section-title {
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 4.2vw, 3.5625rem);
+  line-height: 1;
+  letter-spacing: -0.025em;
+  font-weight: 400;
+  color: #2a2b2f;
+}
+
 .landing-reveal {
   opacity: 0;
   transform: translateY(14px);
@@ -120,7 +138,7 @@
   transform: translateY(0);
 }
 
-@keyframes dayChipsDrift {
+@keyframes slowNameDrift {
   0% {
     transform: translateX(0);
   }
@@ -129,19 +147,19 @@
   }
 }
 
-.landing-day-drift {
+.landing-name-drift {
   display: flex;
   width: max-content;
-  animation: dayChipsDrift 22s linear infinite;
+  animation: slowNameDrift 36s linear infinite;
 }
 
-.landing-day-drift[data-paused='true'] {
+.landing-name-drift[data-paused='true'] {
   animation-play-state: paused;
 }
 
 @keyframes chartDrawOnce {
   from {
-    stroke-dashoffset: 240;
+    stroke-dashoffset: 260;
   }
   to {
     stroke-dashoffset: 0;
@@ -149,12 +167,12 @@
 }
 
 .landing-chart-line {
-  stroke-dasharray: 240;
-  stroke-dashoffset: 240;
+  stroke-dasharray: 260;
+  stroke-dashoffset: 260;
 }
 
 .landing-chart-line[data-drawn='true'] {
-  animation: chartDrawOnce 1100ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: chartDrawOnce 1150ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -164,7 +182,7 @@
     transition: none !important;
   }
 
-  .landing-day-drift {
+  .landing-name-drift {
     animation: none !important;
     transform: none !important;
   }
