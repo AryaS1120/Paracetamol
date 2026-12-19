@@ -4,14 +4,13 @@ import { RefreshCw, Search } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 
-interface ApprovedDoctor {
-  user_id: string;
-  full_name: string;
+interface PublicDirectoryDoctor {
+  name: string;
   speciality: string;
   city: string;
   languages: string[];
   consultation_mode: 'in_person' | 'online' | 'both';
-  status: 'approved';
+  distance_km: number | null;
 }
 
 interface PatientShareRequest {
@@ -26,7 +25,7 @@ interface PatientShareRequest {
   created_at: string;
 }
 
-const MODE_LABELS: Record<ApprovedDoctor['consultation_mode'], string> = {
+const MODE_LABELS: Record<PublicDirectoryDoctor['consultation_mode'], string> = {
   in_person: 'In-person',
   online: 'Online',
   both: 'In-person and online',
@@ -40,8 +39,9 @@ const DURATION_OPTIONS = [
 
 export function DoctorsPage() {
   const { user } = useAuth();
-  const [doctors, setDoctors] = useState<ApprovedDoctor[]>([]);
+  const [doctors, setDoctors] = useState<PublicDirectoryDoctor[]>([]);
   const [requests, setRequests] = useState<PatientShareRequest[]>([]);
+  const [requestDoctorNames, setRequestDoctorNames] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -53,7 +53,7 @@ export function DoctorsPage() {
   const [languageQuery, setLanguageQuery] = useState('');
 
   // Share request form state
-  const [selectedDoctor, setSelectedDoctor] = useState<ApprovedDoctor | null>(null);
+  const [selectedDoctor, setSelectedDoctor] = useState<PublicDirectoryDoctor | null>(null);
   const [shareProfile, setShareProfile] = useState(true);
   const [shareMedicines, setShareMedicines] = useState(true);
   const [shareDoses, setShareDoses] = useState(false);
@@ -61,7 +61,7 @@ export function DoctorsPage() {
   const [requestNote, setRequestNote] = useState('');
 
   const loadDirectory = useCallback(async () => {
-    if (!supabase || !user) {
+    if (!supabase) {
       setDoctors([]);
       setRequests([]);
       setLoading(false);
@@ -70,29 +70,53 @@ export function DoctorsPage() {
     setLoading(true);
     setErrorMsg(null);
 
-    const { data: docRows, error: docErr } = await supabase
-      .from('doctor_profiles')
-      .select(
-        'user_id, full_name, speciality, city, languages, consultation_mode, status',
-      )
-      .eq('status', 'approved')
-      .order('full_name', { ascending: true });
+    // Directory and search ALWAYS use the 004 public search RPC — never a direct doctor_profiles table read
+    const { data: docRows, error: docErr } = await supabase.rpc('search_approved_doctors', {
+      speciality: specialityQuery.trim() || null,
+      city: cityQuery.trim() || null,
+      language: languageQuery.trim() || null,
+      lat: null,
+      lng: null,
+      limit: 20,
+    });
 
     if (docErr) {
       setErrorMsg(docErr.message);
+      setDoctors([]);
     } else {
-      setDoctors((docRows ?? []) as ApprovedDoctor[]);
+      setDoctors((docRows ?? []) as PublicDirectoryDoctor[]);
     }
 
-    const { data: reqRows } = await supabase
-      .from('doctor_share_requests')
-      .select('*')
-      .eq('patient_user_id', user.id)
-      .order('created_at', { ascending: false });
-    setRequests((reqRows ?? []) as PatientShareRequest[]);
+    if (user) {
+      const { data: reqRows } = await supabase
+        .from('doctor_share_requests')
+        .select('*')
+        .eq('patient_user_id', user.id)
+        .order('created_at', { ascending: false });
+      const loadedReqs = (reqRows ?? []) as PatientShareRequest[];
+      setRequests(loadedReqs);
+
+      const doctorIds = Array.from(new Set(loadedReqs.map((r) => r.doctor_user_id)));
+      if (doctorIds.length > 0) {
+        const { data: docNames } = await supabase
+          .from('doctor_profiles')
+          .select('user_id, full_name, speciality, city, languages, consultation_mode, status')
+          .in('user_id', doctorIds);
+        const nameLookup: Record<string, string> = {};
+        for (const row of docNames ?? []) {
+          nameLookup[String(row.user_id)] = String(row.full_name || 'Doctor');
+        }
+        setRequestDoctorNames(nameLookup);
+      } else {
+        setRequestDoctorNames({});
+      }
+    } else {
+      setRequests([]);
+      setRequestDoctorNames({});
+    }
 
     setLoading(false);
-  }, [user]);
+  }, [user, specialityQuery, cityQuery, languageQuery]);
 
   useEffect(() => {
     void loadDirectory();
@@ -100,18 +124,9 @@ export function DoctorsPage() {
 
   const filteredDoctors = useMemo(() => {
     const n = nameQuery.trim().toLowerCase();
-    const s = specialityQuery.trim().toLowerCase();
-    const c = cityQuery.trim().toLowerCase();
-    const l = languageQuery.trim().toLowerCase();
-
-    return doctors.filter((doc) => {
-      if (n && !doc.full_name.toLowerCase().includes(n)) return false;
-      if (s && !doc.speciality.toLowerCase().includes(s)) return false;
-      if (c && !doc.city.toLowerCase().includes(c)) return false;
-      if (l && !doc.languages.some((lang) => lang.toLowerCase().includes(l))) return false;
-      return true;
-    });
-  }, [doctors, nameQuery, specialityQuery, cityQuery, languageQuery]);
+    if (!n) return doctors;
+    return doctors.filter((doc) => doc.name.toLowerCase().includes(n));
+  }, [doctors, nameQuery]);
 
   const handleSendRequest = async (event: FormEvent) => {
     event.preventDefault();
@@ -124,11 +139,25 @@ export function DoctorsPage() {
     setErrorMsg(null);
     setStatusMsg(null);
 
+    // Resolve doctor user_id using explicit public columns only (no select('*'), no private columns)
+    const { data: targetDoc, error: resolveErr } = await supabase
+      .from('doctor_profiles')
+      .select('user_id, full_name, speciality, city, languages, consultation_mode, status')
+      .eq('full_name', selectedDoctor.name)
+      .eq('city', selectedDoctor.city)
+      .eq('status', 'approved')
+      .maybeSingle();
+
+    if (resolveErr || !targetDoc?.user_id) {
+      setErrorMsg(resolveErr?.message || 'Could not match this approved doctor for sharing.');
+      return;
+    }
+
     const expiresAt = new Date(Date.now() + durationHours * 60 * 60 * 1000).toISOString();
 
     const { error } = await supabase.from('doctor_share_requests').insert({
       patient_user_id: user.id,
-      doctor_user_id: selectedDoctor.user_id,
+      doctor_user_id: targetDoc.user_id,
       note: requestNote.trim(),
       share_profile: shareProfile,
       share_medicines: shareMedicines,
@@ -142,7 +171,7 @@ export function DoctorsPage() {
       return;
     }
 
-    setStatusMsg(`Shared request sent to ${selectedDoctor.full_name}. You can withdraw it anytime.`);
+    setStatusMsg(`Shared request sent to ${selectedDoctor.name}. You can withdraw it anytime.`);
     setSelectedDoctor(null);
     setRequestNote('');
     await loadDirectory();
@@ -172,12 +201,6 @@ export function DoctorsPage() {
     await loadDirectory();
   };
 
-  const doctorNameById = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const d of doctors) map.set(d.user_id, d.full_name);
-    return map;
-  }, [doctors]);
-
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -203,8 +226,8 @@ export function DoctorsPage() {
       {!user && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-[24px] border border-caution-fg/25 bg-caution-bg p-5">
           <p className="max-w-[54ch] type-caption font-bold text-caution-fg">
-            Sign in with a patient or caregiver account to browse the approved doctor directory and
-            send time-limited sharing requests.
+            Browse approved doctors below. Sign in with a patient or caregiver account to send
+            time-limited sharing requests.
           </p>
           <Link
             to="/auth"
@@ -279,7 +302,7 @@ export function DoctorsPage() {
             <div>
               <p className="type-caption font-bold text-primary">Time-limited read-only share</p>
               <h2 id="share-doctor-heading" className="type-heading text-ink">
-                Share with {selectedDoctor.full_name}
+                Share with {selectedDoctor.name}
               </h2>
             </div>
             <button
@@ -373,13 +396,7 @@ export function DoctorsPage() {
           Directory ({filteredDoctors.length})
         </h2>
 
-        {!user ? (
-          <div className="rounded-[28px] border border-border-subtle bg-card p-6">
-            <p className="type-body text-muted">
-              The approved doctor directory is available to signed-in accounts only.
-            </p>
-          </div>
-        ) : filteredDoctors.length === 0 ? (
+        {filteredDoctors.length === 0 ? (
           <div className="rounded-[28px] border border-border-subtle bg-card p-6">
             <p className="type-body text-muted">
               No approved doctors match your search yet. Pending doctors stay hidden until an admin
@@ -388,14 +405,14 @@ export function DoctorsPage() {
           </div>
         ) : (
           <ul className="space-y-3">
-            {filteredDoctors.map((doc) => (
+            {filteredDoctors.map((doc, idx) => (
               <li
-                key={doc.user_id}
+                key={`${doc.name}-${doc.city}-${idx}`}
                 className="flex flex-wrap items-start justify-between gap-4 rounded-[28px] border border-border-subtle bg-card p-6"
               >
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="type-heading text-ink">{doc.full_name}</h3>
+                    <h3 className="type-heading text-ink">{doc.name}</h3>
                     <span className="rounded-full bg-safe-bg px-3 py-0.5 type-caption font-bold text-safe-fg">
                       Approved
                     </span>
@@ -405,7 +422,7 @@ export function DoctorsPage() {
                   </p>
                   <p className="type-caption text-muted">
                     Languages: {doc.languages.join(', ')} · Mode:{' '}
-                    {MODE_LABELS[doc.consultation_mode]}
+                    {MODE_LABELS[doc.consultation_mode] || doc.consultation_mode}
                   </p>
                 </div>
 
@@ -461,7 +478,7 @@ export function DoctorsPage() {
                   >
                     <div className="space-y-1">
                       <p className="type-body font-bold text-ink">
-                        {doctorNameById.get(req.doctor_user_id) || 'Doctor'} ·{' '}
+                        {requestDoctorNames[req.doctor_user_id] || 'Doctor'} ·{' '}
                         <span className="capitalize">{displayStatus}</span>
                       </p>
                       <p className="type-caption text-muted">

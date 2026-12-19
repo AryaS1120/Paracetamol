@@ -242,3 +242,11 @@
 - Updated doctor sign-up (`AuthPage.tsx` + `ClinicLocationPicker.tsx`) with the clinic-location warning (`"Use your clinic's location, not your home address. Approved profiles are listed publicly, with the city and the distance band."`) and an accurate public-listing notice matching `005_privacy_fixes.sql`.
 - Added checks 12–14 to `docs/RLS_TEST_PLAN_5A2.md` covering `doctor_profiles` `select('*')` denial for patients, `admin_list_doctors()` denial for non-admins, `get_my_doctor_profile()`, and `search_approved_doctors()` omitting registration number, coordinates, and address while returning coarse distance bands.
 - Verified with `pytest` (**32 / 32 passed**), `run_chatbot_tests.py` (**4 / 4** doctor checks passed), and `npm run build` (**0 errors**).
+
+### Pre-005 Frontend Audit & Directory RPC Switch (Done)
+- Updated `DoctorsPage.tsx` so the doctor directory and search use `supabase.rpc('search_approved_doctors', ...)` from migration `004` rather than a direct `doctor_profiles` table read.
+- Audited every `doctor_profiles` query across `frontend/src/`:
+  - Zero `select('*')` calls on `doctor_profiles` anywhere in the frontend.
+  - Only explicit public columns (`user_id, full_name, speciality, city, languages, consultation_mode, status`) are queried on `doctor_profiles` when resolving a signed-in patient's share request target or labelling their sent requests, and `.select('user_id,status')` on admin approve/reject updates.
+  - Private doctor columns are read only by the signed-in doctor via `supabase.rpc('get_my_doctor_profile')` (`DoctorDashboardPage.tsx`) and by admins via `supabase.rpc('admin_list_doctors')` (`AdminPage.tsx`).
+- Verified with `npm run build` (`tsc -b && vite build`, **0 errors**) and `pytest` (**32 / 32 passed**).
