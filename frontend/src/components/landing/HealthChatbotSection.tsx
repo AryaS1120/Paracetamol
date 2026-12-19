@@ -724,7 +724,14 @@ export function HealthChatbotSection() {
                                 className="rounded-[18px] border border-ink/[0.08] bg-canvas p-4 space-y-1.5"
                               >
                                 <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <p className="type-body font-bold text-ink">{doc.name}</p>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <p className="type-body font-bold text-ink">{doc.name}</p>
+                                    {doc.is_demo && (
+                                      <span className="rounded-full border border-ink/[0.12] bg-card px-2.5 py-0.5 text-[12px] font-bold text-muted">
+                                        Demo data
+                                      </span>
+                                    )}
+                                  </div>
                                   {distanceBand && (
                                     <span className="rounded-full bg-subtle px-2.5 py-0.5 text-[13px] font-bold text-primary">
                                       {distanceBand}

@@ -19,6 +19,7 @@ export interface PublicDoctorCard {
   languages: string[];
   consultation_mode: string;
   distance_km: number | null;
+  is_demo?: boolean;
 }
 
 export interface DoctorSearchMeta {

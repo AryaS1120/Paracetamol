@@ -11,6 +11,7 @@ interface PublicDirectoryDoctor {
   languages: string[];
   consultation_mode: 'in_person' | 'online' | 'both';
   distance_km: number | null;
+  is_demo?: boolean;
 }
 
 interface PatientShareRequest {
@@ -416,6 +417,11 @@ export function DoctorsPage() {
                     <span className="rounded-full bg-safe-bg px-3 py-0.5 type-caption font-bold text-safe-fg">
                       Approved
                     </span>
+                    {doc.is_demo && (
+                      <span className="rounded-full border border-border-subtle bg-canvas px-3 py-0.5 text-[13px] font-bold text-muted">
+                        Demo data
+                      </span>
+                    )}
                   </div>
                   <p className="type-body text-ink">
                     {doc.speciality} · {doc.city}
@@ -426,15 +432,20 @@ export function DoctorsPage() {
                   </p>
                 </div>
 
-                {user && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedDoctor(doc)}
-                    className="inline-flex min-h-[52px] items-center justify-center rounded-full bg-primary px-5 type-caption font-bold text-on-primary hover:bg-primary-hover"
-                  >
-                    Share &amp; send request
-                  </button>
-                )}
+                {user &&
+                  (doc.is_demo ? (
+                    <span className="inline-flex min-h-[44px] items-center rounded-full border border-border-subtle bg-canvas px-4 type-caption font-bold text-muted">
+                      Demo listing only
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedDoctor(doc)}
+                      className="inline-flex min-h-[52px] items-center justify-center rounded-full bg-primary px-5 type-caption font-bold text-on-primary hover:bg-primary-hover"
+                    >
+                      Share &amp; send request
+                    </button>
+                  ))}
               </li>
             ))}
           </ul>

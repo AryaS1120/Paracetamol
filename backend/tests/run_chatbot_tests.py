@@ -139,10 +139,11 @@ def main() -> None:
         ),
         (
             "CB-36",
-            "Registration number, address & coords never leak",
+            "Registration number, address & coords never leak; is_demo preserved",
             {"message": "Recommend a general physician in Pune", "language": "en", "city": "Pune", "lat": 18.5204, "lng": 73.8567},
             lambda m, _r, raw: len(m.get("doctors", [])) == 1
             and m["doctors"][0]["distance_km"] == 5.0
+            and m["doctors"][0]["is_demo"] is True
             and "registration_number" not in raw
             and "MMC-2024-SECRET" not in raw
             and "clinic_address" not in raw

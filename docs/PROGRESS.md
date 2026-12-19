@@ -263,3 +263,15 @@
   - Granted least-privilege DML to `authenticated` matching each table's RLS policies (never `GRANT ALL`), preserving `005` column-level `SELECT` on `doctor_profiles`.
   - Granted `EXECUTE` to `authenticated` on `is_admin`, `is_caregiver`, `get_my_doctor_profile`, `admin_list_doctors`, `accept_family_invite` (handling both 4-arg and 5-arg signatures), and to `anon, authenticated` on `search_approved_doctors`; explicitly revoked `public, anon` execute on `admin_list_doctors` and `get_my_doctor_profile`.
   - Re-asserted `ENABLE ROW LEVEL SECURITY` on all 11 tables without weakening any policy.
+
+## Phase 6A: Demo Doctors (Done)
+- Wrote `supabase/migrations/007_demo_doctors.sql` (SQL file only, not executed against Supabase):
+  - Added `is_demo boolean not null default false` to `public.doctor_profiles` with column-level `GRANT SELECT (is_demo)` to `authenticated` only (zero grants widened; `anon` still holds zero table privileges; `registration_number`, `clinic_address`, `latitude`, and `longitude` remain hidden).
+  - Resolved the `doctor_profiles.user_id -> profiles(id) -> auth.users(id)` FK conflict by replacing that FK with `check_doctor_profile_integrity` (enforcing real `is_demo = false` doctors must reference `public.profiles(id)` and blocking non-admins from creating/editing demo rows) plus `cascade_doctor_profile_on_profile_delete` on `public.profiles`, so the 6 demo doctors have no `auth.users` rows and can never sign in.
+  - Seeded 6 fictional approved demo doctors (`is_demo = true`, fake names, `DEMO-FAKE-0001`..`0006`) across 6 specialities (General Physician, Cardiologist, Pediatrician, Dermatologist, Gynecologist, Psychiatrist), Pune / Mumbai / Nashik, and English / Hindi / Marathi.
+  - Updated `public.search_approved_doctors(...)` to return `is_demo` alongside the existing public columns and `005` coarse distance bands (still never returning `registration_number`, `clinic_address`, or coordinates).
+- Updated `backend/app/doctor_search.py`, `frontend/src/lib/chatApi.ts`, `frontend/src/components/landing/HealthChatbotSection.tsx`, and `frontend/src/pages/DoctorsPage.tsx`:
+  - Renders a small **"Demo data"** pill on every demo doctor card in both `/app/doctors` and the Landing chatbot recommendations.
+  - Shows **"Demo listing only"** instead of **"Share & send request"** on demo doctors in `/app/doctors`.
+- Updated `backend/tests/test_chatbot.py` and `backend/tests/run_chatbot_tests.py` to assert `is_demo` propagation while keeping private fields stripped and coarse distance bands intact.
+- Verified with `pytest` (**33 / 33 passed**), `run_chatbot_tests.py` (**4 / 4** doctor checks passed), and `npm run build` (`tsc -b && vite build`, **0 errors**).

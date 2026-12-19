@@ -18,6 +18,7 @@ class PublicDoctorCard(BaseModel):
     languages: list[str] = Field(default_factory=list)
     consultation_mode: str = "both"
     distance_km: float | None = None
+    is_demo: bool = False
 
 
 class DoctorSearchParams(BaseModel):
@@ -95,6 +96,7 @@ def sanitize_public_doctor_rows(raw_rows: list[dict[str, Any]]) -> list[PublicDo
                 languages=langs,
                 consultation_mode=str(row.get("consultation_mode") or "both").strip(),
                 distance_km=dist,
+                is_demo=bool(row.get("is_demo", False)),
             )
         )
     return cards

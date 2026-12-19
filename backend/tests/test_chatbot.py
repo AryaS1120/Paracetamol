@@ -541,6 +541,7 @@ MOCK_DIRECTORY_ROWS = [
         "latitude": 18.531,
         "longitude": 73.844,
         "status": "approved",
+        "is_demo": True,
     },
     {
         "name": "Dr. Rajesh Patil",
@@ -554,6 +555,7 @@ MOCK_DIRECTORY_ROWS = [
         "latitude": 18.515,
         "longitude": 73.841,
         "status": "approved",
+        "is_demo": False,
     },
     {
         "name": "Dr. Hidden Pending",
@@ -567,6 +569,7 @@ MOCK_DIRECTORY_ROWS = [
         "latitude": 18.52,
         "longitude": 73.85,
         "status": "pending",
+        "is_demo": False,
     },
 ]
 
@@ -697,7 +700,7 @@ def test_cb36_registration_number_never_appears_and_coordinates_never_sent_to_ai
     assert "18.531" not in raw
     assert "73.844" not in raw
 
-    # 2. Only allowed fields exist on every returned doctor card (with coarse distance band, not 2.4)
+    # 2. Only allowed fields exist on every returned doctor card (with coarse distance band & is_demo)
     assert len(data["doctors"]) == 1
     assert set(data["doctors"][0].keys()) == {
         "name",
@@ -706,9 +709,11 @@ def test_cb36_registration_number_never_appears_and_coordinates_never_sent_to_ai
         "languages",
         "consultation_mode",
         "distance_km",
+        "is_demo",
     }
     assert data["doctors"][0]["name"] == "Dr. Meera Kulkarni"
     assert data["doctors"][0]["distance_km"] == 5.0
+    assert data["doctors"][0]["is_demo"] is True
     assert "2.4" not in raw
 
     # 3. Invented doctor name "Dr. Fake Sharma" was stripped/replaced by anti-hallucination guard
