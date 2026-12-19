@@ -193,8 +193,9 @@ const FEATURE_TILES: FeatureTile[] = [
     id: 'privacy',
     group: 'about',
     title: 'Privacy and data control',
-    description: 'Consent choices, doctor view log, export, and delete my data.',
-    status: 'later',
+    description: 'Consent record, doctor view log, export JSON, and delete my data.',
+    to: '/app/privacy',
+    status: 'ready',
   },
   {
     id: 'sources',

@@ -275,3 +275,17 @@
   - Shows **"Demo listing only"** instead of **"Share & send request"** on demo doctors in `/app/doctors`.
 - Updated `backend/tests/test_chatbot.py` and `backend/tests/run_chatbot_tests.py` to assert `is_demo` propagation while keeping private fields stripped and coarse distance bands intact.
 - Verified with `pytest` (**33 / 33 passed**), `run_chatbot_tests.py` (**4 / 4** doctor checks passed), and `npm run build` (`tsc -b && vite build`, **0 errors**).
+
+## Privacy and Data Control (Done)
+- Wrote SQL migration `supabase/migrations/008_privacy_and_data_control.sql` (SQL file only, not executed against Supabase):
+  - Added `public.user_consents` with RLS enabled, own-row policies requiring both consent flags to be `true`, and least-privilege grants (`authenticated` only; `TRUNCATE/TRIGGER/REFERENCES` revoked; `anon` has zero access).
+  - Added `security definer` RPC `public.export_my_data()` (zero user-ID arguments; strictly scoped to `auth.uid()`) returning only the signed-in user's rows as JSON.
+  - Added `security definer` RPC `public.delete_my_data(p_confirmation text)` (zero user-ID arguments; strictly scoped to `auth.uid()`; requires uppercase `'DELETE'`) removing the user's rows from all 12 public tables while preserving demo doctors (`is_demo = false`) and keeping `auth.users` login deletion honestly marked `false` (requires server-side secret key).
+  - Added `security definer` RPC `public.get_my_doctor_access_log()` (strictly scoped to `auth.uid()`) returning doctor name, speciality, city, and `viewed_at` without exposing private doctor columns.
+- Built First Sign-In Consent screen (`frontend/src/components/auth/FirstSignInConsentScreen.tsx`, wired in `AuthContext.tsx` and `RouteGuards.tsx`):
+  - Explains in plain language what is stored, who can see it, and that prescription scans and front-page chat go to an AI service.
+  - Zero pre-ticked boxes; stores timestamped consent in `public.user_consents`; keeps Guest Demo and `/app/card` emergency card unaffected.
+- Built `/app/privacy` (`frontend/src/pages/PrivacyPage.tsx`, wired in `App.tsx` and `AllPage.tsx`):
+  - Shows consent version and timestamp, patient-visible doctor access log (with note that the app writes these entries), one-click **Export my data (JSON)** download, and **Delete my data** requiring `DELETE` confirmation with an explicit note that removing the Supabase Auth login account itself requires a server-side secret key.
+- Added automated migration/consent tests in `backend/tests/test_privacy_migration.py` and manual isolation test plan in `docs/PRIVACY_TEST_PLAN.md` proving one user cannot export or delete another user's data.
+- Verified with `pytest` (**38 / 38 passed**) and `npm run build` (`tsc -b && vite build`, **0 errors**).

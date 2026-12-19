@@ -31,6 +31,14 @@ export interface UserProfileRecord {
   full_name: string;
 }
 
+export interface UserConsentRecord {
+  user_id: string;
+  consent_version: string;
+  accepted_storage_and_sharing: boolean;
+  accepted_ai_processing: boolean;
+  consented_at: string;
+}
+
 interface AuthActionResult {
   ok: boolean;
   error?: string;
@@ -45,6 +53,9 @@ interface AuthContextValue {
   user: User | null;
   profile: UserProfileRecord | null;
   role: UserRole | null;
+  consent: UserConsentRecord | null;
+  isConsentLoading: boolean;
+  saveConsent: () => Promise<{ ok: boolean; error?: string }>;
   signUp: (params: {
     email: string;
     password: string;
@@ -101,7 +112,30 @@ function normalizeDbRole(value: unknown): UserRole {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<UserProfileRecord | null>(null);
+  const [consent, setConsent] = useState<UserConsentRecord | null>(null);
+  const [isConsentLoading, setIsConsentLoading] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(isSupabaseConfigured);
+
+  const fetchConsent = useCallback(async (userId: string): Promise<UserConsentRecord | null> => {
+    if (!supabase) return null;
+    const { data, error } = await supabase
+      .from('user_consents')
+      .select(
+        'user_id, consent_version, accepted_storage_and_sharing, accepted_ai_processing, consented_at',
+      )
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (error || !data) {
+      return null;
+    }
+
+    const row = data as UserConsentRecord;
+    if (!row.accepted_storage_and_sharing || !row.accepted_ai_processing) {
+      return null;
+    }
+    return row;
+  }, []);
 
   const fetchProfile = useCallback(async (user: User): Promise<UserProfileRecord> => {
     const fallback: UserProfileRecord = {
@@ -144,10 +178,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!mounted) return;
       setSession(data.session ?? null);
       if (data.session?.user) {
-        const loaded = await fetchProfile(data.session.user);
-        if (mounted) setProfile(loaded);
+        setIsConsentLoading(true);
+        const [loaded, loadedConsent] = await Promise.all([
+          fetchProfile(data.session.user),
+          fetchConsent(data.session.user.id),
+        ]);
+        if (mounted) {
+          setProfile(loaded);
+          setConsent(loadedConsent);
+          setIsConsentLoading(false);
+        }
       } else {
         setProfile(null);
+        setConsent(null);
+        setIsConsentLoading(false);
       }
       if (mounted) setIsLoading(false);
     });
@@ -157,11 +201,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession ?? null);
       if (nextSession?.user) {
-        void fetchProfile(nextSession.user).then((loaded) => {
-          if (mounted) setProfile(loaded);
+        setIsConsentLoading(true);
+        void Promise.all([
+          fetchProfile(nextSession.user),
+          fetchConsent(nextSession.user.id),
+        ]).then(([loaded, loadedConsent]) => {
+          if (mounted) {
+            setProfile(loaded);
+            setConsent(loadedConsent);
+            setIsConsentLoading(false);
+          }
         });
       } else {
         setProfile(null);
+        setConsent(null);
+        setIsConsentLoading(false);
       }
     });
 
@@ -169,7 +223,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       mounted = false;
       subscription.unsubscribe();
     };
-  }, [fetchProfile]);
+  }, [fetchProfile, fetchConsent]);
+
+  const saveConsent = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
+    const activeUser = session?.user;
+    if (!supabase || !activeUser) {
+      return { ok: false, error: 'You must be signed in to save consent.' };
+    }
+
+    const nowIso = new Date().toISOString();
+    const { data, error } = await supabase
+      .from('user_consents')
+      .upsert(
+        {
+          user_id: activeUser.id,
+          consent_version: 'v1',
+          accepted_storage_and_sharing: true,
+          accepted_ai_processing: true,
+          consented_at: nowIso,
+        },
+        { onConflict: 'user_id' },
+      )
+      .select(
+        'user_id, consent_version, accepted_storage_and_sharing, accepted_ai_processing, consented_at',
+      )
+      .single();
+
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+
+    setConsent(data as UserConsentRecord);
+    return { ok: true };
+  }, [session]);
 
   const signUp = useCallback(
     async ({
@@ -275,6 +361,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     setSession(null);
     setProfile(null);
+    setConsent(null);
+    setIsConsentLoading(false);
   }, []);
 
   const value = useMemo<AuthContextValue>(
@@ -285,11 +373,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user: session?.user ?? null,
       profile,
       role: profile?.role ?? null,
+      consent,
+      isConsentLoading,
+      saveConsent,
       signUp,
       signIn,
       signOut,
     }),
-    [isLoading, session, profile, signUp, signIn, signOut],
+    [
+      isLoading,
+      session,
+      profile,
+      consent,
+      isConsentLoading,
+      saveConsent,
+      signUp,
+      signIn,
+      signOut,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
