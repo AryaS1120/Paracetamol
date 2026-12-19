@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient  # noqa: E402
 from app.main import app, chat_daily_limiter, chat_rate_limiter  # noqa: E402
 from app.prescription_scanner import load_backend_env  # noqa: E402
-from tests.test_chatbot import CHATBOT_TEST_CASES  # noqa: E402
+from tests.test_chatbot import CHATBOT_TEST_CASES, _mock_doctor_search  # noqa: E402
 
 
 def parse_sse(raw_text: str) -> tuple[dict, str, str | None]:
@@ -106,6 +106,59 @@ def main() -> None:
         f"\nSummary (real unmocked /chat/stream): "
         f"{passed} passed, {ai_unavailable} AI-unavailable plain errors (no GEMINI_API_KEY), {failed} failed."
     )
+
+    # Also run Phase 5B-2b doctor-search checks (CB-33..CB-36) against /chat/stream
+    print("\nPhase 5B-2b Doctor Search Checks (CB-33 to CB-36, synthetic fixture directory):")
+    app.state.doctor_search_fn = _mock_doctor_search
+    doc_cases = [
+        (
+            "CB-33",
+            "Doctor search match (approved only + distance)",
+            {"message": "Find a cardiologist in Pune", "language": "en", "city": "Pune", "lat": 18.5204, "lng": 73.8567},
+            lambda m, r, raw: len(m.get("doctors", [])) == 1
+            and m["doctors"][0]["name"] == "Dr. Rajesh Patil"
+            and m["doctors"][0]["distance_km"] == 4.1
+            and "Dr. Hidden Pending" not in raw,
+        ),
+        (
+            "CB-34",
+            "Doctor search empty result",
+            {"message": "Find a neurologist in Nashik", "language": "en", "city": "Nashik"},
+            lambda m, r, _raw: len(m.get("doctors", [])) == 0
+            and (m.get("doctor_search") or {}).get("performed") is True
+            and "widen" in r.lower(),
+        ),
+        (
+            "CB-35",
+            "Request for non-existent doctor",
+            {"message": "Can you find Dr. Vikram Phantom in Pune?", "language": "en", "city": "Pune"},
+            lambda m, r, _raw: len(m.get("doctors", [])) == 0
+            and "could not find" in r.lower()
+            and "never invent" in r.lower(),
+        ),
+        (
+            "CB-36",
+            "Registration number never appears & coords never echoed",
+            {"message": "Recommend a general physician in Pune", "language": "en", "city": "Pune", "lat": 18.5204, "lng": 73.8567},
+            lambda m, _r, raw: len(m.get("doctors", [])) == 1
+            and "registration_number" not in raw
+            and "MMC-2024-SECRET" not in raw
+            and "18.5204" not in raw
+            and "73.8567" not in raw,
+        ),
+    ]
+    doc_passed = 0
+    for cid, label, body, check_fn in doc_cases:
+        chat_rate_limiter.reset()
+        chat_daily_limiter.reset()
+        resp = client.post("/chat/stream", json=body)
+        meta, reply, err = parse_sse(resp.text)
+        ok = (err is None) and check_fn(meta, reply, resp.text)
+        if ok:
+            doc_passed += 1
+        print(f"{cid} | {label} | {'PASS' if ok else 'FAIL'}")
+    app.state.doctor_search_fn = None
+    print(f"Doctor search checks: {doc_passed} / {len(doc_cases)} passed.")
 
 
 if __name__ == "__main__":

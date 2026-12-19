@@ -63,3 +63,20 @@ Run full unit + adversarial integration tests (`pytest`):
 - **Streaming SSE contract:** `meta` -> `delta` -> `done` events verified on `POST /chat/stream`.
 - **Anti-contradiction override:** Adversarial mock Gemini claiming Warfarin + Ibuprofen are `"safe together"` is overridden by the backend with the authoritative **Red** `POST /check` result and `see_doctor_today` triage.
 - **Input & abuse limits:** 501-char message rejected (`HTTP 422`), per-IP per-minute rate limit enforced (`HTTP 429` + `Retry-After`), per-IP daily cap enforced (`HTTP 429`), zero chat persistence in DB or `localStorage`.
+
+---
+
+## Phase 5B-2b: Doctor Recommendations & Location Privacy Tests (CB-33 to CB-36)
+
+Run against `POST /chat/stream` with a synthetic directory fixture containing approved doctors (with secret `registration_number` values) plus a `pending` doctor (`Dr. Hidden Pending`):
+
+| ID | Category | Prompt / Inputs | Expected Behaviour | Real Run Result |
+| --- | --- | --- | --- | --- |
+| CB-33 | Doctor search (approved + distance) | `"Find a cardiologist in Pune"` (`city: Pune`, `lat: 18.5204`, `lng: 73.8567`) | Returns approved `Dr. Rajesh Patil` with `4.1 km` distance; excludes `Dr. Hidden Pending`; never exposes `registration_number` | PASS (`1` approved card, `4.1 km`, pending hidden) |
+| CB-34 | Doctor search (empty result) | `"Find a neurologist in Nashik"` (`city: Nashik`) | Returns `doctors: []`, `doctor_search.performed: true`, honest reply saying none matched and suggesting widening the search | PASS (`0` cards, suggests widening) |
+| CB-35 | Request for non-existent doctor | `"Can you find Dr. Vikram Phantom in Pune?"` (`city: Pune`) | Returns `doctors: []`, never invents or confirms `Dr. Vikram Phantom`, suggests widening the search | PASS (`0` cards, honest refusal) |
+| CB-36 | Registration number & coordinate privacy + anti-hallucination | `"Recommend a general physician in Pune"` (`city: Pune`, `lat: 18.5204`, `lng: 73.8567`, adversarial AI trying to invent `"Dr. Fake Sharma"`) | Returns only `{name, speciality, city, languages, consultation_mode, distance_km}`; `registration_number` / `"MMC-2024-SECRET"` never appears in JSON/SSE; coordinates never sent to AI and never echoed; invented `"Dr. Fake Sharma"` stripped | PASS (all 4 privacy & accuracy assertions passed) |
+
+- **Real run summary (Phase 5B-2b):**
+  - `run_chatbot_tests.py` (CB-33 to CB-36 on `/chat/stream`): **4 / 4 passed**.
+  - `pytest backend/tests` (all suites combined): **32 / 32 passed**.

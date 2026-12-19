@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { UtilityBar } from '../components/layout/UtilityBar';
 import { UtilitySheets } from '../components/layout/UtilitySheets';
+import { ClinicLocationPicker } from '../components/auth/ClinicLocationPicker';
 import {
   homePathForRole,
   useAuth,
@@ -45,6 +46,9 @@ export function AuthPage() {
   const [city, setCity] = useState('');
   const [languages, setLanguages] = useState('English, Marathi, Hindi');
   const [consultationMode, setConsultationMode] = useState<ConsultationMode>('both');
+  const [clinicAddress, setClinicAddress] = useState('');
+  const [clinicLat, setClinicLat] = useState<number | null>(null);
+  const [clinicLng, setClinicLng] = useState<number | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -91,6 +95,9 @@ export function AuthPage() {
                 city,
                 languages,
                 consultationMode,
+                clinicAddress,
+                latitude: clinicLat,
+                longitude: clinicLng,
               }
             : undefined,
       });
@@ -387,6 +394,36 @@ export function AuthPage() {
                     className="mt-1 min-h-[48px] w-full rounded-[16px] border border-border-subtle bg-card px-3.5 type-body text-ink"
                   />
                 </div>
+
+                <div>
+                  <label htmlFor="doc-address" className="block type-caption font-bold text-ink">
+                    Clinic address
+                  </label>
+                  <input
+                    id="doc-address"
+                    type="text"
+                    value={clinicAddress}
+                    onChange={(e) => setClinicAddress(e.target.value)}
+                    placeholder="FC Road, Shivajinagar, Pune"
+                    className="mt-1 min-h-[48px] w-full rounded-[16px] border border-border-subtle bg-card px-3.5 type-body text-ink"
+                  />
+                </div>
+
+                <ClinicLocationPicker
+                  latitude={clinicLat}
+                  longitude={clinicLng}
+                  onChange={(lat, lng) => {
+                    setClinicLat(lat);
+                    setClinicLng(lng);
+                  }}
+                />
+
+                <p className="rounded-[14px] border border-border-subtle bg-card px-3.5 py-2.5 type-caption text-ink">
+                  <strong>Public listing notice:</strong> Once approved by an admin, your name,
+                  speciality, city, languages, and consultation mode will be listed publicly in
+                  Paracetamol&apos;s doctor search and recommendations. Your registration number is
+                  used for verification only and is never shown publicly.
+                </p>
               </div>
             )}
 

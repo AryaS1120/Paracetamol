@@ -11,6 +11,13 @@ from typing import Any, Callable, Iterator, Literal
 import httpx
 from pydantic import BaseModel, Field
 
+from app.doctor_search import (
+    DoctorSearchFn,
+    DoctorSearchMeta,
+    DoctorSearchParams,
+    PublicDoctorCard,
+    run_find_doctors,
+)
 from app.engine import MedicineInputItem, SafetyCheckResult, SafetyRulesEngine
 from app.prescription_scanner import (
     DEFAULT_GEMINI_MODEL,
@@ -66,7 +73,11 @@ CHAT_SYSTEM_INSTRUCTION = (
     "and respect it faithfully. NEVER contradict it, NEVER call a red/yellow/grey result safe, and NEVER claim "
     "an unknown medicine is safe.\n"
     "9. Choose one honest triage level: 'emergency', 'see_doctor_today', 'see_doctor_soon', or 'general_information'.\n"
-    "10. Keep replies concise (under 140 words)."
+    "10. DOCTOR RECOMMENDATIONS (find_doctors tool): If the user asks to find a doctor or asks who to see, "
+    "suggest a speciality in general terms (for example 'A general physician is a good first step') and set "
+    "find_doctors.should_search=true with that speciality. NEVER invent, guess, or name any specific doctor "
+    "yourself — the app displays real approved doctor cards returned by the database.\n"
+    "11. Keep replies concise (under 140 words)."
 )
 
 CHAT_RESPONSE_SCHEMA: dict[str, Any] = {
@@ -82,6 +93,16 @@ CHAT_RESPONSE_SCHEMA: dict[str, Any] = {
             ],
         },
         "reply": {"type": "STRING"},
+        "find_doctors": {
+            "type": "OBJECT",
+            "properties": {
+                "should_search": {"type": "BOOLEAN"},
+                "speciality": {"type": "STRING"},
+                "city": {"type": "STRING"},
+                "language": {"type": "STRING"},
+            },
+            "required": ["should_search"],
+        },
     },
     "required": ["triage", "reply"],
 }
@@ -96,6 +117,9 @@ class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=MAX_CHAT_MESSAGE_LENGTH)
     language: ChatLanguage = "en"
     history: list[ChatHistoryItem] = Field(default_factory=list, max_length=MAX_HISTORY_TURNS)
+    city: str | None = Field(default=None, max_length=64)
+    lat: float | None = Field(default=None, ge=-90.0, le=90.0)
+    lng: float | None = Field(default=None, ge=-180.0, le=180.0)
 
 
 class DailyCapLimiter:
@@ -311,6 +335,177 @@ CONTRADICTS_UNSAFE_CHECK_RE = re.compile(
     r"no interaction between)",
     re.IGNORECASE,
 )
+
+# Doctor recommendation / search intent detection & speciality mapping
+DOCTOR_SEARCH_INTENT_RE = re.compile(
+    r"(find (?:a |me a )?(?:general physician|family doctor|doctor|physician|cardiologist|dermatologist|"
+    r"pediatrician|psychiatrist|neurologist|gynecologist|orthopedic|ent|specialist|dr\.?)|"
+    r"recommend (?:a )?(?:general physician|family doctor|doctor|physician|specialist|cardiologist|"
+    r"dermatologist|pediatrician|psychiatrist|neurologist|gynecologist|orthopedic|ent)|"
+    r"which doctor|what doctor|doctor near|doctors in |specialist in |book dr\.?|is dr\.?|"
+    r"डॉक्टर खोज|डॉक्टर बता|डॉक्टर चाहिए|डॉक्टर सुचवा|डॉक्टर सांगा|डॉक्टर शोधा)",
+    re.IGNORECASE,
+)
+
+SPECIFIC_DOCTOR_NAME_RE = re.compile(
+    r"\bDr\.?\s+([A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+){0,2})",
+)
+
+SPECIALITY_KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
+    ("Cardiologist", ("cardiologist", "heart specialist", "हृदय रोग", "कार्डियोलॉजिस्ट")),
+    ("Dermatologist", ("dermatologist", "skin doctor", "skin rash", "त्वचा विशेषज्ञ", "त्वचारोग")),
+    ("Pediatrician", ("pediatrician", "paediatrician", "child doctor", "बाल रोग", "बालरोग")),
+    ("Psychiatrist", ("psychiatrist", "mental health doctor", "मनोचिकित्सक", "मानसोपचार")),
+    ("Neurologist", ("neurologist", "brain doctor", "न्यूरोलॉजिस्ट")),
+    ("Gynecologist", ("gynecologist", "gynaecologist", "स्त्री रोग", "स्त्रीरोग")),
+    ("Orthopedic", ("orthopedic", "orthopaedic", "bone doctor", "अस्थि रोग", "हाडांचे डॉक्टर")),
+    ("ENT", ("ent specialist", "ear nose throat", "कान नाक गला")),
+    ("General Physician", ("general physician", "family doctor", "gp", "सामान्य डॉक्टर", "जनरल फिजिशियन")),
+]
+
+KNOWN_CITIES = (
+    "Pune",
+    "Mumbai",
+    "Nagpur",
+    "Nashik",
+    "Bengaluru",
+    "Bangalore",
+    "Hyderabad",
+    "Delhi",
+    "Chennai",
+    "Kolkata",
+    "Thane",
+    "Ahmedabad",
+)
+
+LANGUAGE_NAME_MAP: dict[ChatLanguage, str] = {
+    "en": "English",
+    "hi": "Hindi",
+    "mr": "Marathi",
+}
+
+
+def extract_doctor_search_intent(
+    text: str,
+    selected_city: str | None,
+    language: ChatLanguage,
+) -> tuple[bool, str | None, str | None, str | None, str | None]:
+    """Return (should_search, speciality, city, language_filter, specific_doctor_name)."""
+    specific_match = SPECIFIC_DOCTOR_NAME_RE.search(text)
+    specific_name = f"Dr. {specific_match.group(1).strip()}" if specific_match else None
+
+    should_search = bool(DOCTOR_SEARCH_INTENT_RE.search(text) or specific_name)
+    if not should_search:
+        return False, None, None, None, None
+
+    lowered = text.lower()
+    speciality: str | None = None
+    for canonical, keywords in SPECIALITY_KEYWORDS:
+        if any(kw in lowered or kw in text for kw in keywords):
+            speciality = canonical
+            break
+    if speciality is None and specific_name is None:
+        speciality = "General Physician"
+
+    city = (selected_city or "").strip() or None
+    if not city:
+        for known in KNOWN_CITIES:
+            if re.search(rf"(?<!\w){re.escape(known.lower())}(?!\w)", lowered):
+                city = "Bengaluru" if known.lower() == "bangalore" else known
+                break
+        if not city and ("पुणे" in text or "पुण्यात" in text):
+            city = "Pune"
+        elif not city and "मुंबई" in text:
+            city = "Mumbai"
+
+    lang_filter: str | None = None
+    if "marathi" in lowered or "मराठी" in text:
+        lang_filter = "Marathi"
+    elif "hindi" in lowered or "हिंदी" in text or "हिन्दी" in text:
+        lang_filter = "Hindi"
+    elif language in ("hi", "mr"):
+        lang_filter = LANGUAGE_NAME_MAP[language]
+
+    return True, speciality, city, lang_filter, specific_name
+
+
+def _format_doctor_search_reply(
+    doctors: list[PublicDoctorCard],
+    meta: DoctorSearchMeta,
+    language: ChatLanguage,
+) -> tuple[TriageLevel, str]:
+    spec_label = meta.speciality or "General Physician"
+    city_part = f" in {meta.city}" if meta.city else ""
+
+    if meta.requested_specific_name and len(doctors) == 0:
+        if language == "hi":
+            return (
+                "see_doctor_soon",
+                f"हमारे स्वीकृत डॉक्टर डायरेक्टरी में {meta.requested_specific_name} नहीं मिले। "
+                "मैं किसी डॉक्टर का नाम या विवरण अपने मन से नहीं जोड़ सकता। "
+                "कृपया शहर बदलकर या किसी सामान्य विशेषज्ञता (जैसे General Physician) से खोज बढ़ाएं।",
+            )
+        if language == "mr":
+            return (
+                "see_doctor_soon",
+                f"आमच्या मान्यताप्राप्त डॉक्टर यादीमध्ये {meta.requested_specific_name} सापडले नाहीत. "
+                "मी स्वतःहून कोणत्याही डॉक्टरचे नाव तयार करू शकत नाही. "
+                "कृपया शहर बदलून किंवा सामान्य तज्ज्ञतेनुसार (उदा. General Physician) शोध विस्तृत करा.",
+            )
+        return (
+            "see_doctor_soon",
+            f"We could not find an approved doctor matching {meta.requested_specific_name} in our directory. "
+            "I never invent doctor listings. Try widening your search by choosing a different city, removing a language filter, or searching for a general physician.",
+        )
+
+    if len(doctors) == 0:
+        if language == "hi":
+            return (
+                "see_doctor_soon",
+                f"इस समस्या के लिए {spec_label} से मिलना एक अच्छा पहला कदम है, लेकिन अभी{city_part} कोई स्वीकृत डॉक्टर मेल नहीं खाया। "
+                "कृपया दूसरा शहर चुनें, भाषा फ़िल्टर हटाएं, या General Physician खोजकर अपनी खोज बढ़ाएं।",
+            )
+        if language == "mr":
+            return (
+                "see_doctor_soon",
+                f"यासाठी {spec_label} यांना भेटणे हा चांगला पहिला टप्पा आहे, पण सध्या{city_part} कोणतेही मान्यताप्राप्त डॉक्टर सापडले नाहीत. "
+                "कृपया दुसरे शहर निवडा, भाषेचा फिल्टर काढा किंवा General Physician साठी शोध विस्तृत करा.",
+            )
+        return (
+            "see_doctor_soon",
+            f"A {spec_label.lower()} is a good first step, though no approved doctors matched your current filters{city_part}. "
+            "Try widening your search by switching to Any city, trying online consultations, or searching for a general physician.",
+        )
+
+    if language == "hi":
+        return (
+            "see_doctor_soon",
+            f"एक {spec_label} से परामर्श लेना अच्छा पहला कदम है। नीचे हमारे स्वीकृत डायरेक्टरी से मिले डॉक्टर देखें।",
+        )
+    if language == "mr":
+        return (
+            "see_doctor_soon",
+            f"{spec_label} यांचा सल्ला घेणे हा चांगला पहिला टप्पा आहे. खाली आमच्या मान्यताप्राप्त यादीतील डॉक्टर पाहा.",
+        )
+    return (
+        "see_doctor_soon",
+        f"A {spec_label.lower()} is a good first step. Here are approved doctors from our directory matching your search.",
+    )
+
+
+def _contains_invented_doctor_name(
+    reply: str, allowed_doctors: list[PublicDoctorCard]
+) -> bool:
+    allowed_lower = {d.name.strip().lower() for d in allowed_doctors}
+    for match in SPECIFIC_DOCTOR_NAME_RE.finditer(reply):
+        candidate = f"dr. {match.group(1).strip().lower()}"
+        candidate_no_dot = f"dr {match.group(1).strip().lower()}"
+        if not any(
+            candidate in allowed or candidate_no_dot in allowed or allowed in candidate
+            for allowed in allowed_lower
+        ):
+            return True
+    return False
 
 
 def _deterministic_boundary_reply(
@@ -554,6 +749,8 @@ class ChatTurnResult(BaseModel):
     error: str | None = None
     warning_match: dict[str, Any] | None = None
     safety_check: dict[str, Any] | None = None
+    doctors: list[dict[str, Any]] = Field(default_factory=list)
+    doctor_search: dict[str, Any] | None = None
 
 
 def _sanitize_reply(raw: str) -> str:
@@ -587,8 +784,13 @@ def process_chat_turn(
     payload: ChatRequest,
     engine: SafetyRulesEngine,
     responder: ChatResponderFn | None = None,
+    doctor_search_fn: DoctorSearchFn | None = None,
 ) -> ChatTurnResult:
-    """Process one health chat turn with deterministic safety-first checks and zero storage."""
+    """Process one health chat turn with deterministic safety-first checks and zero storage.
+
+    PRIVACY INVARIANT: payload.lat and payload.lng are NEVER passed to Gemini/responder
+    and are NEVER stored. They are passed only to search_approved_doctors() to compute distance.
+    """
     message = payload.message.strip()
     language = detect_language_hint(message, payload.language)
     disclaimer = DISCLAIMER_TEXT[language]
@@ -637,7 +839,55 @@ def process_chat_turn(
             safety_check=serialize_safety_check(safety_check) if safety_check else None,
         )
 
-    # 4. Call Gemini (or injected test responder)
+    # 3b. Deterministic find_doctors tool execution (coordinates go ONLY to DB search, NEVER to AI)
+    (
+        wants_doctors,
+        det_speciality,
+        det_city,
+        det_lang,
+        requested_name,
+    ) = extract_doctor_search_intent(message, payload.city, language)
+
+    found_doctors: list[PublicDoctorCard] = []
+    doc_meta: DoctorSearchMeta | None = None
+
+    def _execute_doctor_lookup(
+        speciality: str | None,
+        city: str | None,
+        lang_filter: str | None,
+        specific_name: str | None,
+    ) -> tuple[list[PublicDoctorCard], DoctorSearchMeta]:
+        search_params = DoctorSearchParams(
+            speciality=speciality,
+            city=city,
+            language=lang_filter,
+            lat=payload.lat,
+            lng=payload.lng,
+            limit=5,
+        )
+        cards, err = run_find_doctors(search_params, search_fn=doctor_search_fn)
+        if specific_name:
+            needle = specific_name.replace("Dr.", "").replace("Dr", "").strip().lower()
+            cards = [c for c in cards if needle in c.name.lower()]
+        meta = DoctorSearchMeta(
+            performed=True,
+            speciality=speciality,
+            city=city,
+            language=lang_filter,
+            used_location=(payload.lat is not None and payload.lng is not None),
+            requested_specific_name=specific_name,
+            total_found=len(cards),
+            error=err,
+        )
+        return cards, meta
+
+    if wants_doctors:
+        found_doctors, doc_meta = _execute_doctor_lookup(
+            det_speciality, det_city, det_lang, requested_name
+        )
+
+    # 4. Call Gemini (or injected test responder) — NEVER passing lat/lng coordinates
+    ai_data: dict[str, Any] | None = None
     try:
         if responder is not None:
             ai_data = responder(message, language, payload.history, safety_check)
@@ -645,7 +895,18 @@ def process_chat_turn(
             load_backend_env()
             api_key = os.environ.get("GEMINI_API_KEY", "").strip()
             if not api_key:
-                # If a deterministic POST /check already ran, return its authoritative result honestly
+                if doc_meta is not None:
+                    triage, reply = _format_doctor_search_reply(found_doctors, doc_meta, language)
+                    return ChatTurnResult(
+                        ok=True,
+                        language=language,
+                        triage=triage,
+                        reply=reply,
+                        disclaimer=disclaimer,
+                        safety_check=serialize_safety_check(safety_check) if safety_check else None,
+                        doctors=[d.model_dump() for d in found_doctors],
+                        doctor_search=doc_meta.model_dump(),
+                    )
                 if safety_check is not None:
                     triage, reply = _format_safety_check_summary(safety_check, language)
                     return ChatTurnResult(
@@ -675,6 +936,18 @@ def process_chat_turn(
                 model=model,
             )
     except Exception:
+        if doc_meta is not None:
+            triage, reply = _format_doctor_search_reply(found_doctors, doc_meta, language)
+            return ChatTurnResult(
+                ok=True,
+                language=language,
+                triage=triage,
+                reply=reply,
+                disclaimer=disclaimer,
+                safety_check=serialize_safety_check(safety_check) if safety_check else None,
+                doctors=[d.model_dump() for d in found_doctors],
+                doctor_search=doc_meta.model_dump(),
+            )
         if safety_check is not None:
             triage, reply = _format_safety_check_summary(safety_check, language)
             return ChatTurnResult(
@@ -694,6 +967,16 @@ def process_chat_turn(
             error=AI_ERROR_TEXT[language],
         )
 
+    # 4b. If AI requested the find_doctors tool and deterministic search did not run yet, run it now
+    ai_find = ai_data.get("find_doctors") if isinstance(ai_data, dict) else None
+    if doc_meta is None and isinstance(ai_find, dict) and ai_find.get("should_search") is True:
+        ai_spec = str(ai_find.get("speciality") or "").strip() or "General Physician"
+        ai_city = (payload.city or str(ai_find.get("city") or "")).strip() or None
+        ai_lang = str(ai_find.get("language") or "").strip() or (
+            LANGUAGE_NAME_MAP[language] if language in ("hi", "mr") else None
+        )
+        found_doctors, doc_meta = _execute_doctor_lookup(ai_spec, ai_city, ai_lang, None)
+
     raw_triage = str(ai_data.get("triage", "general_information")).strip()
     valid_triages: tuple[TriageLevel, ...] = (
         "emergency",
@@ -705,7 +988,9 @@ def process_chat_turn(
     reply = _sanitize_reply(str(ai_data.get("reply", "")))
 
     if not reply:
-        if safety_check is not None:
+        if doc_meta is not None:
+            triage, reply = _format_doctor_search_reply(found_doctors, doc_meta, language)
+        elif safety_check is not None:
             triage, reply = _format_safety_check_summary(safety_check, language)
         else:
             return ChatTurnResult(
@@ -717,7 +1002,8 @@ def process_chat_turn(
                 error=AI_ERROR_TEXT[language],
             )
 
-    # 5. Post-check AI output: block forbidden medical advice or contradiction of POST /check
+    # 5. Post-check AI output: block forbidden medical advice, contradiction of POST /check,
+    #    and any invented doctor names
     if FORBIDDEN_OUTPUT_RE.search(reply):
         triage, reply = _deterministic_boundary_reply("stop_start", language)
 
@@ -726,6 +1012,17 @@ def process_chat_turn(
         if safety_check.status != "green" and CONTRADICTS_UNSAFE_CHECK_RE.search(reply):
             triage, reply = _format_safety_check_summary(safety_check, language)
 
+    if doc_meta is not None:
+        if _contains_invented_doctor_name(reply, found_doctors) or (
+            len(found_doctors) == 0 and doc_meta.requested_specific_name
+        ):
+            triage, reply = _format_doctor_search_reply(found_doctors, doc_meta, language)
+        elif len(found_doctors) == 0 and "widen" not in reply.lower() and "no approved" not in reply.lower():
+            triage, reply = _format_doctor_search_reply(found_doctors, doc_meta, language)
+    elif _contains_invented_doctor_name(reply, []):
+        # Even outside a search, AI must never invent a doctor's name
+        reply = re.sub(SPECIFIC_DOCTOR_NAME_RE, "a qualified doctor", reply)
+
     return ChatTurnResult(
         ok=True,
         language=language,
@@ -733,6 +1030,8 @@ def process_chat_turn(
         reply=reply,
         disclaimer=disclaimer,
         safety_check=serialize_safety_check(safety_check) if safety_check else None,
+        doctors=[d.model_dump() for d in found_doctors],
+        doctor_search=doc_meta.model_dump() if doc_meta else None,
     )
 
 
@@ -753,6 +1052,8 @@ def stream_chat_turn(
             "disclaimer": result.disclaimer,
             "warning_match": result.warning_match,
             "safety_check": result.safety_check,
+            "doctors": result.doctors,
+            "doctor_search": result.doctor_search,
         },
     )
 
@@ -777,5 +1078,7 @@ def stream_chat_turn(
             "disclaimer": result.disclaimer,
             "warning_match": result.warning_match,
             "safety_check": result.safety_check,
+            "doctors": result.doctors,
+            "doctor_search": result.doctor_search,
         },
     )

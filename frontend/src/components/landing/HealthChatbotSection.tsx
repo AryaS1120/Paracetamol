@@ -5,9 +5,11 @@ import {
   Clock,
   HelpCircle,
   Info,
+  MapPin,
   PhoneCall,
   Send,
   ShieldAlert,
+  Stethoscope,
   Trash2,
 } from 'lucide-react';
 import { useAppSettings } from '../../context/AppSettingsContext';
@@ -15,6 +17,8 @@ import type { ReasonSeverity, SafetyCheckResponse, SafetyStatus } from '../../li
 import {
   streamHealthChat,
   type ChatHistoryTurn,
+  type DoctorSearchMeta,
+  type PublicDoctorCard,
   type TriageLevel,
 } from '../../lib/chatApi';
 import {
@@ -32,9 +36,29 @@ interface ChatBubble {
   triage?: TriageLevel;
   warningMatch?: WarningMatch | null;
   safetyCheck?: Omit<SafetyCheckResponse, 'backendReachable'> | null;
+  doctors?: PublicDoctorCard[];
+  doctorSearch?: DoctorSearchMeta | null;
   error?: string | null;
   streaming?: boolean;
 }
+
+const CITY_OPTIONS = [
+  'Pune',
+  'Mumbai',
+  'Nagpur',
+  'Nashik',
+  'Bengaluru',
+  'Hyderabad',
+  'Delhi',
+  'Chennai',
+  'Kolkata',
+];
+
+const CONSULTATION_LABELS: Record<string, string> = {
+  in_person: 'In-person',
+  online: 'Online',
+  both: 'In-person and online',
+};
 
 const LANGUAGE_OPTIONS: { code: ChatLanguage; label: string }[] = [
   { code: 'en', label: 'English' },
@@ -203,9 +227,43 @@ export function HealthChatbotSection() {
   const [messages, setMessages] = useState<ChatBubble[]>([]);
   const [activeWarning, setActiveWarning] = useState<WarningMatch | null>(null);
   const [isStreaming, setIsStreaming] = useState(false);
+
+  // Transient location state: never stored, and coordinates are never sent to the AI
+  const [selectedCity, setSelectedCity] = useState<string>('');
+  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [showLocationPrompt, setShowLocationPrompt] = useState(false);
+  const [locationNotice, setLocationNotice] = useState<string | null>(null);
+
   const abortRef = useRef<AbortController | null>(null);
 
   const copy = UI_COPY[chatLang];
+
+  const handleRequestGeolocation = () => {
+    setLocationNotice(null);
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setLocationNotice('Location is not available in this browser. Choose a city from the list instead.');
+      setShowLocationPrompt(false);
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setCoords({
+          lat: Number(pos.coords.latitude.toFixed(4)),
+          lng: Number(pos.coords.longitude.toFixed(4)),
+        });
+        setShowLocationPrompt(false);
+        setLocationNotice(
+          'Approximate location active for sorting nearby doctors by distance. Not saved and never sent to the AI.',
+        );
+      },
+      () => {
+        setShowLocationPrompt(false);
+        setLocationNotice('Location permission was not granted. You can pick a city from the dropdown instead.');
+      },
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 },
+    );
+  };
 
   const sendQuestion = async (rawText: string) => {
     const trimmed = rawText.trim().slice(0, MAX_MESSAGE_CHARS);
@@ -259,7 +317,14 @@ export function HealthChatbotSection() {
     abortRef.current = controller;
 
     await streamHealthChat(
-      { message: trimmed, language: chatLang, history },
+      {
+        message: trimmed,
+        language: chatLang,
+        history,
+        city: selectedCity || null,
+        lat: coords?.lat ?? null,
+        lng: coords?.lng ?? null,
+      },
       {
         onMeta: (meta) => {
           if (meta.warning_match) {
@@ -273,6 +338,8 @@ export function HealthChatbotSection() {
                     triage: meta.triage,
                     warningMatch: meta.warning_match,
                     safetyCheck: meta.safety_check,
+                    doctors: meta.doctors ?? [],
+                    doctorSearch: meta.doctor_search ?? null,
                   }
                 : m,
             ),
@@ -295,6 +362,8 @@ export function HealthChatbotSection() {
                     triage: meta.triage,
                     warningMatch: meta.warning_match,
                     safetyCheck: meta.safety_check,
+                    doctors: meta.doctors ?? m.doctors ?? [],
+                    doctorSearch: meta.doctor_search ?? m.doctorSearch ?? null,
                     streaming: false,
                   }
                 : m,
@@ -404,6 +473,85 @@ export function HealthChatbotSection() {
             <p className="type-caption font-bold text-muted">{copy.disclaimerLocal}</p>
           )}
           <p className="type-caption text-muted">{copy.sessionNote}</p>
+        </div>
+
+        {/* Optional location controls for doctor recommendations (never stored, never sent to AI) */}
+        <div className="rounded-[20px] border border-ink/[0.08] bg-card p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <label htmlFor="chat-city-select" className="type-caption font-bold text-ink">
+                City for doctor search
+              </label>
+              <select
+                id="chat-city-select"
+                value={selectedCity}
+                onChange={(e) => setSelectedCity(e.target.value)}
+                className="min-h-[44px] rounded-full border border-ink/[0.12] bg-canvas px-4 type-caption font-bold text-ink"
+              >
+                <option value="">Any city</option>
+                {CITY_OPTIONS.map((city) => (
+                  <option key={city} value={city}>
+                    {city}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {coords ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCoords(null);
+                    setLocationNotice(null);
+                  }}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-safe-fg/35 bg-safe-bg px-4 type-caption font-bold text-safe-fg"
+                >
+                  <MapPin className="h-4 w-4" aria-hidden="true" />
+                  <span>Nearby distance on · Clear</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowLocationPrompt((v) => !v)}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-ink/[0.12] bg-canvas px-4 type-caption font-bold text-ink hover:bg-subtle"
+                >
+                  <MapPin className="h-4 w-4 text-primary" aria-hidden="true" />
+                  <span>Use my location for distance</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {showLocationPrompt && !coords && (
+            <div className="rounded-[16px] border border-border-subtle bg-subtle p-4 space-y-3">
+              <p className="type-caption text-ink">
+                <strong>Why we ask:</strong> Your approximate location is used only by the doctor
+                search database to calculate distance to approved clinics. Coordinates are never
+                saved and are never sent to the AI. You can also just pick a city above.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={handleRequestGeolocation}
+                  className="inline-flex min-h-[44px] items-center rounded-full bg-primary px-4 type-caption font-bold text-on-primary hover:bg-primary-hover"
+                >
+                  Allow approximate location
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowLocationPrompt(false)}
+                  className="inline-flex min-h-[44px] items-center rounded-full border border-border-subtle bg-card px-4 type-caption font-bold text-ink"
+                >
+                  Use city dropdown instead
+                </button>
+              </div>
+            </div>
+          )}
+
+          {locationNotice && (
+            <p className="text-[14px] text-muted">{locationNotice}</p>
+          )}
         </div>
 
         {/* Immediate fixed-rule Emergency Banner (never waits for AI) */}
@@ -540,6 +688,51 @@ export function HealthChatbotSection() {
                             </li>
                           ))}
                         </ul>
+                      )}
+                    </div>
+                  )}
+                  {/* Verified approved doctor cards from search_approved_doctors() RPC */}
+                  {msg.doctorSearch?.performed && (
+                    <div className="space-y-3 border-t border-ink/[0.08] pt-3">
+                      <div className="flex items-center gap-2 type-caption font-bold text-primary">
+                        <Stethoscope className="h-4 w-4" aria-hidden="true" />
+                        <span>
+                          Approved doctors from our directory
+                          {msg.doctorSearch.speciality ? ` · ${msg.doctorSearch.speciality}` : ''}
+                          {msg.doctorSearch.city ? ` · ${msg.doctorSearch.city}` : ''}
+                        </span>
+                      </div>
+
+                      {msg.doctors && msg.doctors.length > 0 ? (
+                        <ul className="grid gap-3 sm:grid-cols-2">
+                          {msg.doctors.map((doc, idx) => (
+                            <li
+                              key={`${doc.name}-${idx}`}
+                              className="rounded-[18px] border border-ink/[0.08] bg-canvas p-4 space-y-1.5"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <p className="type-body font-bold text-ink">{doc.name}</p>
+                                {doc.distance_km !== null && (
+                                  <span className="rounded-full bg-subtle px-2.5 py-0.5 text-[13px] font-bold text-primary">
+                                    {doc.distance_km} km away
+                                  </span>
+                                )}
+                              </div>
+                              <p className="type-caption font-bold text-ink">
+                                {doc.speciality} · {doc.city}
+                              </p>
+                              <p className="text-[14px] text-muted">
+                                Languages: {doc.languages.join(', ') || 'Not listed'} ·{' '}
+                                {CONSULTATION_LABELS[doc.consultation_mode] || doc.consultation_mode}
+                              </p>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="rounded-[16px] bg-unknown-bg px-4 py-3 type-caption font-bold text-unknown-fg">
+                          No approved doctors matched these filters. Try switching to Any city,
+                          clearing language filters, or searching for a General Physician.
+                        </p>
                       )}
                     </div>
                   )}

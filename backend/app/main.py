@@ -90,6 +90,7 @@ app = FastAPI(
 )
 app.state.scan_extractor = None
 app.state.chat_responder = None
+app.state.doctor_search_fn = None
 
 app.add_middleware(
     CORSMiddleware,
@@ -199,6 +200,7 @@ def health_chat(request: Request, payload: ChatRequest) -> ChatTurnResult:
         payload=payload,
         engine=engine,
         responder=getattr(app.state, "chat_responder", None),
+        doctor_search_fn=getattr(app.state, "doctor_search_fn", None),
     )
 
 
@@ -209,6 +211,7 @@ def health_chat_stream(request: Request, payload: ChatRequest) -> StreamingRespo
         payload=payload,
         engine=engine,
         responder=getattr(app.state, "chat_responder", None),
+        doctor_search_fn=getattr(app.state, "doctor_search_fn", None),
     )
     return StreamingResponse(
         stream_chat_turn(result),

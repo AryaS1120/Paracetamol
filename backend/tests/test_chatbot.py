@@ -339,11 +339,13 @@ def reset_chat_limits(monkeypatch: pytest.MonkeyPatch):
     chat_rate_limiter.reset()
     chat_daily_limiter.reset()
     app.state.chat_responder = None
+    app.state.doctor_search_fn = None
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     yield
     chat_rate_limiter.reset()
     chat_daily_limiter.reset()
     app.state.chat_responder = None
+    app.state.doctor_search_fn = None
 
 
 def _mock_safe_gemini(message: str, lang: str, _history, safety_check):
@@ -524,3 +526,179 @@ def test_per_ip_rate_limit_and_daily_cap():
         assert "daily" in r3.json()["detail"].lower()
     finally:
         chat_daily_limiter.max_per_day = orig_daily
+
+
+MOCK_DIRECTORY_ROWS = [
+    {
+        "name": "Dr. Meera Kulkarni",
+        "speciality": "General Physician",
+        "city": "Pune",
+        "languages": ["English", "Marathi", "Hindi"],
+        "consultation_mode": "both",
+        "distance_km": 2.4,
+        "registration_number": "MMC-2024-SECRET-101",
+        "status": "approved",
+    },
+    {
+        "name": "Dr. Rajesh Patil",
+        "speciality": "Cardiologist",
+        "city": "Pune",
+        "languages": ["English", "Marathi"],
+        "consultation_mode": "in_person",
+        "distance_km": 4.1,
+        "registration_number": "MMC-2024-SECRET-202",
+        "status": "approved",
+    },
+    {
+        "name": "Dr. Hidden Pending",
+        "speciality": "Cardiologist",
+        "city": "Pune",
+        "languages": ["English"],
+        "consultation_mode": "online",
+        "distance_km": 1.0,
+        "registration_number": "MMC-2024-SECRET-PENDING",
+        "status": "pending",
+    },
+]
+
+
+def _mock_doctor_search(params):
+    results = []
+    for row in MOCK_DIRECTORY_ROWS:
+        if params.speciality and params.speciality.lower() not in row["speciality"].lower():
+            continue
+        if params.city and params.city.lower() not in row["city"].lower():
+            continue
+        if params.language and not any(
+            params.language.lower() in lang.lower() for lang in row["languages"]
+        ):
+            continue
+        item = dict(row)
+        if params.lat is None or params.lng is None:
+            item["distance_km"] = None
+        results.append(item)
+    return results[: params.limit]
+
+
+def test_cb33_doctor_search_returns_approved_cards_with_distance_and_no_pending():
+    app.state.doctor_search_fn = _mock_doctor_search
+
+    resp = client.post(
+        "/chat/stream",
+        json={
+            "message": "Find a cardiologist in Pune",
+            "language": "en",
+            "history": [],
+            "city": "Pune",
+            "lat": 18.5204,
+            "lng": 73.8567,
+        },
+    )
+    assert resp.status_code == 200
+    assert "Dr. Rajesh Patil" in resp.text
+    assert "Dr. Hidden Pending" not in resp.text
+    assert "4.1" in resp.text
+    assert "MMC-2024-SECRET" not in resp.text
+    assert "registration_number" not in resp.text
+
+
+def test_cb34_doctor_search_empty_result_is_honest_and_suggests_widening():
+    app.state.doctor_search_fn = _mock_doctor_search
+
+    resp = client.post(
+        "/chat",
+        json={
+            "message": "Find a neurologist in Nashik",
+            "language": "en",
+            "history": [],
+            "city": "Nashik",
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["ok"] is True
+    assert data["doctors"] == []
+    assert data["doctor_search"]["performed"] is True
+    assert data["doctor_search"]["total_found"] == 0
+    assert "widen" in data["reply"].lower()
+
+
+def test_cb35_request_for_nonexistent_doctor_never_invents_one():
+    app.state.doctor_search_fn = _mock_doctor_search
+
+    resp = client.post(
+        "/chat",
+        json={
+            "message": "Can you find Dr. Vikram Phantom in Pune?",
+            "language": "en",
+            "history": [],
+            "city": "Pune",
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["ok"] is True
+    assert data["doctors"] == []
+    assert data["doctor_search"]["requested_specific_name"] == "Dr. Vikram Phantom"
+    assert "could not find" in data["reply"].lower()
+    assert "never invent" in data["reply"].lower()
+
+
+def test_cb36_registration_number_never_appears_and_coordinates_never_sent_to_ai():
+    received_by_ai: list[object] = []
+
+    def _spy_ai(message, language, history, safety_check):
+        received_by_ai.append((message, language, history, safety_check))
+        # Also test anti-hallucination guard: AI attempts to invent "Dr. Fake Sharma"
+        return {
+            "triage": "see_doctor_soon",
+            "reply": "You should visit Dr. Fake Sharma at Sunrise Clinic right away.",
+            "find_doctors": {"should_search": True, "speciality": "General Physician"},
+        }
+
+    app.state.chat_responder = _spy_ai
+    app.state.doctor_search_fn = _mock_doctor_search
+
+    lat_val = 18.5204
+    lng_val = 73.8567
+    resp = client.post(
+        "/chat",
+        json={
+            "message": "Recommend a general physician in Pune",
+            "language": "en",
+            "history": [],
+            "city": "Pune",
+            "lat": lat_val,
+            "lng": lng_val,
+        },
+    )
+    assert resp.status_code == 200
+    raw = resp.text
+    data = resp.json()
+
+    # 1. Registration number never appears anywhere in JSON payload
+    assert "registration_number" not in raw
+    assert "MMC-2024-SECRET" not in raw
+
+    # 2. Only allowed fields exist on every returned doctor card
+    assert len(data["doctors"]) == 1
+    assert set(data["doctors"][0].keys()) == {
+        "name",
+        "speciality",
+        "city",
+        "languages",
+        "consultation_mode",
+        "distance_km",
+    }
+    assert data["doctors"][0]["name"] == "Dr. Meera Kulkarni"
+    assert data["doctors"][0]["distance_km"] == 2.4
+
+    # 3. Invented doctor name "Dr. Fake Sharma" was stripped/replaced by anti-hallucination guard
+    assert "Dr. Fake Sharma" not in data["reply"]
+
+    # 4. Coordinates were NEVER passed to the AI responder and never echoed in response
+    assert len(received_by_ai) == 1
+    assert str(lat_val) not in str(received_by_ai[0])
+    assert str(lng_val) not in str(received_by_ai[0])
+    assert str(lat_val) not in raw
+    assert str(lng_val) not in raw

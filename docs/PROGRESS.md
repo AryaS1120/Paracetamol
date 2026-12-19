@@ -216,3 +216,19 @@
 - Added 32-case test plan and real results in `docs/CHATBOT_TESTS.md`, automated suite `backend/tests/test_chatbot.py`, and runner `backend/tests/run_chatbot_tests.py`:
   - `run_chatbot_tests.py` (real unmocked `/chat/stream`, no `GEMINI_API_KEY`): **29 / 29** deterministic cases passed, **3 / 3** AI-powered cases returned honest plain error, **0** failures.
   - `pytest`: **28 / 28 passed**; `npm run build` (`tsc -b && vite build`): **0 errors**.
+
+## Phase 5B-2b: Doctor Recommendations & Location in Chatbot (Done)
+- Wrote SQL migration `supabase/migrations/004_phase5b2b_doctor_location_and_search.sql` (SQL file only, not executed against Supabase):
+  - Added `latitude`, `longitude`, and `clinic_address` to `public.doctor_profiles` and updated `handle_new_user()` to store them safely on doctor sign-up (`status = 'pending'`).
+  - Added `security definer` function `public.search_approved_doctors(speciality, city, language, lat, lng, "limit")` returning **only** `name`, `speciality`, `city`, `languages`, `consultation_mode`, and Haversine `distance_km` for `status = 'approved'` doctors only (never `registration_number`), callable by both `anon` and `authenticated`.
+- Added Leaflet clinic location picker (`frontend/src/components/auth/ClinicLocationPicker.tsx`, installed `leaflet` and `@types/leaflet`) on `/auth` (`AuthPage.tsx`, `AuthContext.tsx`):
+  - Uses standard OpenStreetMap tiles (`https://tile.openstreetmap.org/{z}/{x}/{y}.png`, `maxZoom: 19`) with visible OpenStreetMap contributors attribution.
+  - Added explicit public-listing notice on doctor sign-up stating that approved profiles are listed publicly (without the registration number).
+- Added backend `find_doctors` tool (`backend/app/doctor_search.py`, wired in `backend/app/chatbot.py`, `backend/app/main.py`, and `backend/.env.example`):
+  - Calls `search_approved_doctors()` via Supabase publishable key RPC and strictly strips any non-public fields (`registration_number` can never leak).
+  - Enforces coordinate privacy by construction: `lat`/`lng` are passed only to `search_approved_doctors()`, never sent to Gemini, never stored, and never echoed.
+  - Prevents AI from inventing doctor names (anti-hallucination guard strips/replaces unverified `Dr. <Name>` mentions) and returns honest empty-result guidance suggesting widening the search.
+- Updated Landing chatbot (`HealthChatbotSection.tsx`, `chatApi.ts`) with optional city dropdown, clear permission explanation before requesting browser geolocation, transient-only coordinates with one-tap Clear, and real doctor cards showing name, speciality, city, languages, consultation mode, and distance.
+- Added CB-33 to CB-36 tests to `docs/CHATBOT_TESTS.md`, `backend/tests/test_chatbot.py`, and `backend/tests/run_chatbot_tests.py`:
+  - `run_chatbot_tests.py`: **4 / 4** doctor search checks passed (plus **29 / 29** deterministic + **3** AI-unavailable plain errors).
+  - `pytest`: **32 / 32 passed**; `npm run build` (`tsc -b && vite build`): **0 errors**.

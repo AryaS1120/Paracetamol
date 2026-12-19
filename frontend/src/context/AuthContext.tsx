@@ -20,6 +20,9 @@ export interface DoctorSignUpDetails {
   city: string;
   languages: string;
   consultationMode: ConsultationMode;
+  clinicAddress: string;
+  latitude: number | null;
+  longitude: number | null;
 }
 
 export interface UserProfileRecord {
@@ -202,6 +205,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         metadata.city = doctorDetails.city.trim();
         metadata.languages = doctorDetails.languages.trim() || 'English';
         metadata.consultation_mode = doctorDetails.consultationMode;
+        metadata.clinic_address = doctorDetails.clinicAddress.trim();
+        if (doctorDetails.latitude !== null && doctorDetails.longitude !== null) {
+          metadata.latitude = String(doctorDetails.latitude);
+          metadata.longitude = String(doctorDetails.longitude);
+        }
       }
 
       const { data, error } = await supabase.auth.signUp({

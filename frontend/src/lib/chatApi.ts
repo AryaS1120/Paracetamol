@@ -12,6 +12,26 @@ export interface ChatHistoryTurn {
   content: string;
 }
 
+export interface PublicDoctorCard {
+  name: string;
+  speciality: string;
+  city: string;
+  languages: string[];
+  consultation_mode: string;
+  distance_km: number | null;
+}
+
+export interface DoctorSearchMeta {
+  performed: boolean;
+  speciality: string | null;
+  city: string | null;
+  language: string | null;
+  used_location: boolean;
+  requested_specific_name: string | null;
+  total_found: number;
+  error: string | null;
+}
+
 export interface ChatMetaEvent {
   ok: boolean;
   language: ChatLanguage;
@@ -19,6 +39,8 @@ export interface ChatMetaEvent {
   disclaimer: string;
   warning_match: WarningMatch | null;
   safety_check: Omit<SafetyCheckResponse, 'backendReachable'> | null;
+  doctors?: PublicDoctorCard[];
+  doctor_search?: DoctorSearchMeta | null;
 }
 
 export interface ChatStreamCallbacks {
@@ -43,6 +65,9 @@ export async function streamHealthChat(
     message: string;
     language: ChatLanguage;
     history: ChatHistoryTurn[];
+    city?: string | null;
+    lat?: number | null;
+    lng?: number | null;
   },
   callbacks: ChatStreamCallbacks,
   signal?: AbortSignal,
@@ -64,6 +89,9 @@ export async function streamHealthChat(
         message: params.message,
         language: params.language,
         history: params.history.slice(-10),
+        city: params.city || null,
+        lat: params.lat ?? null,
+        lng: params.lng ?? null,
       }),
       signal: controller.signal,
     });

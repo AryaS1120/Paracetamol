@@ -1,0 +1,143 @@
+from __future__ import annotations
+
+import os
+from typing import Any, Callable
+
+import httpx
+from pydantic import BaseModel, Field
+
+from app.prescription_scanner import load_backend_env
+
+
+class PublicDoctorCard(BaseModel):
+    """Strict public doctor projection — NEVER includes registration_number or coordinates."""
+
+    name: str
+    speciality: str
+    city: str
+    languages: list[str] = Field(default_factory=list)
+    consultation_mode: str = "both"
+    distance_km: float | None = None
+
+
+class DoctorSearchParams(BaseModel):
+    speciality: str | None = None
+    city: str | None = None
+    language: str | None = None
+    lat: float | None = Field(default=None, ge=-90.0, le=90.0)
+    lng: float | None = Field(default=None, ge=-180.0, le=180.0)
+    limit: int = Field(default=5, ge=1, le=20)
+
+
+class DoctorSearchMeta(BaseModel):
+    performed: bool = False
+    speciality: str | None = None
+    city: str | None = None
+    language: str | None = None
+    used_location: bool = False
+    requested_specific_name: str | None = None
+    total_found: int = 0
+    error: str | None = None
+
+
+DoctorSearchFn = Callable[[DoctorSearchParams], list[dict[str, Any]]]
+
+
+def sanitize_public_doctor_rows(raw_rows: list[dict[str, Any]]) -> list[PublicDoctorCard]:
+    """Strictly project only public fields — defensively strip registration_number or private columns."""
+    cards: list[PublicDoctorCard] = []
+    for row in raw_rows:
+        if not isinstance(row, dict):
+            continue
+        # Never allow unapproved rows if a test/source ever supplies a status column
+        status_val = row.get("status")
+        if status_val is not None and str(status_val).strip().lower() != "approved":
+            continue
+
+        name = str(row.get("name") or row.get("full_name") or "").strip()
+        if not name:
+            continue
+
+        raw_langs = row.get("languages")
+        langs = (
+            [str(x).strip() for x in raw_langs if str(x).strip()]
+            if isinstance(raw_langs, list)
+            else []
+        )
+
+        raw_dist = row.get("distance_km")
+        dist: float | None = None
+        if isinstance(raw_dist, (int, float)) and raw_dist == raw_dist:
+            dist = round(float(raw_dist), 1)
+
+        cards.append(
+            PublicDoctorCard(
+                name=name,
+                speciality=str(row.get("speciality") or "").strip(),
+                city=str(row.get("city") or "").strip(),
+                languages=langs,
+                consultation_mode=str(row.get("consultation_mode") or "both").strip(),
+                distance_km=dist,
+            )
+        )
+    return cards
+
+
+def call_supabase_search_approved_doctors(
+    params: DoctorSearchParams,
+    timeout_seconds: float = 10.0,
+) -> list[dict[str, Any]]:
+    """Call public.search_approved_doctors via Supabase REST RPC using the publishable key only."""
+    load_backend_env()
+    supabase_url = (
+        os.environ.get("SUPABASE_URL") or os.environ.get("VITE_SUPABASE_URL") or ""
+    ).strip().rstrip("/")
+    publishable_key = (
+        os.environ.get("SUPABASE_PUBLISHABLE_KEY")
+        or os.environ.get("VITE_SUPABASE_PUBLISHABLE_KEY")
+        or ""
+    ).strip()
+
+    if not supabase_url or not publishable_key:
+        return []
+
+    url = f"{supabase_url}/rest/v1/rpc/search_approved_doctors"
+    body: dict[str, Any] = {
+        "speciality": params.speciality,
+        "city": params.city,
+        "language": params.language,
+        "lat": params.lat,
+        "lng": params.lng,
+        "limit": params.limit,
+    }
+
+    with httpx.Client(timeout=timeout_seconds) as client:
+        resp = client.post(
+            url,
+            headers={
+                "apikey": publishable_key,
+                "Authorization": f"Bearer {publishable_key}",
+                "Content-Type": "application/json",
+            },
+            json=body,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+
+    return data if isinstance(data, list) else []
+
+
+def run_find_doctors(
+    params: DoctorSearchParams,
+    search_fn: DoctorSearchFn | None = None,
+) -> tuple[list[PublicDoctorCard], str | None]:
+    """Execute doctor lookup and return strictly sanitized public cards."""
+    try:
+        raw_rows = (
+            search_fn(params)
+            if search_fn is not None
+            else call_supabase_search_approved_doctors(params)
+        )
+        return sanitize_public_doctor_rows(raw_rows), None
+    except Exception:
+        return [], "Could not search the doctor directory right now."
