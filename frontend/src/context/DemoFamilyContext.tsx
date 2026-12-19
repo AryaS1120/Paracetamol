@@ -64,7 +64,7 @@ export function DemoFamilyProvider({ children }: { children: ReactNode }) {
   const { announce } = useAppSettings();
   const { user, profile: authProfile, role } = useAuth();
 
-  const isSignedInMode = Boolean(user && supabase && role !== 'doctor');
+  const isSignedInMode = Boolean(user && supabase && role !== 'doctor' && role !== 'admin');
 
   const [demoProfiles, setDemoProfiles] = useState<PatientProfile[]>(INITIAL_DEMO_PROFILES);
   const [activeDemoId, setActiveDemoId] = useState<string>(INITIAL_DEMO_PROFILES[0].id);

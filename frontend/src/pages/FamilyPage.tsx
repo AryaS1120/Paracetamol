@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   Check,
@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useDemoFamily } from '../context/DemoFamilyContext';
 import { useDoseLogs } from '../context/DoseLogContext';
+import { SignedInFamilySection } from '../components/family/SignedInFamilySection';
 import type { EffectiveDoseStatus } from '../data/demoDoses';
 
 function DosePillStatus({ status, note }: { status: EffectiveDoseStatus; note?: string }) {
@@ -54,7 +55,7 @@ function DosePillStatus({ status, note }: { status: EffectiveDoseStatus; note?: 
 
 export function FamilyPage() {
   const navigate = useNavigate();
-  const { profiles, setActiveProfileId } = useDemoFamily();
+  const { isSignedInMode, profiles, setActiveProfileId } = useDemoFamily();
   const {
     appClockLabel,
     getTodayStatesForProfile,
@@ -63,6 +64,10 @@ export function FamilyPage() {
     resetDemoLogsAndClock,
     getWeeklySummary,
   } = useDoseLogs();
+
+  if (isSignedInMode) {
+    return <SignedInFamilySection />;
+  }
 
   const missedDoses = getMissedDosesToday();
   const familyWeekly = getWeeklySummary();
@@ -82,6 +87,13 @@ export function FamilyPage() {
             and seven-day adherence from saved logs.
           </p>
         </div>
+
+        <Link
+          to="/app/doctors"
+          className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-border-subtle bg-card px-5 type-caption font-bold text-ink no-underline hover:bg-subtle"
+        >
+          Find an approved doctor
+        </Link>
       </div>
 
       {/* Demo clock control */}

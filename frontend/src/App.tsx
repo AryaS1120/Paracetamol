@@ -6,12 +6,14 @@ import { SafetyCheckProvider } from './context/SafetyCheckContext';
 import { DoseLogProvider } from './context/DoseLogContext';
 import { AppShell } from './components/layout/AppShell';
 import {
+  AdminGuard,
   DoctorGuard,
   PatientOrCaregiverGuard,
 } from './components/auth/RouteGuards';
 import { LandingPage } from './pages/LandingPage';
 import { AuthPage } from './pages/AuthPage';
 import { DoctorDashboardPage } from './pages/DoctorDashboardPage';
+import { AdminPage } from './pages/AdminPage';
 import { TodayPage } from './pages/TodayPage';
 import { HealthProfilePage } from './pages/HealthProfilePage';
 import { EmergencyCardPage } from './pages/EmergencyCardPage';
@@ -19,6 +21,7 @@ import { AllPage } from './pages/AllPage';
 import { MedicinesPage } from './pages/MedicinesPage';
 import { SafetyPage } from './pages/SafetyPage';
 import { FamilyPage } from './pages/FamilyPage';
+import { DoctorsPage } from './pages/DoctorsPage';
 import { TestingPage } from './pages/TestingPage';
 
 export function App() {
@@ -43,15 +46,22 @@ export function App() {
                       <Route path="medicines" element={<MedicinesPage />} />
                       <Route path="safety" element={<SafetyPage />} />
                       <Route path="family" element={<FamilyPage />} />
+                      <Route path="doctors" element={<DoctorsPage />} />
                       <Route path="testing" element={<TestingPage />} />
                       <Route path="all" element={<AllPage />} />
                     </Route>
                   </Route>
 
-                  {/* Doctor-only workspace (patients, caregivers, and guests are redirected) */}
+                  {/* Doctor-only workspace (patients, caregivers, admins, and guests are redirected) */}
                   <Route element={<DoctorGuard />}>
                     <Route path="/doctor" element={<DoctorDashboardPage />} />
                     <Route path="/doctor/*" element={<DoctorDashboardPage />} />
+                  </Route>
+
+                  {/* Admin-only workspace (set manually in Supabase; never via public sign-up) */}
+                  <Route element={<AdminGuard />}>
+                    <Route path="/admin" element={<AdminPage />} />
+                    <Route path="/admin/*" element={<AdminPage />} />
                   </Route>
 
                   {/* Convenience redirects */}

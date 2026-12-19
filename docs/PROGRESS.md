@@ -152,3 +152,25 @@
   - Landing-only motion: slow sideways drifting row of faint medicine & condition names behind a small draw-once adherence chart (`Demo data`) with a visible **Pause motion** button underneath, plus soft card fade-up reveals; all motion stops under `prefers-reduced-motion: reduce`.
   - Hero features a warm placeholder illustration beside solid-cream high-contrast typography (`#2A2B2F` on `#FBF7F0`, preserving WCAG AA/AAA contrast).
 - Verified with visual inspection at `1280px` desktop, `390px` phone, and `320px` small phone (`0px` horizontal overflow on all three) and `npm run build` (`tsc -b && vite build`, 0 errors).
+
+## Phase 5A-2: Family Groups, Doctor Directory, Sharing Requests & Admin Verification (Done)
+- Wrote SQL migration `supabase/migrations/002_phase5a2_families_doctors_admin_rls.sql` (SQL file only, not executed against Supabase):
+  - Allows `'admin'` in `profiles.role` for manual DB promotion only; public sign-up trigger `handle_new_user()` still strictly whitelists `patient`, `caregiver`, and `doctor` (never `admin`), and `enforce_immutable_role` prevents any user from changing their own role.
+  - Added `share_records` to `family_members` and created `family_invites` (48-hour expiring invite codes), `child_profiles` (parent-managed under-18 profiles), `doctor_profiles` (default `status = 'pending'`), `doctor_share_requests` (explicit shared categories, expiry timestamp, and immediate `withdrawn_at`), and `doctor_view_logs`.
+  - Enabled Row Level Security on every new table and added triggers `enforce_admin_doctor_review` (blocks non-admins from approving/rejecting doctors) and `enforce_doctor_request_guard` (doctors can only accept/decline active requests, never alter shared scopes or expiry), plus `accept_family_invite(...)` RPC.
+  - Updated `SELECT` policies on `profiles`, `patient_profiles`, `medicines`, and `dose_logs` so family members see only explicitly shared categories, doctors see only active (`pending`/`accepted`, unexpired, unwithdrawn) shared data read-only, and patients never see `pending` doctors.
+- Updated `AuthContext.tsx`, `AuthPage.tsx`, and `RouteGuards.tsx`:
+  - Doctor sign-up collects name, speciality, registration number, city, languages, and consultation mode; new doctors start as `pending`.
+  - Added `AdminGuard` for `/admin` and updated role routing so patients/caregivers/guests stay in `/app/*`, doctors in `/doctor/*`, and admins in `/admin/*`.
+- Updated Family tab (`FamilyPage.tsx` + `SignedInFamilySection.tsx`):
+  - Signed-in users can create a family, generate 48-hour invite codes, accept invites while choosing exactly what to share (`medicines`, `doses`, `records`), toggle or withdraw sharing at any time, leave a family, view data shared with them, and manage child profiles.
+  - Guest Demo family view stays untouched and working as before.
+- Added Patient Doctor Directory at `/app/doctors` (`DoctorsPage.tsx`, enabled in `AllPage.tsx`):
+  - Lists approved doctors only, searchable by name, speciality, city, and language.
+  - Patients can send a sharing request choosing exact categories (`medicines`, `doses`, `records`), duration (`24h`, `7d`, `30d`), and a short note, and withdraw sharing with one click.
+- Updated `/doctor` (`DoctorDashboardPage.tsx`):
+  - Displays the doctor's approval status (`pending` / `approved` / `rejected`), incoming patient requests with **Accept** and **Decline** buttons, and a read-only shared data viewer that logs views to `doctor_view_logs` and stops showing data immediately after expiry or withdrawal.
+- Added `/admin` (`AdminPage.tsx`):
+  - Accessible only to users whose `profiles.role` was set to `'admin'` directly in Supabase. Lists pending doctors with **Approve** and **Reject** actions plus reviewed doctors.
+- Wrote manual verification checklist at `docs/RLS_TEST_PLAN_5A2.md` covering all 4 required proofs (family member without sharing, withdrawn sharing blocking doctor immediately, pending doctor hidden from patients, and patient blocked from approving a doctor).
+- Verified with `npm run build` (`tsc -b && vite build`) passing with 0 errors.

@@ -2,7 +2,12 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { UtilityBar } from '../components/layout/UtilityBar';
 import { UtilitySheets } from '../components/layout/UtilitySheets';
-import { useAuth, type PublicUserRole } from '../context/AuthContext';
+import {
+  homePathForRole,
+  useAuth,
+  type ConsultationMode,
+  type PublicUserRole,
+} from '../context/AuthContext';
 import { useAppSettings } from '../context/AppSettingsContext';
 
 const ROLE_CHOICES: { value: PublicUserRole; title: string; summary: string }[] = [
@@ -19,7 +24,7 @@ const ROLE_CHOICES: { value: PublicUserRole; title: string; summary: string }[] 
   {
     value: 'doctor',
     title: 'Doctor',
-    summary: 'Separate doctor workspace. Cannot view patient data without explicit sharing.',
+    summary: 'Separate doctor workspace. New doctors stay pending until admin approval.',
   },
 ];
 
@@ -33,13 +38,21 @@ export function AuthPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [selectedRole, setSelectedRole] = useState<PublicUserRole>('patient');
+
+  // Doctor sign-up fields
+  const [speciality, setSpeciality] = useState('');
+  const [registrationNumber, setRegistrationNumber] = useState('');
+  const [city, setCity] = useState('');
+  const [languages, setLanguages] = useState('English, Marathi, Hindi');
+  const [consultationMode, setConsultationMode] = useState<ConsultationMode>('both');
+
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (user && role) {
-      navigate(role === 'doctor' ? '/doctor' : '/app/today', { replace: true });
+      navigate(homePathForRole(role), { replace: true });
     }
   }, [user, role, navigate]);
 
@@ -56,11 +69,30 @@ export function AuthPage() {
         return;
       }
 
+      if (
+        selectedRole === 'doctor' &&
+        (!speciality.trim() || !registrationNumber.trim() || !city.trim())
+      ) {
+        setErrorMsg('Please fill in speciality, registration number, and city.');
+        setSubmitting(false);
+        return;
+      }
+
       const res = await signUp({
         email,
         password,
         fullName,
         role: selectedRole,
+        doctorDetails:
+          selectedRole === 'doctor'
+            ? {
+                speciality,
+                registrationNumber,
+                city,
+                languages,
+                consultationMode,
+              }
+            : undefined,
       });
       setSubmitting(false);
 
@@ -77,7 +109,7 @@ export function AuthPage() {
         return;
       }
 
-      navigate(res.role === 'doctor' ? '/doctor' : '/app/today', { replace: true });
+      navigate(homePathForRole(res.role), { replace: true });
       return;
     }
 
@@ -88,7 +120,7 @@ export function AuthPage() {
       return;
     }
 
-    navigate(res.role === 'doctor' ? '/doctor' : '/app/today', { replace: true });
+    navigate(homePathForRole(res.role), { replace: true });
   };
 
   return (
@@ -110,7 +142,7 @@ export function AuthPage() {
             </h1>
             <p className="max-w-[54ch] type-body text-muted">
               {mode === 'signin'
-                ? 'Sign in with your email and password to access your saved medicines.'
+                ? 'Sign in with your email and password to access your workspace.'
                 : 'Choose your role and create an account. You can also try the guest demo without signing up.'}
             </p>
           </div>
@@ -131,9 +163,7 @@ export function AuthPage() {
               }}
               className={[
                 'min-h-[48px] rounded-full type-caption font-bold transition-colors',
-                mode === 'signin'
-                  ? 'bg-primary text-on-primary'
-                  : 'text-ink hover:bg-canvas',
+                mode === 'signin' ? 'bg-primary text-on-primary' : 'text-ink hover:bg-canvas',
               ].join(' ')}
             >
               Sign in
@@ -149,9 +179,7 @@ export function AuthPage() {
               }}
               className={[
                 'min-h-[48px] rounded-full type-caption font-bold transition-colors',
-                mode === 'signup'
-                  ? 'bg-primary text-on-primary'
-                  : 'text-ink hover:bg-canvas',
+                mode === 'signup' ? 'bg-primary text-on-primary' : 'text-ink hover:bg-canvas',
               ].join(' ')}
             >
               Create account
@@ -198,7 +226,7 @@ export function AuthPage() {
                   required
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Sunita Deshmukh"
+                  placeholder="Dr. Meera Kulkarni or Sunita Deshmukh"
                   className="mt-1.5 min-h-[52px] w-full rounded-[16px] border border-border-subtle bg-canvas px-4 type-body text-ink"
                 />
               </div>
@@ -274,6 +302,94 @@ export function AuthPage() {
               </fieldset>
             )}
 
+            {mode === 'signup' && selectedRole === 'doctor' && (
+              <div className="space-y-4 rounded-[20px] border border-border-subtle bg-subtle p-4 sm:p-5">
+                <p className="type-caption font-bold text-primary">
+                  Doctor profile details (hidden from patients until admin approval)
+                </p>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="doc-speciality" className="block type-caption font-bold text-ink">
+                      Speciality
+                    </label>
+                    <input
+                      id="doc-speciality"
+                      type="text"
+                      required
+                      value={speciality}
+                      onChange={(e) => setSpeciality(e.target.value)}
+                      placeholder="General Physician"
+                      className="mt-1 min-h-[48px] w-full rounded-[16px] border border-border-subtle bg-card px-3.5 type-body text-ink"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="doc-reg" className="block type-caption font-bold text-ink">
+                      Registration number
+                    </label>
+                    <input
+                      id="doc-reg"
+                      type="text"
+                      required
+                      value={registrationNumber}
+                      onChange={(e) => setRegistrationNumber(e.target.value)}
+                      placeholder="MMC-2024-00001"
+                      className="mt-1 min-h-[48px] w-full rounded-[16px] border border-border-subtle bg-card px-3.5 type-body text-ink"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="doc-city" className="block type-caption font-bold text-ink">
+                      City
+                    </label>
+                    <input
+                      id="doc-city"
+                      type="text"
+                      required
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      placeholder="Pune"
+                      className="mt-1 min-h-[48px] w-full rounded-[16px] border border-border-subtle bg-card px-3.5 type-body text-ink"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="doc-mode" className="block type-caption font-bold text-ink">
+                      Consultation mode
+                    </label>
+                    <select
+                      id="doc-mode"
+                      value={consultationMode}
+                      onChange={(e) => setConsultationMode(e.target.value as ConsultationMode)}
+                      className="mt-1 min-h-[48px] w-full rounded-[16px] border border-border-subtle bg-card px-3.5 type-body text-ink"
+                    >
+                      <option value="in_person">In-person</option>
+                      <option value="online">Online</option>
+                      <option value="both">In-person and online</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="doc-langs" className="block type-caption font-bold text-ink">
+                    Languages spoken (comma separated)
+                  </label>
+                  <input
+                    id="doc-langs"
+                    type="text"
+                    required
+                    value={languages}
+                    onChange={(e) => setLanguages(e.target.value)}
+                    placeholder="English, Marathi, Hindi"
+                    className="mt-1 min-h-[48px] w-full rounded-[16px] border border-border-subtle bg-card px-3.5 type-body text-ink"
+                  />
+                </div>
+              </div>
+            )}
+
             <button
               type="submit"
               disabled={submitting}
@@ -287,7 +403,7 @@ export function AuthPage() {
             </button>
           </form>
 
-          <div className="border-t border-border-subtle pt-5 space-y-3">
+          <div className="space-y-3 border-t border-border-subtle pt-5">
             <p className="type-caption text-muted">
               Want to explore without creating an account?
             </p>

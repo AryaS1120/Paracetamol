@@ -159,9 +159,10 @@ const FEATURE_TILES: FeatureTile[] = [
   {
     id: 'doctors',
     group: 'family',
-    title: 'Doctor directory and map',
-    description: 'Search registered doctors by speciality, language, and area.',
-    status: 'later',
+    title: 'Doctor directory',
+    description: 'Search approved doctors by name, speciality, city, and language, and share selected data.',
+    to: '/app/doctors',
+    status: 'ready',
   },
   {
     id: 'appointments',

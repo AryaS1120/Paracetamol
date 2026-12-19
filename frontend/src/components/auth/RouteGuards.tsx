@@ -1,5 +1,5 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
-import { useAuth } from '../../context/AuthContext';
+import { homePathForRole, useAuth } from '../../context/AuthContext';
 
 export function PatientOrCaregiverGuard() {
   const { isLoading, user, role } = useAuth();
@@ -18,9 +18,8 @@ export function PatientOrCaregiverGuard() {
     );
   }
 
-  // Doctors belong in /doctor/*, never in patient /app/*
-  if (user && role === 'doctor') {
-    return <Navigate to="/doctor" replace />;
+  if (user && (role === 'doctor' || role === 'admin')) {
+    return <Navigate to={homePathForRole(role)} replace />;
   }
 
   // Guests (demo), patients, and caregivers are allowed in /app/*
@@ -43,7 +42,29 @@ export function DoctorGuard() {
   }
 
   if (role !== 'doctor') {
-    return <Navigate to="/app/today" replace />;
+    return <Navigate to={homePathForRole(role)} replace />;
+  }
+
+  return <Outlet />;
+}
+
+export function AdminGuard() {
+  const { isLoading, user, role } = useAuth();
+
+  if (isLoading) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-canvas p-6 text-ink">
+        <p className="type-body font-bold">Checking your session...</p>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Navigate to="/auth" replace />;
+  }
+
+  if (role !== 'admin') {
+    return <Navigate to={homePathForRole(role)} replace />;
   }
 
   return <Outlet />;

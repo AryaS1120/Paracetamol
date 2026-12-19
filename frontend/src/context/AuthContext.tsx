@@ -11,10 +11,20 @@ import type { Session, User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
 export type PublicUserRole = 'patient' | 'caregiver' | 'doctor';
+export type UserRole = PublicUserRole | 'admin';
+export type ConsultationMode = 'in_person' | 'online' | 'both';
+
+export interface DoctorSignUpDetails {
+  speciality: string;
+  registrationNumber: string;
+  city: string;
+  languages: string;
+  consultationMode: ConsultationMode;
+}
 
 export interface UserProfileRecord {
   id: string;
-  role: PublicUserRole;
+  role: UserRole;
   full_name: string;
 }
 
@@ -22,7 +32,7 @@ interface AuthActionResult {
   ok: boolean;
   error?: string;
   needsEmailConfirm?: boolean;
-  role?: PublicUserRole;
+  role?: UserRole;
 }
 
 interface AuthContextValue {
@@ -31,18 +41,25 @@ interface AuthContextValue {
   session: Session | null;
   user: User | null;
   profile: UserProfileRecord | null;
-  role: PublicUserRole | null;
+  role: UserRole | null;
   signUp: (params: {
     email: string;
     password: string;
     fullName: string;
     role: PublicUserRole;
+    doctorDetails?: DoctorSignUpDetails;
   }) => Promise<AuthActionResult>;
   signIn: (params: { email: string; password: string }) => Promise<AuthActionResult>;
   signOut: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+
+export function homePathForRole(role: UserRole | null | undefined): string {
+  if (role === 'admin') return '/admin';
+  if (role === 'doctor') return '/doctor';
+  return '/app/today';
+}
 
 function toPlainAuthError(message: string | undefined): string {
   if (!message) return 'Something went wrong. Please try again.';
@@ -68,8 +85,13 @@ function toPlainAuthError(message: string | undefined): string {
   return message;
 }
 
-function normalizeRole(value: unknown): PublicUserRole {
+function normalizePublicRole(value: unknown): PublicUserRole {
   if (value === 'caregiver' || value === 'doctor') return value;
+  return 'patient';
+}
+
+function normalizeDbRole(value: unknown): UserRole {
+  if (value === 'admin' || value === 'caregiver' || value === 'doctor') return value;
   return 'patient';
 }
 
@@ -81,7 +103,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const fetchProfile = useCallback(async (user: User): Promise<UserProfileRecord> => {
     const fallback: UserProfileRecord = {
       id: user.id,
-      role: normalizeRole(user.user_metadata?.role),
+      role: normalizePublicRole(user.user_metadata?.role),
       full_name:
         (typeof user.user_metadata?.full_name === 'string' && user.user_metadata.full_name.trim()) ||
         user.email?.split('@')[0] ||
@@ -102,7 +124,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     return {
       id: data.id as string,
-      role: normalizeRole(data.role),
+      role: normalizeDbRole(data.role),
       full_name: (data.full_name as string) || fallback.full_name,
     };
   }, []);
@@ -152,11 +174,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       password,
       fullName,
       role,
+      doctorDetails,
     }: {
       email: string;
       password: string;
       fullName: string;
       role: PublicUserRole;
+      doctorDetails?: DoctorSignUpDetails;
     }): Promise<AuthActionResult> => {
       if (!supabase) {
         return {
@@ -166,16 +190,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         };
       }
 
-      const safeRole: PublicUserRole = normalizeRole(role);
+      const safeRole: PublicUserRole = normalizePublicRole(role);
+      const metadata: Record<string, string> = {
+        full_name: fullName.trim(),
+        role: safeRole,
+      };
+
+      if (safeRole === 'doctor' && doctorDetails) {
+        metadata.speciality = doctorDetails.speciality.trim();
+        metadata.registration_number = doctorDetails.registrationNumber.trim();
+        metadata.city = doctorDetails.city.trim();
+        metadata.languages = doctorDetails.languages.trim() || 'English';
+        metadata.consultation_mode = doctorDetails.consultationMode;
+      }
+
       const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
         password,
-        options: {
-          data: {
-            full_name: fullName.trim(),
-            role: safeRole,
-          },
-        },
+        options: { data: metadata },
       });
 
       if (error) {
