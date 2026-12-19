@@ -142,3 +142,13 @@
 - Moved medicines, health profile updates, and dose logs for signed-in users to Supabase (`DemoFamilyContext.tsx`, `DoseLogContext.tsx`) while keeping guests on local demo data.
 - Added manual RLS verification checklist at `docs/RLS_TEST_PLAN.md`.
 - Verified with `npm run build` (`tsc -b && vite build`) passing with 0 errors.
+
+### Landing Page & "How it works" Craft Pass (Done)
+- Updated `LandingPage.tsx`, `HeroIllustration.tsx`, `HowItWorksWidgets.tsx`, `UtilityBar.tsx`, and `index.css` (leaving `/app/*` untouched and motionless):
+  - Warm cream (`#FBF7F0`) page canvas with tinted cream (`#F4EDE2`) `28px`-radius cards and faint edges (`border-ink/[0.06]`, no hard borders).
+  - Editorial `Fraunces` (`400` + `400-italic`) section headings with one italic terracotta word (*safely*, *simple*, *next*, *limits*).
+  - Three numbered cards (**01 Add**, **02 Check**, **03 Remind**) built from real Paracetamol UI pieces: a demo medicine list card, a 4-state (`Red / Yellow / Green / Grey`) mini safety card with a draw-once chart labelled `Demo data`, and a slowly drifting row of day chips + single-row time chips with a visible **Pause motion** button.
+  - Floating rounded semi-opaque cream navbar with light blur on Landing only (`variant="landing"`), remaining solid cream on `/app/*`.
+  - Soft scroll reveals (`IntersectionObserver`), draw-once chart, and drifting day chips all scoped to Landing and fully disabled under `prefers-reduced-motion: reduce`.
+  - Hero features a warm placeholder illustration beside solid-cream typography.
+- Verified with visual comparison at `1280px` desktop, `390px` phone, and `320px` small phone (`0px` horizontal overflow on all three) and `npm run build` (`tsc -b && vite build`, 0 errors).

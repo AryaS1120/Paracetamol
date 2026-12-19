@@ -63,30 +63,32 @@
   }
 }
 
-.type-display {
-  font-family: var(--font-display);
-  font-size: var(--type-display);
-  line-height: 1.05;
-  letter-spacing: -0.025em;
-  font-weight: 600;
-}
+@layer components {
+  .type-display {
+    font-family: var(--font-display);
+    font-size: var(--type-display);
+    line-height: 1.05;
+    letter-spacing: -0.025em;
+    font-weight: 600;
+  }
 
-.type-heading {
-  font-family: var(--font-display);
-  font-size: var(--type-heading);
-  line-height: 1.18;
-  letter-spacing: -0.015em;
-  font-weight: 600;
-}
+  .type-heading {
+    font-family: var(--font-display);
+    font-size: var(--type-heading);
+    line-height: 1.18;
+    letter-spacing: -0.015em;
+    font-weight: 600;
+  }
 
-.type-body {
-  font-size: var(--type-body);
-  line-height: 1.5;
-}
+  .type-body {
+    font-size: var(--type-body);
+    line-height: 1.5;
+  }
 
-.type-caption {
-  font-size: var(--type-caption);
-  line-height: 1.4;
+  .type-caption {
+    font-size: var(--type-caption);
+    line-height: 1.4;
+  }
 }
 
 @keyframes doseTickPop {
@@ -105,7 +107,73 @@
   animation: doseTickPop 240ms ease-out;
 }
 
+/* Landing-only motion utilities (never used on /app/*) */
+.landing-reveal {
+  opacity: 0;
+  transform: translateY(14px);
+  transition: opacity 520ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.landing-reveal[data-visible='true'] {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@keyframes dayChipsDrift {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.landing-day-drift {
+  display: flex;
+  width: max-content;
+  animation: dayChipsDrift 22s linear infinite;
+}
+
+.landing-day-drift[data-paused='true'] {
+  animation-play-state: paused;
+}
+
+@keyframes chartDrawOnce {
+  from {
+    stroke-dashoffset: 240;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.landing-chart-line {
+  stroke-dasharray: 240;
+  stroke-dashoffset: 240;
+}
+
+.landing-chart-line[data-drawn='true'] {
+  animation: chartDrawOnce 1100ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .landing-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+
+  .landing-day-drift {
+    animation: none !important;
+    transform: none !important;
+  }
+
+  .landing-chart-line {
+    stroke-dashoffset: 0 !important;
+    animation: none !important;
+  }
+
   *,
   *::before,
   *::after {

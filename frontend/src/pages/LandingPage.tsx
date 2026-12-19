@@ -1,29 +1,14 @@
-import { useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { UtilityBar } from '../components/layout/UtilityBar';
 import { UtilitySheets } from '../components/layout/UtilitySheets';
+import { HeroIllustration } from '../components/landing/HeroIllustration';
+import {
+  AddMedicinesPreview,
+  ReminderChipsPreview,
+  SafetyCheckPreview,
+} from '../components/landing/HowItWorksWidgets';
 import { useAppSettings } from '../context/AppSettingsContext';
-
-const STEPS = [
-  {
-    number: '01',
-    title: 'Add',
-    description:
-      'Type a medicine name, speak it, or scan a prescription. You always check and confirm each detail before saving.',
-  },
-  {
-    number: '02',
-    title: 'Check',
-    description:
-      'Fixed medical rules check for clashes, duplicate ingredients, and allergies. If a medicine is unknown, we show grey rather than guessing.',
-  },
-  {
-    number: '03',
-    title: 'Remind',
-    description:
-      'Follow a calm morning-to-night day path, tap I took it in one step, and let a family member know if a dose is missed.',
-  },
-];
 
 interface FeatureTab {
   id: string;
@@ -62,7 +47,8 @@ const FEATURE_TABS: FeatureTab[] = [
       'Indian brand names map to active ingredients (for example Crocin and Dolo 650).',
     ],
     previewLabel: 'Four honest states',
-    previewNote: 'Red: Do not take together · Yellow: Check · Green: No known problem in our list · Grey: Could not check',
+    previewNote:
+      'Red: Do not take together · Yellow: Check · Green: No known problem in our list · Grey: Could not check',
   },
   {
     id: 'family-care',
@@ -85,8 +71,8 @@ const FEATURE_TABS: FeatureTab[] = [
     summary:
       'Designed for older readers with weak eyesight, Indian languages, and parent-managed child profiles without pressure or streaks.',
     points: [
-      'English plus nine Indian languages planned, keeping medicine names untranslated.',
-      'Read-aloud button in the top bar on every screen.',
+      'English plus nine Indian languages available, keeping medicine names untranslated.',
+      'Read-aloud button in the top bar and on each dose.',
       'Children cannot edit or add medicines on their own profile.',
     ],
     previewLabel: 'Child view note',
@@ -94,9 +80,46 @@ const FEATURE_TABS: FeatureTab[] = [
   },
 ];
 
+function useRevealOnce<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    if (
+      typeof window === 'undefined' ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+      !('IntersectionObserver' in window)
+    ) {
+      setVisible(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.14 },
+    );
+
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  return { ref, visible };
+}
+
 export function LandingPage() {
   const { enterGuestDemo, announcement } = useAppSettings();
   const [activeTabIndex, setActiveTabIndex] = useState(0);
+
+  const stepsReveal = useRevealOnce<HTMLElement>();
+  const featuresReveal = useRevealOnce<HTMLElement>();
+  const privacyReveal = useRevealOnce<HTMLElement>();
 
   const activeTab = FEATURE_TABS[activeTabIndex];
 
@@ -119,10 +142,11 @@ export function LandingPage() {
         Skip to main content
       </a>
 
-      <UtilityBar showBrand />
+      {/* Floating, rounded, semi-opaque cream bar with light blur — Landing only */}
+      <UtilityBar showBrand variant="landing" />
 
       <main id="main-content" tabIndex={-1} className="pb-24">
-        {/* Hero: solid cream text beside a large rounded photo card */}
+        {/* Hero: text strictly on solid warm cream beside warm placeholder illustration */}
         <section className="mx-auto max-w-6xl px-4 pt-10 sm:px-6 lg:pt-16">
           <div className="grid items-center gap-8 lg:grid-cols-12 lg:gap-12">
             <div className="space-y-6 lg:col-span-7">
@@ -130,7 +154,7 @@ export function LandingPage() {
                 Medication safety for Indian families
               </p>
 
-              <h1 className="type-display text-ink">
+              <h1 className="type-display font-normal text-ink">
                 Every medicine, <em className="italic text-primary">safely</em> on time.
               </h1>
 
@@ -149,7 +173,7 @@ export function LandingPage() {
                 </Link>
                 <Link
                   to="/auth"
-                  className="inline-flex min-h-[56px] items-center justify-center rounded-full border border-border-subtle bg-card px-7 type-body font-bold text-ink no-underline hover:bg-subtle"
+                  className="inline-flex min-h-[56px] items-center justify-center rounded-full border border-ink/[0.1] bg-card px-7 type-body font-bold text-ink no-underline hover:bg-subtle"
                 >
                   Sign in
                 </Link>
@@ -161,57 +185,85 @@ export function LandingPage() {
             </div>
 
             <div className="lg:col-span-5">
-              <div className="flex aspect-[4/3] w-full flex-col items-center justify-center rounded-[28px] border border-border-subtle bg-subtle p-8 text-center">
-                <p className="type-heading text-ink">Add licensed photo</p>
-                <p className="mt-2 max-w-[34ch] type-caption text-muted">
-                  Warm family scene at home with morning tea and a medicine organiser.
-                </p>
-              </div>
+              <HeroIllustration />
             </div>
           </div>
         </section>
 
-        {/* Alternating warm band: 3 numbered steps (01 Add, 02 Check, 03 Remind) */}
+        {/* How it works: 3 numbered tinted-cream cards (01 Add, 02 Check, 03 Remind) */}
         <section
+          ref={stepsReveal.ref}
+          data-visible={stepsReveal.visible ? 'true' : 'false'}
           aria-labelledby="how-it-works-heading"
-          className="mt-16 border-y border-border-subtle bg-subtle py-16 lg:mt-24 lg:py-24"
+          className="landing-reveal mx-auto mt-20 max-w-6xl px-4 sm:px-6 lg:mt-28"
         >
-          <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <div className="max-w-[56ch]">
-              <h2 id="how-it-works-heading" className="type-display text-ink">
-                Simple steps for daily care
-              </h2>
-              <p className="mt-3 type-body text-muted">
-                Built for older adults, busy caregivers, and children using a parent-managed profile.
-              </p>
-            </div>
-
-            <ol className="mt-10 grid gap-5 lg:grid-cols-12">
-              {STEPS.map((step, index) => (
-                <li
-                  key={step.number}
-                  className={[
-                    'rounded-[28px] border border-border-subtle bg-card p-6 sm:p-7',
-                    index === 0 ? 'lg:col-span-5' : index === 1 ? 'lg:col-span-4' : 'lg:col-span-3',
-                  ].join(' ')}
-                >
-                  <p className="type-caption font-bold text-primary">{step.number}</p>
-                  <h3 className="mt-3 type-heading text-ink">{step.title}</h3>
-                  <p className="mt-2.5 max-w-[46ch] type-body text-muted">{step.description}</p>
-                </li>
-              ))}
-            </ol>
+          <div className="mx-auto max-w-[48ch] text-center">
+            <h2
+              id="how-it-works-heading"
+              className="type-display font-normal text-ink"
+            >
+              Safe care, made <em className="italic text-primary">simple</em>
+            </h2>
+            <p className="mt-3 type-body text-muted">
+              Add your medicines, check them against fixed rules, and follow a calm daily schedule.
+            </p>
           </div>
+
+          <ol className="mt-12 grid grid-cols-1 gap-6 lg:grid-cols-3">
+            {/* 01 Add */}
+            <li className="flex min-w-0 flex-col justify-between overflow-hidden rounded-[28px] border border-ink/[0.06] bg-[#F4EDE2] p-6 text-center sm:p-8">
+              <div>
+                <p className="type-caption font-bold text-primary">01</p>
+                <h3 className="mt-2 font-display text-[1.6rem] font-normal leading-tight tracking-[-0.02em] text-ink">
+                  Add
+                </h3>
+                <p className="mx-auto mt-2 max-w-[30ch] type-caption text-muted">
+                  Type a brand or ingredient name and confirm the active ingredient before saving.
+                </p>
+              </div>
+              <AddMedicinesPreview />
+            </li>
+
+            {/* 02 Check */}
+            <li className="flex min-w-0 flex-col justify-between overflow-hidden rounded-[28px] border border-ink/[0.06] bg-[#F4EDE2] p-6 text-center sm:p-8">
+              <div>
+                <p className="type-caption font-bold text-primary">02</p>
+                <h3 className="mt-2 font-display text-[1.6rem] font-normal leading-tight tracking-[-0.02em] text-ink">
+                  Check
+                </h3>
+                <p className="mx-auto mt-2 max-w-[30ch] type-caption text-muted">
+                  Fixed medical rules spot clashes, duplicates, and allergies. Unknowns stay grey.
+                </p>
+              </div>
+              <SafetyCheckPreview drawn={stepsReveal.visible} />
+            </li>
+
+            {/* 03 Remind */}
+            <li className="flex min-w-0 flex-col justify-between overflow-hidden rounded-[28px] border border-ink/[0.06] bg-[#F4EDE2] p-6 text-center sm:p-8">
+              <div>
+                <p className="type-caption font-bold text-primary">03</p>
+                <h3 className="mt-2 font-display text-[1.6rem] font-normal leading-tight tracking-[-0.02em] text-ink">
+                  Remind
+                </h3>
+                <p className="mx-auto mt-2 max-w-[30ch] type-caption text-muted">
+                  Follow your day path with one-tap Undo and caregiver alerts if a dose is missed.
+                </p>
+              </div>
+              <ReminderChipsPreview />
+            </li>
+          </ol>
         </section>
 
         {/* Tabbed feature section */}
         <section
+          ref={featuresReveal.ref}
+          data-visible={featuresReveal.visible ? 'true' : 'false'}
           aria-labelledby="features-heading"
-          className="mx-auto mt-16 max-w-6xl px-4 sm:px-6 lg:mt-24"
+          className="landing-reveal mx-auto mt-20 max-w-6xl px-4 sm:px-6 lg:mt-28"
         >
           <div className="max-w-[56ch]">
-            <h2 id="features-heading" className="type-display text-ink">
-              What Paracetamol helps you do
+            <h2 id="features-heading" className="type-display font-normal text-ink">
+              Know what to do <em className="italic text-primary">next</em>
             </h2>
             <p className="mt-3 type-body text-muted">
               Select a topic to see how daily doses, safety rules, and family alerts fit together.
@@ -237,10 +289,10 @@ export function LandingPage() {
                     onClick={() => setActiveTabIndex(index)}
                     onKeyDown={(e) => handleTabKeyDown(e, index)}
                     className={[
-                      'min-h-[56px] w-full rounded-[20px] border px-5 py-3.5 text-left type-body font-bold transition-colors',
+                      'min-h-[56px] w-full rounded-full border px-5 py-3.5 text-left type-body font-bold transition-colors',
                       isSelected
                         ? 'border-primary bg-primary text-on-primary'
-                        : 'border-border-subtle bg-card text-ink hover:bg-subtle',
+                        : 'border-ink/[0.06] bg-[#F4EDE2] text-ink hover:bg-[#ECE3D5]',
                     ].join(' ')}
                   >
                     {tab.label}
@@ -253,14 +305,14 @@ export function LandingPage() {
               id={`panel-${activeTab.id}`}
               role="tabpanel"
               aria-labelledby={`tab-${activeTab.id}`}
-              className="rounded-[28px] border border-border-subtle bg-card p-6 sm:p-8 lg:col-span-8 space-y-6"
+              className="space-y-6 rounded-[28px] border border-ink/[0.06] bg-[#F4EDE2] p-6 sm:p-8 lg:col-span-8"
             >
               <div className="space-y-2.5">
                 <h3 className="type-heading text-ink">{activeTab.heading}</h3>
                 <p className="max-w-[60ch] type-body text-muted">{activeTab.summary}</p>
               </div>
 
-              <ul className="space-y-2.5 border-t border-border-subtle pt-5">
+              <ul className="space-y-2.5 border-t border-ink/[0.08] pt-5">
                 {activeTab.points.map((point) => (
                   <li key={point} className="max-w-[60ch] type-body text-ink">
                     • {point}
@@ -268,7 +320,7 @@ export function LandingPage() {
                 ))}
               </ul>
 
-              <div className="rounded-[20px] border border-border-subtle bg-subtle p-4">
+              <div className="rounded-[20px] border border-ink/[0.07] bg-card p-4">
                 <p className="type-caption font-bold text-primary">{activeTab.previewLabel}</p>
                 <p className="mt-1 max-w-[60ch] type-caption text-ink">{activeTab.previewNote}</p>
               </div>
@@ -278,13 +330,15 @@ export function LandingPage() {
 
         {/* Privacy, safety disclaimer, and limitations */}
         <section
+          ref={privacyReveal.ref}
+          data-visible={privacyReveal.visible ? 'true' : 'false'}
           aria-labelledby="privacy-heading"
-          className="mx-auto mt-16 max-w-6xl px-4 sm:px-6 lg:mt-24"
+          className="landing-reveal mx-auto mt-20 max-w-6xl px-4 sm:px-6 lg:mt-28"
         >
-          <div className="grid gap-6 rounded-[28px] border border-border-subtle bg-subtle p-6 sm:p-10 lg:grid-cols-12">
-            <div className="lg:col-span-4 space-y-2">
+          <div className="grid gap-6 rounded-[28px] border border-ink/[0.06] bg-[#F4EDE2] p-6 sm:p-10 lg:grid-cols-12">
+            <div className="space-y-2 lg:col-span-4">
               <h2 id="privacy-heading" className="type-heading text-ink">
-                Privacy, safety disclaimer, and limits
+                Honest about safety and <em className="italic text-primary">limits</em>
               </h2>
               <p className="type-caption text-muted">
                 Read how we handle medical safety and your family&apos;s data.
@@ -292,7 +346,7 @@ export function LandingPage() {
             </div>
 
             <div className="grid gap-4 sm:grid-cols-3 lg:col-span-8">
-              <div className="rounded-[20px] border border-border-subtle bg-card p-5 space-y-2">
+              <div className="space-y-2 rounded-[20px] border border-ink/[0.07] bg-card p-5">
                 <h3 className="type-caption font-bold text-primary">Safety disclaimer</h3>
                 <p className="type-caption text-muted">
                   Paracetamol supports doctors and pharmacists and never replaces them. Never stop
@@ -300,7 +354,7 @@ export function LandingPage() {
                 </p>
               </div>
 
-              <div className="rounded-[20px] border border-border-subtle bg-card p-5 space-y-2">
+              <div className="space-y-2 rounded-[20px] border border-ink/[0.07] bg-card p-5">
                 <h3 className="type-caption font-bold text-primary">Known limitations</h3>
                 <p className="type-caption text-muted">
                   Fixed rules only cover checked drug lists. Unknown medicines show grey, scans need
@@ -308,7 +362,7 @@ export function LandingPage() {
                 </p>
               </div>
 
-              <div className="rounded-[20px] border border-border-subtle bg-card p-5 space-y-2">
+              <div className="space-y-2 rounded-[20px] border border-ink/[0.07] bg-card p-5">
                 <h3 className="type-caption font-bold text-primary">Privacy</h3>
                 <p className="type-caption text-muted">
                   Designed with India&apos;s DPDP Act in mind. You choose what to share with family
