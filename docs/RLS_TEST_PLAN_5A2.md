@@ -4,6 +4,8 @@ Run these SQL files in order in the Supabase SQL Editor:
 1. `supabase/migrations/001_phase5a_schema_and_rls.sql`
 2. `supabase/migrations/002_phase5a2_families_doctors_admin_rls.sql`
 3. `docs/003_security_fixes.sql`
+4. `supabase/migrations/004_phase5b2b_doctor_location_and_search.sql`
+5. `docs/005_privacy_fixes.sql`
 
 Then follow every check below by hand.
 
@@ -108,3 +110,50 @@ Then follow every check below by hand.
    - Expected: rejected with a permission-denied error (`revoke execute ... from public, anon`).
 3. Sign in as **Caregiver B** → enter the 12-character code on `/app/family`, choose separate options for **Medicines list**, **Daily dose logs**, **Share health profile**, and **Share records**, and click **Accept invite and join**:
    - Expected (after applying the `accept_family_invite` SQL update for separate `p_share_profile` / `p_share_records`): joins cleanly and stores each flag independently.
+
+---
+
+## 12. Patient calling `doctor_profiles` with `select('*')` is blocked (005 §1)
+1. Sign in as **Patient A**.
+2. In the browser console (or REST client with Patient A's JWT), run:
+   ```js
+   await supabase.from('doctor_profiles').select('*');
+   ```
+   - Expected: **fails** with HTTP `403` / `permission denied for table doctor_profiles` because `registration_number`, `clinic_address`, `latitude`, and `longitude` are revoked from `SELECT`.
+3. Next, select **only** the granted columns:
+   ```js
+   await supabase
+     .from('doctor_profiles')
+     .select('user_id, full_name, speciality, city, languages, consultation_mode, status');
+   ```
+   - Expected: succeeds and returns only approved doctors with **no** `registration_number`, `clinic_address`, `latitude`, or `longitude`.
+4. Confirm `/app/doctors` loads approved doctors cleanly without errors and does not display any registration number.
+
+## 13. Non-admin calling `admin_list_doctors()` fails (005 §2 & §3)
+1. While signed in as **Patient A** (or **Doctor D**), run:
+   ```js
+   await supabase.rpc('admin_list_doctors');
+   ```
+   - Expected: **fails** with error `Admins only.`
+2. While signed out (`anon`), call `supabase.rpc('admin_list_doctors')` and `supabase.rpc('get_my_doctor_profile')`:
+   - Expected: both **fail** with permission denied (`revoke execute ... from public, anon`).
+3. Sign in as **Doctor D** and verify `/doctor` loads the doctor's full own profile via `supabase.rpc('get_my_doctor_profile')` (including own registration number and status).
+4. Sign in as **Admin** and verify `/admin` lists all doctors via `supabase.rpc('admin_list_doctors')` and clicking **Approve** / **Reject** succeeds (using `.update(...).select('user_id,status')`).
+
+## 14. `search_approved_doctors()` returns no registration number, coordinates, or address — and uses coarse distance bands (005 §4)
+1. While signed out (`anon`) AND while signed in as **Patient A**, run:
+   ```js
+   await supabase.rpc('search_approved_doctors', {
+     speciality: null,
+     city: 'Pune',
+     language: null,
+     lat: 18.5204,
+     lng: 73.8567,
+     limit: 5,
+   });
+   ```
+2. Inspect every returned object's keys:
+   - Expected keys: **only** `name`, `speciality`, `city`, `languages`, `consultation_mode`, `distance_km`.
+   - Expected absent: **no** `registration_number`, **no** `latitude`, **no** `longitude`, **no** `clinic_address`, **no** `user_id`, and **no** pending/rejected doctors.
+   - Expected `distance_km`: one of the coarse bands (`2`, `5`, `10`, `25`, `50`, `100`) or `null` if > 100 km — never an exact decimal distance.
+3. On the Landing page chatbot, confirm each doctor card displays `"within X km"` (e.g. `within 5 km`), never an exact distance.

@@ -60,6 +60,17 @@ const CONSULTATION_LABELS: Record<string, string> = {
   both: 'In-person and online',
 };
 
+function formatDistanceBand(km: number | null): string | null {
+  if (km === null || !Number.isFinite(km) || km < 0) return null;
+  if (km <= 2) return 'within 2 km';
+  if (km <= 5) return 'within 5 km';
+  if (km <= 10) return 'within 10 km';
+  if (km <= 25) return 'within 25 km';
+  if (km <= 50) return 'within 50 km';
+  if (km <= 100) return 'within 100 km';
+  return null;
+}
+
 const LANGUAGE_OPTIONS: { code: ChatLanguage; label: string }[] = [
   { code: 'en', label: 'English' },
   { code: 'hi', label: 'हिन्दी' },
@@ -705,28 +716,31 @@ export function HealthChatbotSection() {
 
                       {msg.doctors && msg.doctors.length > 0 ? (
                         <ul className="grid gap-3 sm:grid-cols-2">
-                          {msg.doctors.map((doc, idx) => (
-                            <li
-                              key={`${doc.name}-${idx}`}
-                              className="rounded-[18px] border border-ink/[0.08] bg-canvas p-4 space-y-1.5"
-                            >
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <p className="type-body font-bold text-ink">{doc.name}</p>
-                                {doc.distance_km !== null && (
-                                  <span className="rounded-full bg-subtle px-2.5 py-0.5 text-[13px] font-bold text-primary">
-                                    {doc.distance_km} km away
-                                  </span>
-                                )}
-                              </div>
-                              <p className="type-caption font-bold text-ink">
-                                {doc.speciality} · {doc.city}
-                              </p>
-                              <p className="text-[14px] text-muted">
-                                Languages: {doc.languages.join(', ') || 'Not listed'} ·{' '}
-                                {CONSULTATION_LABELS[doc.consultation_mode] || doc.consultation_mode}
-                              </p>
-                            </li>
-                          ))}
+                          {msg.doctors.map((doc, idx) => {
+                            const distanceBand = formatDistanceBand(doc.distance_km);
+                            return (
+                              <li
+                                key={`${doc.name}-${idx}`}
+                                className="rounded-[18px] border border-ink/[0.08] bg-canvas p-4 space-y-1.5"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <p className="type-body font-bold text-ink">{doc.name}</p>
+                                  {distanceBand && (
+                                    <span className="rounded-full bg-subtle px-2.5 py-0.5 text-[13px] font-bold text-primary">
+                                      {distanceBand}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="type-caption font-bold text-ink">
+                                  {doc.speciality} · {doc.city}
+                                </p>
+                                <p className="text-[14px] text-muted">
+                                  Languages: {doc.languages.join(', ') || 'Not listed'} ·{' '}
+                                  {CONSULTATION_LABELS[doc.consultation_mode] || doc.consultation_mode}
+                                </p>
+                              </li>
+                            );
+                          })}
                         </ul>
                       ) : (
                         <p className="rounded-[16px] bg-unknown-bg px-4 py-3 type-caption font-bold text-unknown-fg">

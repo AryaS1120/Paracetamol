@@ -409,20 +409,27 @@ export function AuthPage() {
                   />
                 </div>
 
-                <ClinicLocationPicker
-                  latitude={clinicLat}
-                  longitude={clinicLng}
-                  onChange={(lat, lng) => {
-                    setClinicLat(lat);
-                    setClinicLng(lng);
-                  }}
-                />
+                <div className="space-y-2.5">
+                  <p className="rounded-[14px] border border-caution-fg/25 bg-caution-bg px-3.5 py-2.5 type-caption font-bold text-caution-fg">
+                    Use your clinic&apos;s location, not your home address. Approved profiles are
+                    listed publicly, with the city and the distance band.
+                  </p>
+
+                  <ClinicLocationPicker
+                    latitude={clinicLat}
+                    longitude={clinicLng}
+                    onChange={(lat, lng) => {
+                      setClinicLat(lat);
+                      setClinicLng(lng);
+                    }}
+                  />
+                </div>
 
                 <p className="rounded-[14px] border border-border-subtle bg-card px-3.5 py-2.5 type-caption text-ink">
-                  <strong>Public listing notice:</strong> Once approved by an admin, your name,
-                  speciality, city, languages, and consultation mode will be listed publicly in
-                  Paracetamol&apos;s doctor search and recommendations. Your registration number is
-                  used for verification only and is never shown publicly.
+                  Once approved by an admin, your name, speciality, city, languages, consultation
+                  mode, and distance band are shown in public doctor search. Your registration
+                  number, clinic address, and coordinates are not returned to patients or public
+                  search (only you and admins can view them).
                 </p>
               </div>
             )}

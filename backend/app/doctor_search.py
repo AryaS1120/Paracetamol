@@ -43,8 +43,28 @@ class DoctorSearchMeta(BaseModel):
 DoctorSearchFn = Callable[[DoctorSearchParams], list[dict[str, Any]]]
 
 
+def to_coarse_distance_band(raw_km: Any) -> float | None:
+    """Quantize distance to coarse bands (2, 5, 10, 25, 50, 100 km); None beyond 100 km."""
+    if not isinstance(raw_km, (int, float)) or raw_km != raw_km or raw_km < 0:
+        return None
+    val = float(raw_km)
+    if val <= 2.0:
+        return 2.0
+    if val <= 5.0:
+        return 5.0
+    if val <= 10.0:
+        return 10.0
+    if val <= 25.0:
+        return 25.0
+    if val <= 50.0:
+        return 50.0
+    if val <= 100.0:
+        return 100.0
+    return None
+
+
 def sanitize_public_doctor_rows(raw_rows: list[dict[str, Any]]) -> list[PublicDoctorCard]:
-    """Strictly project only public fields — defensively strip registration_number or private columns."""
+    """Strictly project only public fields — defensively strip registration_number, address, coords."""
     cards: list[PublicDoctorCard] = []
     for row in raw_rows:
         if not isinstance(row, dict):
@@ -65,10 +85,7 @@ def sanitize_public_doctor_rows(raw_rows: list[dict[str, Any]]) -> list[PublicDo
             else []
         )
 
-        raw_dist = row.get("distance_km")
-        dist: float | None = None
-        if isinstance(raw_dist, (int, float)) and raw_dist == raw_dist:
-            dist = round(float(raw_dist), 1)
+        dist = to_coarse_distance_band(row.get("distance_km"))
 
         cards.append(
             PublicDoctorCard(

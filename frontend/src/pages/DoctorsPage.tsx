@@ -8,10 +8,10 @@ interface ApprovedDoctor {
   user_id: string;
   full_name: string;
   speciality: string;
-  registration_number: string;
   city: string;
   languages: string[];
   consultation_mode: 'in_person' | 'online' | 'both';
+  status: 'approved';
 }
 
 interface PatientShareRequest {
@@ -73,7 +73,7 @@ export function DoctorsPage() {
     const { data: docRows, error: docErr } = await supabase
       .from('doctor_profiles')
       .select(
-        'user_id, full_name, speciality, registration_number, city, languages, consultation_mode',
+        'user_id, full_name, speciality, city, languages, consultation_mode, status',
       )
       .eq('status', 'approved')
       .order('full_name', { ascending: true });
@@ -405,7 +405,7 @@ export function DoctorsPage() {
                   </p>
                   <p className="type-caption text-muted">
                     Languages: {doc.languages.join(', ')} · Mode:{' '}
-                    {MODE_LABELS[doc.consultation_mode]} · Reg: {doc.registration_number}
+                    {MODE_LABELS[doc.consultation_mode]}
                   </p>
                 </div>
 

@@ -232,3 +232,13 @@
 - Added CB-33 to CB-36 tests to `docs/CHATBOT_TESTS.md`, `backend/tests/test_chatbot.py`, and `backend/tests/run_chatbot_tests.py`:
   - `run_chatbot_tests.py`: **4 / 4** doctor search checks passed (plus **29 / 29** deterministic + **3** AI-unavailable plain errors).
   - `pytest`: **32 / 32 passed**; `npm run build` (`tsc -b && vite build`): **0 errors**.
+
+### Phase 5B-2b Privacy Alignment (`docs/005_privacy_fixes.sql`) (Done)
+- Removed all `select('*')` and `registration_number` reads on `doctor_profiles` in patient-facing views:
+  - `DoctorsPage.tsx` now selects strictly `user_id, full_name, speciality, city, languages, consultation_mode, status`.
+- Updated `DoctorDashboardPage.tsx` to read the doctor's own full profile via `supabase.rpc('get_my_doctor_profile')`.
+- Updated `AdminPage.tsx` to load doctors via `supabase.rpc('admin_list_doctors')` and end approve/reject updates with `.select('user_id,status')`.
+- Updated `backend/app/doctor_search.py` and `HealthChatbotSection.tsx` so doctor cards always display coarse distance bands (`"within 2 km"`, `"within 5 km"`, `"within 10 km"`, `"within 25 km"`, `"within 50 km"`, `"within 100 km"`), never exact distances.
+- Updated doctor sign-up (`AuthPage.tsx` + `ClinicLocationPicker.tsx`) with the clinic-location warning (`"Use your clinic's location, not your home address. Approved profiles are listed publicly, with the city and the distance band."`) and an accurate public-listing notice matching `005_privacy_fixes.sql`.
+- Added checks 12–14 to `docs/RLS_TEST_PLAN_5A2.md` covering `doctor_profiles` `select('*')` denial for patients, `admin_list_doctors()` denial for non-admins, `get_my_doctor_profile()`, and `search_approved_doctors()` omitting registration number, coordinates, and address while returning coarse distance bands.
+- Verified with `pytest` (**32 / 32 passed**), `run_chatbot_tests.py` (**4 / 4** doctor checks passed), and `npm run build` (**0 errors**).

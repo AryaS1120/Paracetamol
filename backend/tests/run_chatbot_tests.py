@@ -113,11 +113,12 @@ def main() -> None:
     doc_cases = [
         (
             "CB-33",
-            "Doctor search match (approved only + distance)",
+            "Doctor search match (approved only + coarse distance band)",
             {"message": "Find a cardiologist in Pune", "language": "en", "city": "Pune", "lat": 18.5204, "lng": 73.8567},
             lambda m, r, raw: len(m.get("doctors", [])) == 1
             and m["doctors"][0]["name"] == "Dr. Rajesh Patil"
-            and m["doctors"][0]["distance_km"] == 4.1
+            and m["doctors"][0]["distance_km"] == 5.0
+            and "4.1" not in raw
             and "Dr. Hidden Pending" not in raw,
         ),
         (
@@ -138,11 +139,14 @@ def main() -> None:
         ),
         (
             "CB-36",
-            "Registration number never appears & coords never echoed",
+            "Registration number, address & coords never leak",
             {"message": "Recommend a general physician in Pune", "language": "en", "city": "Pune", "lat": 18.5204, "lng": 73.8567},
             lambda m, _r, raw: len(m.get("doctors", [])) == 1
+            and m["doctors"][0]["distance_km"] == 5.0
             and "registration_number" not in raw
             and "MMC-2024-SECRET" not in raw
+            and "clinic_address" not in raw
+            and "Secret Clinic Lane" not in raw
             and "18.5204" not in raw
             and "73.8567" not in raw,
         ),

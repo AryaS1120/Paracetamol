@@ -146,8 +146,8 @@ export function ClinicLocationPicker({
 
       <p className="text-[13px] text-muted">
         {latitude !== null && longitude !== null
-          ? `Pinned coordinates: ${latitude}, ${longitude} (used only to calculate approximate distance; never shown publicly).`
-          : 'Click on the map to pin your clinic so nearby patients can see approximate distance.'}
+          ? `Pinned clinic coordinates: ${latitude}, ${longitude} (not returned to patients or public search; used to compute a coarse distance band).`
+          : 'Click on the map to pin your clinic so nearby patients can see a coarse distance band.'}
       </p>
       <p className="text-[12px] text-muted">
         Map tiles by{' '}

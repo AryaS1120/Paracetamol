@@ -37,12 +37,7 @@ export function AdminPage() {
     setLoading(true);
     setErrorMsg(null);
 
-    const { data, error } = await supabase
-      .from('doctor_profiles')
-      .select(
-        'user_id, full_name, speciality, registration_number, city, languages, consultation_mode, status, created_at',
-      )
-      .order('created_at', { ascending: false });
+    const { data, error } = await supabase.rpc('admin_list_doctors');
 
     if (error) {
       setErrorMsg(error.message);
@@ -68,7 +63,8 @@ export function AdminPage() {
         reviewed_by: user.id,
         reviewed_at: new Date().toISOString(),
       })
-      .eq('user_id', doctorUserId);
+      .eq('user_id', doctorUserId)
+      .select('user_id,status');
 
     if (error) {
       setErrorMsg(error.message);

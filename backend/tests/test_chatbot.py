@@ -537,6 +537,9 @@ MOCK_DIRECTORY_ROWS = [
         "consultation_mode": "both",
         "distance_km": 2.4,
         "registration_number": "MMC-2024-SECRET-101",
+        "clinic_address": "Secret Clinic Lane 42, Shivajinagar, Pune",
+        "latitude": 18.531,
+        "longitude": 73.844,
         "status": "approved",
     },
     {
@@ -547,6 +550,9 @@ MOCK_DIRECTORY_ROWS = [
         "consultation_mode": "in_person",
         "distance_km": 4.1,
         "registration_number": "MMC-2024-SECRET-202",
+        "clinic_address": "Private Heart Clinic 99, Deccan, Pune",
+        "latitude": 18.515,
+        "longitude": 73.841,
         "status": "approved",
     },
     {
@@ -557,6 +563,9 @@ MOCK_DIRECTORY_ROWS = [
         "consultation_mode": "online",
         "distance_km": 1.0,
         "registration_number": "MMC-2024-SECRET-PENDING",
+        "clinic_address": "Unapproved Clinic",
+        "latitude": 18.52,
+        "longitude": 73.85,
         "status": "pending",
     },
 ]
@@ -597,9 +606,13 @@ def test_cb33_doctor_search_returns_approved_cards_with_distance_and_no_pending(
     assert resp.status_code == 200
     assert "Dr. Rajesh Patil" in resp.text
     assert "Dr. Hidden Pending" not in resp.text
-    assert "4.1" in resp.text
+    # Coarse distance band (4.1 km -> 5.0 band, never exact 4.1)
+    assert '"distance_km": 5.0' in resp.text
+    assert "4.1" not in resp.text
     assert "MMC-2024-SECRET" not in resp.text
     assert "registration_number" not in resp.text
+    assert "Private Heart Clinic" not in resp.text
+    assert "clinic_address" not in resp.text
 
 
 def test_cb34_doctor_search_empty_result_is_honest_and_suggests_widening():
@@ -676,11 +689,15 @@ def test_cb36_registration_number_never_appears_and_coordinates_never_sent_to_ai
     raw = resp.text
     data = resp.json()
 
-    # 1. Registration number never appears anywhere in JSON payload
+    # 1. Private fields (registration_number, clinic_address, coordinates) never appear anywhere
     assert "registration_number" not in raw
     assert "MMC-2024-SECRET" not in raw
+    assert "clinic_address" not in raw
+    assert "Secret Clinic Lane" not in raw
+    assert "18.531" not in raw
+    assert "73.844" not in raw
 
-    # 2. Only allowed fields exist on every returned doctor card
+    # 2. Only allowed fields exist on every returned doctor card (with coarse distance band, not 2.4)
     assert len(data["doctors"]) == 1
     assert set(data["doctors"][0].keys()) == {
         "name",
@@ -691,7 +708,8 @@ def test_cb36_registration_number_never_appears_and_coordinates_never_sent_to_ai
         "distance_km",
     }
     assert data["doctors"][0]["name"] == "Dr. Meera Kulkarni"
-    assert data["doctors"][0]["distance_km"] == 2.4
+    assert data["doctors"][0]["distance_km"] == 5.0
+    assert "2.4" not in raw
 
     # 3. Invented doctor name "Dr. Fake Sharma" was stripped/replaced by anti-hallucination guard
     assert "Dr. Fake Sharma" not in data["reply"]

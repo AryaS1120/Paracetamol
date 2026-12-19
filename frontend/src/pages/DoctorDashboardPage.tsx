@@ -13,6 +13,7 @@ interface DoctorProfileRow {
   speciality: string;
   registration_number: string;
   city: string;
+  clinic_address?: string;
   languages: string[];
   consultation_mode: 'in_person' | 'online' | 'both';
   status: 'pending' | 'approved' | 'rejected';
@@ -66,8 +67,8 @@ export function DoctorDashboardPage() {
     setLoading(true);
     setErrorMsg(null);
 
-    const [{ data: dp }, { data: reqRows }] = await Promise.all([
-      supabase.from('doctor_profiles').select('*').eq('user_id', user.id).maybeSingle(),
+    const [{ data: dpRows, error: dpErr }, { data: reqRows }] = await Promise.all([
+      supabase.rpc('get_my_doctor_profile'),
       supabase
         .from('doctor_share_requests')
         .select('*')
@@ -75,7 +76,13 @@ export function DoctorDashboardPage() {
         .order('created_at', { ascending: false }),
     ]);
 
-    setDocProfile((dp as DoctorProfileRow | null) ?? null);
+    if (dpErr) {
+      setErrorMsg(dpErr.message);
+    }
+    const ownDoctorRow = Array.isArray(dpRows)
+      ? ((dpRows[0] as DoctorProfileRow | undefined) ?? null)
+      : ((dpRows as DoctorProfileRow | null) ?? null);
+    setDocProfile(ownDoctorRow);
 
     const rawReqs = (reqRows ?? []) as Omit<IncomingRequest, 'patientName'>[];
     const patientIds = Array.from(new Set(rawReqs.map((r) => r.patient_user_id)));
