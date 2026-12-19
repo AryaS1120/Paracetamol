@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Check, Eye, RefreshCw, X } from 'lucide-react';
 import { UtilityBar } from '../components/layout/UtilityBar';
 import { UtilitySheets } from '../components/layout/UtilitySheets';
+import { DoctorAppointmentsSection } from '../components/doctors/DoctorAppointmentsSection';
 import { useAuth } from '../context/AuthContext';
 import { useAppSettings } from '../context/AppSettingsContext';
 import { supabase } from '../lib/supabase';
@@ -308,6 +309,9 @@ export function DoctorDashboardPage() {
             {statusMsg}
           </div>
         )}
+
+        {/* Weekly availability & incoming appointments */}
+        {user && <DoctorAppointmentsSection doctorUserId={user.id} />}
 
         {/* Incoming patient requests */}
         <section aria-labelledby="incoming-heading" className="space-y-4">

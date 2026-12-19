@@ -334,3 +334,21 @@
 - No new Supabase database tables or SQL migrations were needed for this phase.
 - Added automated test suite `backend/tests/test_safety_expansion.py` covering every contraindication type, food & alcohol cautions, generic-alternative notes, grey-on-unknown/unconfirmed, AI failure fallback, and the invariant that the AI card can never override a safety status.
 - Verified with `pytest` (**52 / 52 passed**), `npm run test:reports` (**4 / 4 passed**), `npm run test:offline` (**4 / 4 passed**), and `npm run build` (`tsc -b && vite build`, **0 errors**).
+
+
+## Phase 5: Appointments, Doctor Availability & City Map (Done)
+- Wrote SQL migration `supabase/migrations/009_appointments.sql` (SQL file only, not executed against Supabase):
+  - Added optional public `gender` column to `public.doctor_profiles` (column-level `SELECT` granted to `authenticated` only; updated `handle_new_user()` and added `set_my_doctor_gender(p_gender)` RPC; seeded fictional genders on the 6 demo doctors).
+  - Created `public.doctor_availability` (weekly hours `day_of_week 0..6`, `start_time`, `end_time`, `slot_length_minutes` in 15/20/30/45/60) with RLS enabled, real-doctor-only trigger, and explicit minimal grants (`authenticated` DML only; zero `anon` access; `TRUNCATE/TRIGGER/REFERENCES` revoked).
+  - Created `public.appointments` (`visit_type`: `clinic`, `online`, `follow_up`; `status`: `pending`, `accepted`, `declined`, `reschedule_suggested`, `cancelled`; Jitsi link for `online` visits) with RLS enabled (`auth.uid() = patient_user_id or auth.uid() = doctor_user_id` — one patient can never read another patient's appointments), explicit minimal grants (`select` only for `authenticated`; zero `anon` access), and **database-enforced no double booking** via BOTH `appointments_no_overlapping_active_slots` (`EXCLUDE USING gist` on `(doctor_user_id, tstzrange(slot_start, slot_end, '[)'))` for active statuses) and `appointments_no_double_booking_exact_idx`.
+  - Blocked demo doctors (`is_demo = true`) and unapproved doctors from receiving bookings in both `enforce_appointment_rules` trigger and `book_appointment` RPC.
+  - Added least-privilege `security definer` RPCs: `book_appointment`, `respond_to_appointment` (`accept`, `decline`, `suggest_time`), `accept_suggested_appointment_time`, `cancel_my_appointment`, `get_doctor_booked_slots` (returns only `slot_start, slot_end`, zero patient data), and `search_bookable_doctors` (filters by speciality, city, language, gender, online available, same-day available; coarse distance bands only; never exposes `registration_number`, `clinic_address`, or coordinates).
+  - Updated `export_my_data()` and `delete_my_data(p_confirmation)` to include `appointments` and `doctor_availability`.
+- Built doctor weekly availability & appointment management UI (`frontend/src/components/doctors/DoctorAppointmentsSection.tsx`, wired into `DoctorDashboardPage.tsx`, plus optional gender field in `AuthPage.tsx` & `AuthContext.tsx`).
+- Built patient appointments, filters, city map, reminders, and `.ics` export:
+  - `frontend/src/lib/appointmentsExport.ts`: deterministic slot generator (excluding past/overlapping booked slots and blocking demo doctors) and RFC 5545 `.ics` exporter with `-PT24H` and `-PT30M` `VALARM` reminders and Jitsi URL for online visits.
+  - `frontend/src/components/doctors/ApprovedDoctorsCityMap.tsx`: Leaflet + OpenStreetMap map plotting **public city hubs and coarse distance bands only** (never exact doctor coordinates or clinic addresses).
+  - Updated `frontend/src/pages/DoctorsPage.tsx`, `frontend/src/App.tsx` (`/app/appointments`), and `frontend/src/pages/AllPage.tsx`: all 6 filters (`speciality`, `city`, `language`, `gender`, `online available`, `same-day available`), slot booking (demo doctors clearly marked non-bookable), doctor-suggested reschedule acceptance, Jitsi video link, browser reminders with plain explanation + test button, and single/bulk `.ics` download.
+- Added automated test suites:
+  - `backend/tests/test_appointments_migration.py`: **6 / 6 passed** (`pytest` total: **58 / 58 passed**).
+  - `frontend/scripts/test-appointments.mjs` (`npm run test:appointments`): **4 / 4 passed** (alongside `test:reports` 4/4 and `test:offline` 4/4).

@@ -7,6 +7,7 @@ import {
   homePathForRole,
   useAuth,
   type ConsultationMode,
+  type DoctorGenderOption,
   type PublicUserRole,
 } from '../context/AuthContext';
 import { useAppSettings } from '../context/AppSettingsContext';
@@ -46,6 +47,7 @@ export function AuthPage() {
   const [city, setCity] = useState('');
   const [languages, setLanguages] = useState('English, Marathi, Hindi');
   const [consultationMode, setConsultationMode] = useState<ConsultationMode>('both');
+  const [doctorGender, setDoctorGender] = useState<DoctorGenderOption>('not_specified');
   const [clinicAddress, setClinicAddress] = useState('');
   const [clinicLat, setClinicLat] = useState<number | null>(null);
   const [clinicLng, setClinicLng] = useState<number | null>(null);
@@ -95,6 +97,7 @@ export function AuthPage() {
                 city,
                 languages,
                 consultationMode,
+                gender: doctorGender,
                 clinicAddress,
                 latitude: clinicLat,
                 longitude: clinicLng,
@@ -380,19 +383,38 @@ export function AuthPage() {
                   </div>
                 </div>
 
-                <div>
-                  <label htmlFor="doc-langs" className="block type-caption font-bold text-ink">
-                    Languages spoken (comma separated)
-                  </label>
-                  <input
-                    id="doc-langs"
-                    type="text"
-                    required
-                    value={languages}
-                    onChange={(e) => setLanguages(e.target.value)}
-                    placeholder="English, Marathi, Hindi"
-                    className="mt-1 min-h-[48px] w-full rounded-[16px] border border-border-subtle bg-card px-3.5 type-body text-ink"
-                  />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="doc-gender" className="block type-caption font-bold text-ink">
+                      Gender (optional, for patient filter)
+                    </label>
+                    <select
+                      id="doc-gender"
+                      value={doctorGender}
+                      onChange={(e) => setDoctorGender(e.target.value as DoctorGenderOption)}
+                      className="mt-1 min-h-[48px] w-full rounded-[16px] border border-border-subtle bg-card px-3.5 type-body text-ink"
+                    >
+                      <option value="not_specified">Prefer not to say</option>
+                      <option value="female">Female</option>
+                      <option value="male">Male</option>
+                      <option value="non_binary">Non-binary</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label htmlFor="doc-langs" className="block type-caption font-bold text-ink">
+                      Languages spoken (comma separated)
+                    </label>
+                    <input
+                      id="doc-langs"
+                      type="text"
+                      required
+                      value={languages}
+                      onChange={(e) => setLanguages(e.target.value)}
+                      placeholder="English, Marathi, Hindi"
+                      className="mt-1 min-h-[48px] w-full rounded-[16px] border border-border-subtle bg-card px-3.5 type-body text-ink"
+                    />
+                  </div>
                 </div>
 
                 <div>

@@ -14,6 +14,7 @@ import { clearOfflineSnapshot } from '../lib/remindersAndOffline';
 export type PublicUserRole = 'patient' | 'caregiver' | 'doctor';
 export type UserRole = PublicUserRole | 'admin';
 export type ConsultationMode = 'in_person' | 'online' | 'both';
+export type DoctorGenderOption = 'female' | 'male' | 'non_binary' | 'not_specified';
 
 export interface DoctorSignUpDetails {
   speciality: string;
@@ -21,6 +22,7 @@ export interface DoctorSignUpDetails {
   city: string;
   languages: string;
   consultationMode: ConsultationMode;
+  gender: DoctorGenderOption;
   clinicAddress: string;
   latitude: number | null;
   longitude: number | null;
@@ -292,6 +294,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         metadata.city = doctorDetails.city.trim();
         metadata.languages = doctorDetails.languages.trim() || 'English';
         metadata.consultation_mode = doctorDetails.consultationMode;
+        metadata.gender = doctorDetails.gender || 'not_specified';
         metadata.clinic_address = doctorDetails.clinicAddress.trim();
         if (doctorDetails.latitude !== null && doctorDetails.longitude !== null) {
           metadata.latitude = String(doctorDetails.latitude);

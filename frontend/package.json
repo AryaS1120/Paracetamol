@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "check:contrast": "node scripts/check-contrast.mjs",
     "test:reports": "node --test scripts/test-reports-export.mjs",
-    "test:offline": "node --test scripts/test-reminders-offline.mjs"
+    "test:offline": "node --test scripts/test-reminders-offline.mjs",
+    "test:appointments": "node --test scripts/test-appointments.mjs"
   },
   "dependencies": {
     "@fontsource/atkinson-hyperlegible": "^5.2.5",

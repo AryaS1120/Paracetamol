@@ -171,8 +171,10 @@ const FEATURE_TILES: FeatureTile[] = [
     id: 'appointments',
     group: 'family',
     title: 'Appointments and online visits',
-    description: 'Request a clinic slot or open a scheduled video consult link.',
-    status: 'later',
+    description:
+      'Book clinic, Jitsi online, or follow-up slots with approved real doctors, with reminders and .ics export.',
+    to: '/app/appointments',
+    status: 'ready',
   },
   {
     id: 'chat',

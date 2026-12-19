@@ -52,6 +52,7 @@ export function App() {
                       <Route path="safety" element={<SafetyPage />} />
                       <Route path="family" element={<FamilyPage />} />
                       <Route path="doctors" element={<DoctorsPage />} />
+                      <Route path="appointments" element={<DoctorsPage />} />
                       <Route path="privacy" element={<PrivacyPage />} />
                       <Route path="reports" element={<ReportsPage />} />
                       <Route path="offline" element={<OfflineAndRemindersPage />} />
