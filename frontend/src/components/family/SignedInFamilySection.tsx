@@ -46,15 +46,6 @@ interface ChildProfileRow {
   notes: string;
 }
 
-function generateInviteCode(): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let out = '';
-  for (let i = 0; i < 8; i++) {
-    out += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return out;
-}
-
 export function SignedInFamilySection() {
   const { user } = useAuth();
   const [loading, setLoading] = useState(true);
@@ -72,6 +63,7 @@ export function SignedInFamilySection() {
   const [joinCode, setJoinCode] = useState('');
   const [joinShareMeds, setJoinShareMeds] = useState(true);
   const [joinShareDoses, setJoinShareDoses] = useState(true);
+  const [joinShareProfile, setJoinShareProfile] = useState(false);
   const [joinShareRecords, setJoinShareRecords] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
@@ -155,7 +147,7 @@ export function SignedInFamilySection() {
                 .eq('patient_user_id', pid)
                 .eq('date_key', todayKey)
             : Promise.resolve({ data: [] }),
-          link.share_profile || link.share_records
+          link.share_profile
             ? client
                 .from('patient_profiles')
                 .select('allergies')
@@ -219,22 +211,29 @@ export function SignedInFamilySection() {
     setErrorMsg(null);
     setStatusMsg(null);
 
-    const code = generateInviteCode();
     const expiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
 
-    const { error } = await supabase.from('family_invites').insert({
-      family_id: familyId,
-      code,
-      created_by: user.id,
-      expires_at: expiresAt,
-    });
+    const { data, error } = await supabase
+      .from('family_invites')
+      .insert({
+        family_id: familyId,
+        created_by: user.id,
+        expires_at: expiresAt,
+      })
+      .select('code')
+      .single();
 
     if (error) {
       setErrorMsg(error.message);
       return;
     }
 
-    setStatusMsg(`Invite code ${code} created (expires in 48 hours).`);
+    const generatedCode = data?.code ? String(data.code) : '';
+    setStatusMsg(
+      generatedCode
+        ? `Invite code ${generatedCode} created (expires in 48 hours).`
+        : 'Invite code created (expires in 48 hours).',
+    );
     await loadFamilyData();
   };
 
@@ -248,6 +247,7 @@ export function SignedInFamilySection() {
       invite_code: joinCode.trim(),
       p_share_medicines: joinShareMeds,
       p_share_doses: joinShareDoses,
+      p_share_profile: joinShareProfile,
       p_share_records: joinShareRecords,
     });
 
@@ -264,16 +264,14 @@ export function SignedInFamilySection() {
 
   const handleToggleShare = async (
     linkId: string,
-    field: 'share_medicines' | 'share_dose_logs' | 'share_records',
+    field: 'share_medicines' | 'share_dose_logs' | 'share_profile' | 'share_records',
     nextVal: boolean,
   ) => {
     if (!supabase) return;
-    const patch =
-      field === 'share_records'
-        ? { share_records: nextVal, share_profile: nextVal }
-        : { [field]: nextVal };
-
-    const { error } = await supabase.from('family_members').update(patch).eq('id', linkId);
+    const { error } = await supabase
+      .from('family_members')
+      .update({ [field]: nextVal })
+      .eq('id', linkId);
     if (error) {
       setErrorMsg(error.message);
       return;
@@ -530,7 +528,7 @@ export function SignedInFamilySection() {
                 required
                 value={joinCode}
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                placeholder="ABCD1234"
+                placeholder="A1B2C3D4E5F6"
                 className="mt-1.5 min-h-[48px] w-full rounded-[16px] border border-border-subtle bg-canvas px-4 type-body font-bold tracking-wider text-ink"
               />
             </div>
@@ -558,11 +556,20 @@ export function SignedInFamilySection() {
               <label className="flex min-h-[44px] items-center gap-2.5 type-caption text-ink">
                 <input
                   type="checkbox"
+                  checked={joinShareProfile}
+                  onChange={(e) => setJoinShareProfile(e.target.checked)}
+                  className="h-4 w-4 accent-[#A84B2B]"
+                />
+                <span>Share health profile (allergies, conditions, blood group)</span>
+              </label>
+              <label className="flex min-h-[44px] items-center gap-2.5 type-caption text-ink">
+                <input
+                  type="checkbox"
                   checked={joinShareRecords}
                   onChange={(e) => setJoinShareRecords(e.target.checked)}
                   className="h-4 w-4 accent-[#A84B2B]"
                 />
-                <span>Health profile and records</span>
+                <span>Share records</span>
               </label>
             </fieldset>
 
@@ -636,13 +643,24 @@ export function SignedInFamilySection() {
                   <label className="flex min-h-[44px] items-center gap-2 type-caption font-bold text-ink">
                     <input
                       type="checkbox"
+                      checked={link.share_profile}
+                      onChange={(e) =>
+                        void handleToggleShare(link.id, 'share_profile', e.target.checked)
+                      }
+                      className="h-4 w-4 accent-[#A84B2B]"
+                    />
+                    <span>Health profile</span>
+                  </label>
+                  <label className="flex min-h-[44px] items-center gap-2 type-caption font-bold text-ink">
+                    <input
+                      type="checkbox"
                       checked={link.share_records}
                       onChange={(e) =>
                         void handleToggleShare(link.id, 'share_records', e.target.checked)
                       }
                       className="h-4 w-4 accent-[#A84B2B]"
                     />
-                    <span>Records &amp; profile</span>
+                    <span>Records</span>
                   </label>
                 </div>
               </li>
@@ -688,7 +706,7 @@ export function SignedInFamilySection() {
                       {person.personName} has not shared medicines, doses, or records with you.
                     </p>
                   ) : (
-                    <div className="grid gap-4 sm:grid-cols-3">
+                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                       <div className="rounded-[16px] border border-border-subtle bg-card p-4">
                         <p className="type-caption font-bold text-muted">Medicines</p>
                         {!person.link.share_medicines ? (
@@ -724,14 +742,25 @@ export function SignedInFamilySection() {
                       </div>
 
                       <div className="rounded-[16px] border border-border-subtle bg-card p-4">
-                        <p className="type-caption font-bold text-muted">Records &amp; allergies</p>
-                        {!person.link.share_records && !person.link.share_profile ? (
+                        <p className="type-caption font-bold text-muted">Health profile</p>
+                        {!person.link.share_profile ? (
                           <p className="mt-1 type-caption text-muted">Not shared</p>
                         ) : (
                           <p className="mt-1 type-caption text-ink">
                             {person.allergies && person.allergies.length > 0
                               ? `Allergies: ${person.allergies.join(', ')}`
                               : 'No recorded allergies'}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="rounded-[16px] border border-border-subtle bg-card p-4">
+                        <p className="type-caption font-bold text-muted">Records</p>
+                        {!person.link.share_records ? (
+                          <p className="mt-1 type-caption text-muted">Not shared</p>
+                        ) : (
+                          <p className="mt-1 type-caption text-ink">
+                            Shared (uploaded records coming in a later phase)
                           </p>
                         )}
                       </div>

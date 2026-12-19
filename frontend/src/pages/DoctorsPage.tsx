@@ -61,7 +61,9 @@ export function DoctorsPage() {
   const [requestNote, setRequestNote] = useState('');
 
   const loadDirectory = useCallback(async () => {
-    if (!supabase) {
+    if (!supabase || !user) {
+      setDoctors([]);
+      setRequests([]);
       setLoading(false);
       return;
     }
@@ -82,14 +84,12 @@ export function DoctorsPage() {
       setDoctors((docRows ?? []) as ApprovedDoctor[]);
     }
 
-    if (user) {
-      const { data: reqRows } = await supabase
-        .from('doctor_share_requests')
-        .select('*')
-        .eq('patient_user_id', user.id)
-        .order('created_at', { ascending: false });
-      setRequests((reqRows ?? []) as PatientShareRequest[]);
-    }
+    const { data: reqRows } = await supabase
+      .from('doctor_share_requests')
+      .select('*')
+      .eq('patient_user_id', user.id)
+      .order('created_at', { ascending: false });
+    setRequests((reqRows ?? []) as PatientShareRequest[]);
 
     setLoading(false);
   }, [user]);
@@ -148,15 +148,19 @@ export function DoctorsPage() {
     await loadDirectory();
   };
 
-  const handleWithdrawRequest = async (requestId: string) => {
+  const handleWithdrawRequest = async (req: PatientShareRequest) => {
     if (!supabase || !user) return;
+    if (req.status === 'withdrawn' || req.status === 'declined') {
+      setErrorMsg('This request is already closed.');
+      return;
+    }
     setErrorMsg(null);
     setStatusMsg(null);
 
     const { error } = await supabase
       .from('doctor_share_requests')
       .update({ status: 'withdrawn' })
-      .eq('id', requestId)
+      .eq('id', req.id)
       .eq('patient_user_id', user.id);
 
     if (error) {
@@ -199,8 +203,8 @@ export function DoctorsPage() {
       {!user && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-[24px] border border-caution-fg/25 bg-caution-bg p-5">
           <p className="max-w-[54ch] type-caption font-bold text-caution-fg">
-            Sign in with a patient account to send time-limited sharing requests to approved
-            doctors.
+            Sign in with a patient or caregiver account to browse the approved doctor directory and
+            send time-limited sharing requests.
           </p>
           <Link
             to="/auth"
@@ -369,7 +373,13 @@ export function DoctorsPage() {
           Directory ({filteredDoctors.length})
         </h2>
 
-        {filteredDoctors.length === 0 ? (
+        {!user ? (
+          <div className="rounded-[28px] border border-border-subtle bg-card p-6">
+            <p className="type-body text-muted">
+              The approved doctor directory is available to signed-in accounts only.
+            </p>
+          </div>
+        ) : filteredDoctors.length === 0 ? (
           <div className="rounded-[28px] border border-border-subtle bg-card p-6">
             <p className="type-body text-muted">
               No approved doctors match your search yet. Pending doctors stay hidden until an admin
@@ -417,9 +427,15 @@ export function DoctorsPage() {
       {/* Patient's sent requests */}
       {user && (
         <section aria-labelledby="my-requests-heading" className="space-y-4">
-          <h2 id="my-requests-heading" className="type-heading text-ink">
-            My doctor sharing requests ({requests.length})
-          </h2>
+          <div>
+            <h2 id="my-requests-heading" className="type-heading text-ink">
+              My doctor sharing requests ({requests.length})
+            </h2>
+            <p className="mt-1 type-caption text-muted">
+              A doctor only sees your selected data after accepting. You can withdraw an open
+              request at any time; closed requests cannot be reopened.
+            </p>
+          </div>
 
           {requests.length === 0 ? (
             <div className="rounded-[28px] border border-border-subtle bg-card p-6">
@@ -428,9 +444,10 @@ export function DoctorsPage() {
           ) : (
             <ul className="space-y-3">
               {requests.map((req) => {
+                const isOpenStatus = req.status === 'pending' || req.status === 'accepted';
                 const expired = new Date(req.expires_at).getTime() <= Date.now();
-                const isActive =
-                  (req.status === 'pending' || req.status === 'accepted') && !expired;
+                const canWithdraw = isOpenStatus && !expired;
+                const displayStatus = isOpenStatus && expired ? 'expired' : req.status;
                 const sharedList = [
                   req.share_profile && 'Profile',
                   req.share_medicines && 'Medicines',
@@ -445,9 +462,7 @@ export function DoctorsPage() {
                     <div className="space-y-1">
                       <p className="type-body font-bold text-ink">
                         {doctorNameById.get(req.doctor_user_id) || 'Doctor'} ·{' '}
-                        <span className="capitalize">
-                          {expired && isActive ? 'expired' : req.status}
-                        </span>
+                        <span className="capitalize">{displayStatus}</span>
                       </p>
                       <p className="type-caption text-muted">
                         Shared: {sharedList.join(', ') || 'None'} · Expires{' '}
@@ -456,10 +471,10 @@ export function DoctorsPage() {
                       {req.note && <p className="type-caption text-muted">Note: {req.note}</p>}
                     </div>
 
-                    {isActive && (
+                    {canWithdraw && (
                       <button
                         type="button"
-                        onClick={() => void handleWithdrawRequest(req.id)}
+                        onClick={() => void handleWithdrawRequest(req)}
                         className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-danger-fg/30 bg-danger-bg px-4 type-caption font-bold text-danger-fg hover:opacity-90"
                       >
                         Withdraw sharing

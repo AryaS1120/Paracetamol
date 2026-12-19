@@ -174,3 +174,16 @@
   - Accessible only to users whose `profiles.role` was set to `'admin'` directly in Supabase. Lists pending doctors with **Approve** and **Reject** actions plus reviewed doctors.
 - Wrote manual verification checklist at `docs/RLS_TEST_PLAN_5A2.md` covering all 4 required proofs (family member without sharing, withdrawn sharing blocking doctor immediately, pending doctor hidden from patients, and patient blocked from approving a doctor).
 - Verified with `npm run build` (`tsc -b && vite build`) passing with 0 errors.
+
+### Phase 5A-2 Security Alignment (`docs/003_security_fixes.sql`) (Done)
+- Updated `SignedInFamilySection.tsx`:
+  - Removed client-side invite code generation; `handleCreateInvite` now omits `code` on insert and reads the Postgres-generated 12-character code back via `.select('code').single()`.
+  - Separated **Share health profile** (`share_profile`) and **Share records** (`share_records`) into two independent checkboxes in the join flow (passing `p_share_profile` and `p_share_records` separately to `accept_family_invite`), in "What you share with family", and in "Shared with you by family".
+  - Audited family and family-link creation: creating a family only inserts into `families` (still allowed by `families_insert_own`) and all `family_members` links already go exclusively through the `security definer` RPC `accept_family_invite()`, so no direct `family_members` insert exists.
+- Updated `DoctorsPage.tsx` and `DoctorDashboardPage.tsx`:
+  - Blocked anonymous browsing of `doctor_profiles` on `/app/doctors` (matching `003` §5).
+  - Enforced status-only transitions in UI: patients can only withdraw open requests (never edit fields or reopen closed requests); doctors can only accept or decline active pending requests.
+  - Updated pending requests on `/doctor` to show only the patient's name, pending status, and note (hiding shared categories and `"View shared data"` until accepted, and refusing to query patient data or insert `doctor_view_logs` before acceptance).
+  - Fixed expired-status badge logic and auto-closed open patient summaries on refresh if a request is withdrawn or expired.
+- Expanded `docs/RLS_TEST_PLAN_5A2.md` with manual tests covering all 7 sections of `docs/003_security_fixes.sql`.
+- Verified with `npm run build` (`tsc -b && vite build`) passing with 0 errors.

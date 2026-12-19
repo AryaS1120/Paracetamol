@@ -90,12 +90,26 @@ export function DoctorDashboardPage() {
       }
     }
 
-    setRequests(
-      rawReqs.map((r) => ({
-        ...r,
-        patientName: nameMap.get(r.patient_user_id) || 'Patient (access ended)',
-      })),
-    );
+    const mappedRequests: IncomingRequest[] = rawReqs.map((r) => ({
+      ...r,
+      patientName: nameMap.get(r.patient_user_id) || 'Patient (access ended)',
+    }));
+    setRequests(mappedRequests);
+
+    // Immediately close any open summary if the underlying request is no longer accepted or has expired
+    setActiveSnapshot((prev) => {
+      if (!prev) return null;
+      const matching = mappedRequests.find((r) => r.id === prev.requestId);
+      if (
+        !matching ||
+        matching.status !== 'accepted' ||
+        new Date(matching.expires_at).getTime() <= Date.now()
+      ) {
+        return null;
+      }
+      return prev;
+    });
+
     setLoading(false);
   }, [user]);
 
@@ -103,15 +117,19 @@ export function DoctorDashboardPage() {
     void loadDoctorWorkspace();
   }, [loadDoctorWorkspace]);
 
-  const handleRespond = async (requestId: string, nextStatus: 'accepted' | 'declined') => {
+  const handleRespond = async (req: IncomingRequest, nextStatus: 'accepted' | 'declined') => {
     if (!supabase || !user) return;
+    if (req.status !== 'pending' || new Date(req.expires_at).getTime() <= Date.now()) {
+      setErrorMsg('Only active pending requests can be accepted or declined.');
+      return;
+    }
     setErrorMsg(null);
     setStatusMsg(null);
 
     const { error } = await supabase
       .from('doctor_share_requests')
       .update({ status: nextStatus })
-      .eq('id', requestId)
+      .eq('id', req.id)
       .eq('doctor_user_id', user.id);
 
     if (error) {
@@ -119,8 +137,12 @@ export function DoctorDashboardPage() {
       return;
     }
 
-    setStatusMsg(nextStatus === 'accepted' ? 'Request accepted.' : 'Request declined.');
-    if (nextStatus === 'declined' && activeSnapshot?.requestId === requestId) {
+    setStatusMsg(
+      nextStatus === 'accepted'
+        ? 'Request accepted. You can now view the shared data.'
+        : 'Request declined.',
+    );
+    if (nextStatus === 'declined' && activeSnapshot?.requestId === req.id) {
       setActiveSnapshot(null);
     }
     await loadDoctorWorkspace();
@@ -131,7 +153,11 @@ export function DoctorDashboardPage() {
     setErrorMsg(null);
 
     const isExpired = new Date(req.expires_at).getTime() <= Date.now();
-    if (req.status === 'withdrawn' || req.status === 'declined' || isExpired) {
+    if (req.status === 'pending') {
+      setErrorMsg('Accept this request before viewing shared patient data.');
+      return;
+    }
+    if (req.status !== 'accepted' || isExpired) {
       setActiveSnapshot({
         requestId: req.id,
         patientName: req.patientName,
@@ -292,9 +318,11 @@ export function DoctorDashboardPage() {
           ) : (
             <ul className="space-y-3">
               {requests.map((req) => {
+                const isOpenStatus = req.status === 'pending' || req.status === 'accepted';
                 const isExpired = new Date(req.expires_at).getTime() <= Date.now();
-                const isActive =
-                  (req.status === 'pending' || req.status === 'accepted') && !isExpired;
+                const isPendingActive = req.status === 'pending' && !isExpired;
+                const isAcceptedActive = req.status === 'accepted' && !isExpired;
+                const displayStatus = isOpenStatus && isExpired ? 'expired' : req.status;
                 const sharedTags = [
                   req.share_profile && 'Profile',
                   req.share_medicines && 'Medicines',
@@ -312,25 +340,37 @@ export function DoctorDashboardPage() {
                         <span
                           className={[
                             'rounded-full px-3 py-0.5 type-caption font-bold capitalize',
-                            req.status === 'accepted' && !isExpired
+                            isAcceptedActive
                               ? 'bg-safe-bg text-safe-fg'
                               : req.status === 'withdrawn' || req.status === 'declined' || isExpired
                                 ? 'bg-unknown-bg text-unknown-fg'
                                 : 'bg-caution-bg text-caution-fg',
                           ].join(' ')}
                         >
-                          {isExpired && isActive ? 'expired' : req.status}
+                          {displayStatus}
                         </span>
                       </div>
-                      <p className="type-caption text-muted">
-                        Shared (read-only): {sharedTags.join(', ') || 'None'} · Expires{' '}
-                        {new Date(req.expires_at).toLocaleString()}
-                      </p>
+
+                      {isPendingActive ? (
+                        <p className="type-caption text-muted">
+                          Accept this request to view the patient&apos;s shared data.
+                        </p>
+                      ) : isAcceptedActive ? (
+                        <p className="type-caption text-muted">
+                          Shared (read-only): {sharedTags.join(', ') || 'None'} · Expires{' '}
+                          {new Date(req.expires_at).toLocaleString()}
+                        </p>
+                      ) : (
+                        <p className="type-caption text-muted">
+                          Access ended ({displayStatus}).
+                        </p>
+                      )}
+
                       {req.note && <p className="type-body text-ink">Note: {req.note}</p>}
                     </div>
 
                     <div className="flex flex-wrap gap-2">
-                      {isActive && (
+                      {isAcceptedActive && (
                         <button
                           type="button"
                           onClick={() => void handleViewSharedData(req)}
@@ -341,11 +381,11 @@ export function DoctorDashboardPage() {
                         </button>
                       )}
 
-                      {req.status === 'pending' && !isExpired && (
+                      {isPendingActive && (
                         <>
                           <button
                             type="button"
-                            onClick={() => void handleRespond(req.id, 'accepted')}
+                            onClick={() => void handleRespond(req, 'accepted')}
                             className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full bg-primary px-4 type-caption font-bold text-on-primary hover:bg-primary-hover"
                           >
                             <Check className="h-4 w-4" aria-hidden="true" />
@@ -353,7 +393,7 @@ export function DoctorDashboardPage() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => void handleRespond(req.id, 'declined')}
+                            onClick={() => void handleRespond(req, 'declined')}
                             className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-danger-fg/30 bg-danger-bg px-4 type-caption font-bold text-danger-fg hover:opacity-90"
                           >
                             <X className="h-4 w-4" aria-hidden="true" />
