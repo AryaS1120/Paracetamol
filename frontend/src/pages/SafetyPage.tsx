@@ -12,6 +12,7 @@ import { useDemoFamily } from '../context/DemoFamilyContext';
 import { useSafetyCheck } from '../context/SafetyCheckContext';
 import { useAppSettings } from '../context/AppSettingsContext';
 import { useSpeechFeedback } from '../hooks/useSpeechFeedback';
+import { AboutMedicineCard } from '../components/medicines/AboutMedicineCard';
 import type { ReasonSeverity, SafetyStatus } from '../lib/safetyApi';
 import {
   getTranslation,
@@ -220,6 +221,12 @@ export function SafetyPage() {
                         </span>
                       )}
 
+                      {reason.is_example && (
+                        <span className="inline-flex items-center rounded-full border border-current/30 bg-card px-3 py-1 type-caption font-bold text-muted">
+                          Example rule
+                        </span>
+                      )}
+
                       {showDraftNotice && (
                         <span className="inline-flex items-center rounded-full border border-current/30 bg-card px-3 py-1 type-caption font-bold text-ink">
                           Draft translation, not yet reviewed
@@ -298,6 +305,111 @@ export function SafetyPage() {
         </section>
       )}
 
+      {/* Food and alcohol cautions */}
+      {result && result.food_alcohol_cautions.length > 0 && (
+        <section aria-labelledby="food-alcohol-heading" className="space-y-4">
+          <div>
+            <h2 id="food-alcohol-heading" className="type-heading text-ink">
+              Food and alcohol cautions ({result.food_alcohol_cautions.length})
+            </h2>
+            <p className="mt-1 max-w-[60ch] type-caption text-muted">
+              Checked against example food and alcohol caution rules. These do not replace advice
+              from your doctor or pharmacist.
+            </p>
+          </div>
+
+          <div className="space-y-4">
+            {result.food_alcohol_cautions.map((caution, idx) => (
+              <article
+                key={`${caution.ingredient}-${caution.trigger_type}-${idx}`}
+                className="rounded-[28px] border border-caution-fg/35 bg-caution-bg p-6 space-y-3 text-caution-fg"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-caution-fg/30 bg-card px-3 py-1 type-caption font-bold text-caution-fg">
+                      <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>
+                        {caution.trigger_type === 'alcohol' ? 'Alcohol caution' : 'Food caution'}
+                      </span>
+                    </span>
+                    {!caution.verified && (
+                      <span className="inline-flex items-center rounded-full border border-caution-fg/30 bg-card px-3 py-1 type-caption font-bold text-ink">
+                        Not yet verified
+                      </span>
+                    )}
+                    {caution.is_example && (
+                      <span className="inline-flex items-center rounded-full border border-caution-fg/25 bg-card px-3 py-1 type-caption font-bold text-muted">
+                        Example rule
+                      </span>
+                    )}
+                  </div>
+                  <p className="type-caption font-bold text-ink">
+                    {caution.medicine} · {caution.trigger_label}
+                  </p>
+                </div>
+
+                <div className="space-y-2 rounded-[20px] border border-border-subtle bg-card p-4 text-ink">
+                  <p className="max-w-[60ch] type-body">{caution.message}</p>
+                  <p className="max-w-[60ch] type-body font-bold">{caution.what_to_do}</p>
+                  <p className="border-t border-border-subtle pt-2 type-caption text-muted">
+                    {caution.source_link || t.safety.sourcePending}
+                  </p>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Generic-alternative notes */}
+      {result && result.generic_alternatives.length > 0 && (
+        <section
+          aria-labelledby="generic-notes-heading"
+          className="rounded-[28px] border border-border-subtle bg-card p-6 space-y-4"
+        >
+          <div>
+            <h2 id="generic-notes-heading" className="type-heading text-ink">
+              Generic-alternative notes
+            </h2>
+            <p className="mt-1 max-w-[60ch] type-caption text-muted">
+              Same active ingredient options you can ask about. Always confirm with your pharmacist
+              before switching brands.
+            </p>
+          </div>
+
+          <ul className="space-y-3">
+            {result.generic_alternatives.map((item, idx) => (
+              <li
+                key={`${item.medicine}-${idx}`}
+                className="rounded-[20px] border border-border-subtle bg-subtle p-4 space-y-2"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="type-body font-bold text-ink">
+                    {item.medicine} → {item.generic_name}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!item.verified && (
+                      <span className="inline-flex items-center rounded-full border border-border-subtle bg-card px-3 py-1 type-caption font-bold text-ink">
+                        Not yet verified
+                      </span>
+                    )}
+                    {item.is_example && (
+                      <span className="inline-flex items-center rounded-full border border-border-subtle bg-card px-3 py-1 type-caption font-bold text-muted">
+                        Example note
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <p className="max-w-[60ch] type-body text-ink">{item.note}</p>
+                <p className="type-caption text-muted">
+                  {item.source_link || t.safety.sourcePending}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {/* Checked medicines summary (medicine names stay in English) */}
       {result && result.resolved_medicines.length > 0 && (
         <section
@@ -312,18 +424,25 @@ export function SafetyPage() {
             {result.resolved_medicines.map((med, idx) => (
               <li
                 key={`${med.input_name}-${idx}`}
-                className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0 last:pb-0"
+                className="space-y-3 py-4 first:pt-0 last:pb-0"
               >
-                <span className="type-body font-bold text-ink">{med.input_name}</span>
-                {med.known && med.ingredient ? (
-                  <span className="rounded-full bg-subtle px-3 py-1 type-caption font-bold text-ink">
-                    {t.safety.ingredientPrefix}: {med.ingredient}
-                  </span>
-                ) : (
-                  <span className="rounded-full bg-unknown-bg px-3 py-1 type-caption font-bold text-unknown-fg">
-                    {t.safety.notInListGrey}
-                  </span>
-                )}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="type-body font-bold text-ink">{med.input_name}</span>
+                  {med.known && med.ingredient ? (
+                    <span className="rounded-full bg-subtle px-3 py-1 type-caption font-bold text-ink">
+                      {t.safety.ingredientPrefix}: {med.ingredient}
+                    </span>
+                  ) : (
+                    <span className="rounded-full bg-unknown-bg px-3 py-1 type-caption font-bold text-unknown-fg">
+                      {t.safety.notInListGrey}
+                    </span>
+                  )}
+                </div>
+
+                <AboutMedicineCard
+                  medicineName={med.input_name}
+                  ingredient={med.ingredient}
+                />
               </li>
             ))}
           </ul>

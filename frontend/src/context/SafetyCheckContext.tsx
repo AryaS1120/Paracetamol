@@ -46,6 +46,8 @@ function buildOfflineGreySafetyResult(medicines: string[]): SafetyCheckResponse 
       known: false,
       confirmed: true,
     })),
+    food_alcohol_cautions: [],
+    generic_alternatives: [],
   };
 }
 
@@ -56,6 +58,8 @@ export function SafetyCheckProvider({ children }: { children: ReactNode }) {
 
   const medicineNamesKey = activeProfile.medicines.map((m) => m.name).join('|');
   const allergiesKey = activeProfile.allergies.join('|');
+  const conditionsKey = activeProfile.conditions.join('|');
+  const patientContextKey = `${activeProfile.age}|${activeProfile.kidneyNotes}|${activeProfile.liverNotes}|${conditionsKey}`;
 
   const runCheck = useCallback(
     async (signal?: AbortSignal) => {
@@ -72,6 +76,12 @@ export function SafetyCheckProvider({ children }: { children: ReactNode }) {
         medNames,
         activeProfile.allergies,
         signal,
+        {
+          age: activeProfile.age,
+          kidney_notes: activeProfile.kidneyNotes,
+          liver_notes: activeProfile.liverNotes,
+          conditions: activeProfile.conditions,
+        },
       );
       if (!signal?.aborted) {
         setResult(response);
@@ -79,7 +89,7 @@ export function SafetyCheckProvider({ children }: { children: ReactNode }) {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [activeProfile.id, medicineNamesKey, allergiesKey],
+    [activeProfile.id, medicineNamesKey, allergiesKey, patientContextKey],
   );
 
   useEffect(() => {

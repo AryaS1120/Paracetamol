@@ -4,6 +4,8 @@ export type ReasonType =
   | 'interaction'
   | 'duplicate'
   | 'allergy'
+  | 'contraindication'
+  | 'food_alcohol'
   | 'unknown'
   | 'unconfirmed'
   | 'empty';
@@ -18,6 +20,39 @@ export interface SafetyReason {
   medicines: string[];
   source_link: string;
   verified: boolean;
+  is_example?: boolean;
+}
+
+export interface FoodAlcoholCaution {
+  medicine: string;
+  ingredient: string;
+  trigger_type: 'food' | 'alcohol';
+  trigger_label: string;
+  severity: ReasonSeverity;
+  message: string;
+  what_to_do: string;
+  is_example: boolean;
+  source_link: string;
+  verified: boolean;
+}
+
+export interface GenericAlternativeNote {
+  medicine: string;
+  generic_name: string;
+  note: string;
+  is_example: boolean;
+  source_link: string;
+  verified: boolean;
+}
+
+export interface PatientCheckContext {
+  age?: number | null;
+  kidney_notes?: string;
+  liver_notes?: string;
+  conditions?: string[];
+  pregnant?: boolean | null;
+  breastfeeding?: boolean | null;
+  alcohol_use?: boolean | null;
 }
 
 export interface ResolvedMedicine {
@@ -32,6 +67,8 @@ export interface SafetyCheckResponse {
   message: string;
   reasons: SafetyReason[];
   resolved_medicines: ResolvedMedicine[];
+  food_alcohol_cautions: FoodAlcoholCaution[];
+  generic_alternatives: GenericAlternativeNote[];
   backendReachable: boolean;
 }
 
@@ -74,6 +111,8 @@ function buildUnreachableFallback(medicines: string[]): SafetyCheckResponse {
       known: false,
       confirmed: true,
     })),
+    food_alcohol_cautions: [],
+    generic_alternatives: [],
   };
 }
 
@@ -81,6 +120,7 @@ export async function checkMedicinesSafety(
   medicines: string[],
   allergies: string[],
   signal?: AbortSignal,
+  patientContext?: PatientCheckContext,
 ): Promise<SafetyCheckResponse> {
   const cleanedMedicines = medicines.map((m) => m.trim()).filter(Boolean);
   const cleanedAllergies = normalizeAllergiesForApi(allergies);
@@ -92,13 +132,38 @@ export async function checkMedicinesSafety(
   signal?.addEventListener('abort', onExternalAbort);
 
   try {
+    const bodyPayload: Record<string, unknown> = {
+      medicines: cleanedMedicines,
+      allergies: cleanedAllergies,
+    };
+    if (patientContext) {
+      if (typeof patientContext.age === 'number') {
+        bodyPayload.age = patientContext.age;
+      }
+      if (patientContext.kidney_notes) {
+        bodyPayload.kidney_notes = patientContext.kidney_notes;
+      }
+      if (patientContext.liver_notes) {
+        bodyPayload.liver_notes = patientContext.liver_notes;
+      }
+      if (Array.isArray(patientContext.conditions) && patientContext.conditions.length > 0) {
+        bodyPayload.conditions = patientContext.conditions;
+      }
+      if (typeof patientContext.pregnant === 'boolean') {
+        bodyPayload.pregnant = patientContext.pregnant;
+      }
+      if (typeof patientContext.breastfeeding === 'boolean') {
+        bodyPayload.breastfeeding = patientContext.breastfeeding;
+      }
+      if (typeof patientContext.alcohol_use === 'boolean') {
+        bodyPayload.alcohol_use = patientContext.alcohol_use;
+      }
+    }
+
     const response = await fetch(`${API_BASE_URL}/check`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        medicines: cleanedMedicines,
-        allergies: cleanedAllergies,
-      }),
+      body: JSON.stringify(bodyPayload),
       signal: controller.signal,
     });
 
@@ -117,6 +182,12 @@ export async function checkMedicinesSafety(
 
     return {
       ...data,
+      food_alcohol_cautions: Array.isArray(data.food_alcohol_cautions)
+        ? data.food_alcohol_cautions
+        : [],
+      generic_alternatives: Array.isArray(data.generic_alternatives)
+        ? data.generic_alternatives
+        : [],
       backendReachable: true,
     };
   } catch {
@@ -248,6 +319,106 @@ export async function scanPrescriptionFile(file: File): Promise<ScanPrescription
       items: [],
       note: '',
     };
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+}
+
+
+export const MEDICINE_INFO_LABEL = 'AI-written general information';
+export const MEDICINE_INFO_FAILURE_MESSAGE =
+  'We could not load medicine information right now. Please ask your doctor or pharmacist.';
+
+export interface MedicineInfoResponse {
+  ok: boolean;
+  medicine_name: string;
+  label: string;
+  purpose: string;
+  common_side_effects: string;
+  food_timing: string;
+  disclaimer: string;
+  can_override_safety_status: false;
+  error: string | null;
+}
+
+export async function fetchMedicineInfo(
+  medicineName: string,
+  ingredient?: string | null,
+  language: 'en' | 'hi' | 'mr' = 'en',
+): Promise<MedicineInfoResponse> {
+  const trimmed = medicineName.trim();
+  const fallback: MedicineInfoResponse = {
+    ok: false,
+    medicine_name: trimmed,
+    label: MEDICINE_INFO_LABEL,
+    purpose: '',
+    common_side_effects: '',
+    food_timing: '',
+    disclaimer:
+      'General information only. This can never change your safety check result and is not medical advice.',
+    can_override_safety_status: false,
+    error: MEDICINE_INFO_FAILURE_MESSAGE,
+  };
+
+  if (!trimmed || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    return fallback;
+  }
+
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 16000);
+
+  try {
+    const response = await fetch(`${API_BASE_URL}/medicine-info`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        medicine_name: trimmed,
+        ingredient: ingredient || null,
+        language,
+      }),
+      signal: controller.signal,
+    });
+
+    if (response.status === 429) {
+      return {
+        ...fallback,
+        error: 'Too many requests right now. Please wait a minute and try again.',
+      };
+    }
+
+    if (!response.ok) {
+      return fallback;
+    }
+
+    const data = (await response.json()) as Partial<MedicineInfoResponse>;
+    if (
+      !data ||
+      data.ok !== true ||
+      !data.purpose?.trim() ||
+      !data.common_side_effects?.trim() ||
+      !data.food_timing?.trim()
+    ) {
+      return {
+        ...fallback,
+        error: data?.error || MEDICINE_INFO_FAILURE_MESSAGE,
+      };
+    }
+
+    return {
+      ok: true,
+      medicine_name: trimmed,
+      label: MEDICINE_INFO_LABEL,
+      purpose: data.purpose.trim(),
+      common_side_effects: data.common_side_effects.trim(),
+      food_timing: data.food_timing.trim(),
+      disclaimer:
+        data.disclaimer ||
+        'General information only. This can never change your safety check result and is not medical advice.',
+      can_override_safety_status: false,
+      error: null,
+    };
+  } catch {
+    return fallback;
   } finally {
     window.clearTimeout(timeoutId);
   }

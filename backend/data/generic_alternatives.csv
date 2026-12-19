@@ -1,0 +1,11 @@
+brand_or_ingredient,generic_name,note,is_example,source_link,verified
+crocin,paracetamol,"Example note: Crocin contains generic paracetamol. Ask about a standard paracetamol pack and confirm with your pharmacist before switching.",true,,false
+dolo 650,paracetamol,"Example note: Dolo 650 contains generic paracetamol 650 mg. Ask about generic paracetamol of the same strength and confirm with your pharmacist before switching.",true,,false
+calpol,paracetamol,"Example note: Calpol contains generic paracetamol. Always check the strength on the pack and confirm with your pharmacist before switching.",true,,false
+ibuprofen,ibuprofen,"Example note: Generic ibuprofen tablets often cost less than branded packs. Check the dose strength and confirm with your pharmacist.",true,,false
+amoxicillin,amoxicillin,"Example note: Generic amoxicillin capsules contain the same active antibiotic as branded packs. Confirm with your pharmacist before switching.",true,,false
+metformin,metformin,"Example note: Generic metformin is widely available. Check whether your prescription says plain or extended-release and confirm with your pharmacist.",true,,false
+amlodipine,amlodipine,"Example note: Generic amlodipine contains the same active ingredient as branded tablets. Check the mg strength and confirm with your pharmacist.",true,,false
+atorvastatin,atorvastatin,"Example note: Generic atorvastatin is commonly available in the same strengths as branded tablets. Confirm with your pharmacist before switching.",true,,false
+omeprazole,omeprazole,"Example note: Generic omeprazole capsules are available alongside branded packs. Confirm with your pharmacist before switching.",true,,false
+cetirizine,cetirizine,"Example note: Generic cetirizine 10 mg tablets contain the same antihistamine as branded packs. Confirm with your pharmacist.",true,,false

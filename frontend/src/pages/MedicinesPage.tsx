@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, HelpCircle, Trash2 } from 'lucide-react';
 import { useDemoFamily } from '../context/DemoFamilyContext';
+import { AboutMedicineCard } from '../components/medicines/AboutMedicineCard';
 import {
   lookupMedicineIngredient,
   type MedicineLookupPreview,
@@ -252,32 +253,39 @@ export function MedicinesPage() {
             {activeProfile.medicines.map((med) => (
               <li
                 key={med.id}
-                className="flex flex-wrap items-center justify-between gap-4 rounded-[28px] border border-border-subtle bg-card p-5"
+                className="space-y-4 rounded-[28px] border border-border-subtle bg-card p-5"
               >
-                <div className="space-y-1">
-                  <h3 className="type-heading text-ink">{med.name}</h3>
-                  <p className="type-caption text-muted">{med.scheduleNote}</p>
-                  <p className="type-caption font-bold text-ink">
-                    {med.resolvedIngredient ? (
-                      <span>Active ingredient: {med.resolvedIngredient}</span>
-                    ) : (
-                      <span className="text-unknown-fg">
-                        Ingredient: Not in our checked list (grey)
-                      </span>
-                    )}
-                  </p>
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <h3 className="type-heading text-ink">{med.name}</h3>
+                    <p className="type-caption text-muted">{med.scheduleNote}</p>
+                    <p className="type-caption font-bold text-ink">
+                      {med.resolvedIngredient ? (
+                        <span>Active ingredient: {med.resolvedIngredient}</span>
+                      ) : (
+                        <span className="text-unknown-fg">
+                          Ingredient: Not in our checked list (grey)
+                        </span>
+                      )}
+                    </p>
+                  </div>
+
+                  {!activeProfile.isChildManaged && (
+                    <button
+                      type="button"
+                      onClick={() => removeMedicineFromActiveProfile(med.id)}
+                      className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-4 type-caption font-bold text-muted hover:bg-subtle hover:text-ink"
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      <span>Remove</span>
+                    </button>
+                  )}
                 </div>
 
-                {!activeProfile.isChildManaged && (
-                  <button
-                    type="button"
-                    onClick={() => removeMedicineFromActiveProfile(med.id)}
-                    className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-4 type-caption font-bold text-muted hover:bg-subtle hover:text-ink"
-                  >
-                    <Trash2 className="h-4 w-4" aria-hidden="true" />
-                    <span>Remove</span>
-                  </button>
-                )}
+                <AboutMedicineCard
+                  medicineName={med.name}
+                  ingredient={med.resolvedIngredient}
+                />
               </li>
             ))}
           </ul>

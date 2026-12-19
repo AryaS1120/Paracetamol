@@ -16,8 +16,13 @@ from app.chatbot import (
     process_chat_turn,
     stream_chat_turn,
 )
-from app.engine import MedicineInputItem, SafetyRulesEngine
+from app.engine import MedicineInputItem, PatientContext, SafetyRulesEngine
 from app.evaluator import run_evaluation
+from app.medicine_info import (
+    MedicineInfoRequest,
+    MedicineInfoResponse,
+    get_medicine_info,
+)
 from app.prescription_scanner import (
     MAX_UPLOAD_BYTES,
     ScanPrescriptionResponse,
@@ -39,16 +44,55 @@ class MedicineItemPayload(BaseModel):
 class CheckRequest(BaseModel):
     medicines: list[Union[str, MedicineItemPayload]] = Field(default_factory=list)
     allergies: list[str] = Field(default_factory=list)
+    age: int | None = Field(default=None, ge=0, le=130)
+    kidney_notes: str = ""
+    liver_notes: str = ""
+    conditions: list[str] = Field(default_factory=list)
+    pregnant: bool | None = None
+    breastfeeding: bool | None = None
+    alcohol_use: bool | None = None
 
 
 class ReasonResponse(BaseModel):
-    type: Literal["interaction", "duplicate", "allergy", "unknown", "unconfirmed", "empty"]
+    type: Literal[
+        "interaction",
+        "duplicate",
+        "allergy",
+        "contraindication",
+        "food_alcohol",
+        "unknown",
+        "unconfirmed",
+        "empty",
+    ]
     severity: Literal["red", "yellow", "grey"]
     title: str
     what: str
     why: str
     what_to_do: str
     medicines: list[str]
+    source_link: str
+    verified: bool
+    is_example: bool = False
+
+
+class FoodAlcoholCautionResponse(BaseModel):
+    medicine: str
+    ingredient: str
+    trigger_type: Literal["food", "alcohol"]
+    trigger_label: str
+    severity: Literal["red", "yellow", "grey"]
+    message: str
+    what_to_do: str
+    is_example: bool
+    source_link: str
+    verified: bool
+
+
+class GenericAlternativeResponse(BaseModel):
+    medicine: str
+    generic_name: str
+    note: str
+    is_example: bool
     source_link: str
     verified: bool
 
@@ -65,6 +109,8 @@ class CheckResponse(BaseModel):
     message: str
     reasons: list[ReasonResponse]
     resolved_medicines: list[ResolvedMedicineResponse]
+    food_alcohol_cautions: list[FoodAlcoholCautionResponse] = Field(default_factory=list)
+    generic_alternatives: list[GenericAlternativeResponse] = Field(default_factory=list)
 
 
 engine = SafetyRulesEngine()
@@ -83,6 +129,11 @@ chat_daily_limiter = DailyCapLimiter(
     max_per_day=int(os.environ.get("CHAT_DAILY_LIMIT", "50")),
 )
 
+medicine_info_rate_limiter = SlidingWindowRateLimiter(
+    max_requests=int(os.environ.get("MEDICINE_INFO_RATE_LIMIT_MAX", "20")),
+    window_seconds=int(os.environ.get("MEDICINE_INFO_RATE_LIMIT_WINDOW_SECONDS", "60")),
+)
+
 app = FastAPI(
     title="Paracetamol Safety Engine",
     version="0.1.0",
@@ -91,6 +142,7 @@ app = FastAPI(
 app.state.scan_extractor = None
 app.state.chat_responder = None
 app.state.doctor_search_fn = None
+app.state.medicine_info_responder = None
 
 app.add_middleware(
     CORSMiddleware,
@@ -138,7 +190,16 @@ def check_medicines(payload: CheckRequest) -> CheckResponse:
                 )
             )
 
-    result = engine.check(medicines=items, allergies=payload.allergies)
+    patient = PatientContext(
+        age=payload.age,
+        kidney_notes=payload.kidney_notes,
+        liver_notes=payload.liver_notes,
+        conditions=payload.conditions,
+        pregnant=payload.pregnant,
+        breastfeeding=payload.breastfeeding,
+        alcohol_use=payload.alcohol_use,
+    )
+    result = engine.check(medicines=items, allergies=payload.allergies, patient=patient)
     return CheckResponse(
         status=result.status,
         message=result.message,
@@ -146,6 +207,32 @@ def check_medicines(payload: CheckRequest) -> CheckResponse:
         resolved_medicines=[
             ResolvedMedicineResponse(**asdict(m)) for m in result.resolved_medicines
         ],
+        food_alcohol_cautions=[
+            FoodAlcoholCautionResponse(**asdict(c)) for c in result.food_alcohol_cautions
+        ],
+        generic_alternatives=[
+            GenericAlternativeResponse(**asdict(g)) for g in result.generic_alternatives
+        ],
+    )
+
+
+@app.post("/medicine-info", response_model=MedicineInfoResponse)
+def medicine_info(
+    request: Request,
+    payload: MedicineInfoRequest,
+) -> MedicineInfoResponse:
+    client_ip = request.client.host if request.client else "unknown"
+    allowed, retry_after = medicine_info_rate_limiter.check(client_ip)
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many medicine info requests right now. Please wait a minute and try again.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    return get_medicine_info(
+        payload=payload,
+        responder=getattr(app.state, "medicine_info_responder", None),
     )
 
 

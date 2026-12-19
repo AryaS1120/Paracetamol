@@ -112,6 +112,15 @@ export function translateSafetyReason(
     };
   }
 
+  if (reason.type === 'contraindication' || reason.type === 'food_alcohol') {
+    return {
+      title: reason.title,
+      what: reason.what,
+      why: reason.why,
+      whatToDo: reason.what_to_do,
+    };
+  }
+
   return {
     title: r.unknownTitle,
     what: r.unknownWhat(reason.medicines),

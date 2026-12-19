@@ -314,3 +314,23 @@
   - **When the browser or app is completely closed:** Local JavaScript notification timers stop, so browser dose notifications do **not** fire while the app is closed (background push when closed requires a Web Push server with VAPID keys and push subscription storage, which is not built in this phase). Online safety checks (`POST /check`), prescription scans, chatbot replies, and Supabase sync also require an active internet connection; when offline, the app opens its cached shell and local offline snapshot only, and safety checks show Grey.
   - **On iPhone (iOS Safari):** Safari does not expose the Web Notification API in regular browser tabs — the user must first install Paracetamol via **Share → Add to Home Screen** (requires iOS 16.4+). Even when installed as a Home Screen PWA, iOS suspends local JS timers once the app is backgrounded or closed, so in-app browser dose timers only fire reliably while the app is open in the foreground. For reliable phone alarms on iPhone or when the browser is closed, users can import the recurring `.ics` schedule from `/app/reports#calendar-export` into Apple Calendar or Google Calendar.
 - Added automated test suite `frontend/scripts/test-reminders-offline.mjs` (`npm run test:offline`): **4 / 4 passed**, `npm run test:reports`: **4 / 4 passed**, `pytest`: **38 / 38 passed**, and `npm run build` (`tsc -b && vite build` + PWA `sw.js` / `manifest.webmanifest`): **0 errors**.
+
+
+## Phase 4: Safety Data Expansion (Done)
+- Seeded three new CSV rule tables in `backend/data/` with **10 clearly marked example rows each**, every row set to `verified=false` and empty `source_link` (`""`):
+  - `backend/data/contraindications.csv`: 10 example rules covering all 5 condition types (`kidney`, `liver`, `pregnancy`, `breastfeeding`, `age_group`).
+  - `backend/data/food_alcohol_cautions.csv`: 10 example rules covering `food` and `alcohol` cautions.
+  - `backend/data/generic_alternatives.csv`: 10 example notes, each explicitly telling the user to `"confirm with your pharmacist"`.
+- Expanded the deterministic safety rules engine (`backend/app/engine.py`) and `POST /check` (`backend/app/main.py`):
+  - Accepts optional patient context (`age`, `kidney_notes`, `liver_notes`, `conditions`, `pregnant`, `breastfeeding`, `alcohol_use`) while keeping existing callers backwards-compatible.
+  - Evaluates contraindications with negation-safe matching (e.g., `"No known liver condition"` never triggers a liver caution), returns matched `food_alcohol_cautions` and `generic_alternatives`, keeps unknown / unconfirmed / empty medicines **grey**, and never returns green when a check could not be done.
+- Added AI-written **"About this medicine"** card (`backend/app/medicine_info.py`, `POST /medicine-info` in `backend/app/main.py`, `frontend/src/components/medicines/AboutMedicineCard.tsx`, wired on `MedicinesPage.tsx` and `SafetyPage.tsx`):
+  - Uses `GEMINI_API_KEY` from `backend/.env` only (never in frontend), per-IP rate-limited, excluded from PWA service worker caching (`NetworkOnly` in `frontend/vite.config.ts`).
+  - Returns plain-language **purpose**, **common side effects**, and **food timing**, always labelled **"AI-written general information"**, with `can_override_safety_status: false` and zero access to `SafetyCheckContext` so it can never change a safety status.
+  - On AI failure or offline state, displays a clear plain-language message (`"We could not load medicine information right now. Please ask your doctor or pharmacist."`) and never guesses.
+- Updated `frontend/src/lib/safetyApi.ts`, `frontend/src/context/SafetyCheckContext.tsx`, `frontend/src/i18n/index.ts`, and `frontend/src/pages/SafetyPage.tsx`:
+  - Sends active profile age, kidney/liver notes, and conditions to `POST /check`.
+  - Displays **"Not yet verified"** and **"Example rule" / "Example note"** badges across contraindication reasons, food & alcohol cautions, and generic-alternative notes.
+- No new Supabase database tables or SQL migrations were needed for this phase.
+- Added automated test suite `backend/tests/test_safety_expansion.py` covering every contraindication type, food & alcohol cautions, generic-alternative notes, grey-on-unknown/unconfirmed, AI failure fallback, and the invariant that the AI card can never override a safety status.
+- Verified with `pytest` (**52 / 52 passed**), `npm run test:reports` (**4 / 4 passed**), `npm run test:offline` (**4 / 4 passed**), and `npm run build` (`tsc -b && vite build`, **0 errors**).

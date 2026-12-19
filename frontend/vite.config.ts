@@ -47,6 +47,7 @@ export default defineConfig({
           /^\/check/,
           /^\/chat/,
           /^\/scan-prescription/,
+          /^\/medicine-info/,
           /^\/evaluation/,
           /^\/health/,
         ],
@@ -57,8 +58,8 @@ export default defineConfig({
             handler: 'NetworkOnly',
           },
           {
-            // Never cache FastAPI safety checks, chatbot streams, or prescription scans
-            urlPattern: /\/(check|chat|chat\/stream|scan-prescription|evaluation|health)(\/|\?|$)/i,
+            // Never cache FastAPI safety checks, chatbot streams, prescription scans, or AI medicine info
+            urlPattern: /\/(check|chat|chat\/stream|scan-prescription|medicine-info|evaluation|health)(\/|\?|$)/i,
             handler: 'NetworkOnly',
           },
           {

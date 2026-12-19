@@ -1,0 +1,11 @@
+ingredient,trigger_type,trigger_label,severity,message,what_to_do,is_example,source_link,verified
+warfarin,food,Leafy green vegetables (vitamin K),yellow,"Example rule: Sudden big changes in vitamin K foods like spinach or methi can change how warfarin works.","Keep your intake of leafy greens steady and check with your doctor before big diet changes.",true,,false
+warfarin,alcohol,Alcohol,yellow,"Example rule: Alcohol can raise bleeding risk or make warfarin levels unpredictable.","Avoid heavy drinking and ask your doctor whether any alcohol is safe with warfarin.",true,,false
+paracetamol,alcohol,Alcohol,yellow,"Example rule: Drinking alcohol regularly while taking paracetamol can raise the risk of liver strain.","Avoid or limit alcohol while taking paracetamol and never exceed the daily limit.",true,,false
+ibuprofen,food,Empty stomach,yellow,"Example rule: Taking ibuprofen on an empty stomach can irritate the stomach lining.","Take ibuprofen with food or milk unless your doctor told you otherwise.",true,,false
+ibuprofen,alcohol,Alcohol,yellow,"Example rule: Combining ibuprofen and alcohol raises the risk of stomach irritation or bleeding.","Avoid alcohol while taking ibuprofen.",true,,false
+metformin,alcohol,Alcohol,yellow,"Example rule: Heavy alcohol use with metformin can raise the risk of low blood sugar and lactic acidosis.","Avoid heavy drinking and take metformin with meals unless advised otherwise.",true,,false
+amlodipine,food,Grapefruit or grapefruit juice,yellow,"Example rule: Large amounts of grapefruit may raise amlodipine levels and cause dizziness or low blood pressure.","Avoid large amounts of grapefruit and check with your pharmacist.",true,,false
+atorvastatin,food,Grapefruit juice,yellow,"Example rule: Large amounts of grapefruit juice can raise atorvastatin levels and muscle side-effect risk.","Avoid drinking large amounts of grapefruit juice while taking atorvastatin.",true,,false
+aspirin,alcohol,Alcohol,yellow,"Example rule: Alcohol combined with aspirin increases the risk of stomach irritation and bleeding.","Limit or avoid alcohol while taking aspirin.",true,,false
+cetirizine,alcohol,Alcohol,yellow,"Example rule: Alcohol can add to the drowsiness caused by cetirizine.","Avoid alcohol and be careful driving if cetirizine makes you sleepy.",true,,false
