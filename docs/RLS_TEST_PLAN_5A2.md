@@ -144,12 +144,12 @@ Then follow every check below by hand.
 1. While signed out (`anon`) AND while signed in as **Patient A**, run:
    ```js
    await supabase.rpc('search_approved_doctors', {
-     speciality: null,
-     city: 'Pune',
-     language: null,
-     lat: 18.5204,
-     lng: 73.8567,
-     limit: 5,
+     p_speciality: null,
+     p_city: 'Pune',
+     p_language: null,
+     p_lat: 18.5204,
+     p_lng: 73.8567,
+     p_limit: 5,
    });
    ```
 2. Inspect every returned object's keys:

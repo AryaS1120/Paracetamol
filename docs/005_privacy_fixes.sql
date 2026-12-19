@@ -16,7 +16,7 @@ stable
 security definer
 set search_path = public
 as $$
-  select * from public.doctor_profiles where user_id = auth.uid();
+  select dp.* from public.doctor_profiles dp where dp.user_id = auth.uid();
 $$;
 
 revoke execute on function public.get_my_doctor_profile() from public, anon;
@@ -34,7 +34,7 @@ begin
   if not public.is_admin(auth.uid()) then
     raise exception 'Admins only.';
   end if;
-  return query select * from public.doctor_profiles order by created_at desc;
+  return query select dp.* from public.doctor_profiles dp order by dp.created_at desc;
 end;
 $$;
 
@@ -46,12 +46,12 @@ grant execute on function public.admin_list_doctors() to authenticated;
 drop function if exists public.search_approved_doctors(text, text, text, double precision, double precision, integer);
 
 create or replace function public.search_approved_doctors(
-  speciality text default null,
-  city text default null,
-  language text default null,
-  lat double precision default null,
-  lng double precision default null,
-  "limit" integer default 5
+  p_speciality text default null,
+  p_city text default null,
+  p_language text default null,
+  p_lat double precision default null,
+  p_lng double precision default null,
+  p_limit integer default 5
 )
 returns table (
   name text,
@@ -67,12 +67,12 @@ security definer
 set search_path = public
 as $$
 declare
-  v_speciality text := nullif(trim(coalesce(search_approved_doctors.speciality, '')), '');
-  v_city text := nullif(trim(coalesce(search_approved_doctors.city, '')), '');
-  v_language text := nullif(trim(coalesce(search_approved_doctors.language, '')), '');
-  v_lat double precision := search_approved_doctors.lat;
-  v_lng double precision := search_approved_doctors.lng;
-  v_limit integer := least(greatest(coalesce(search_approved_doctors."limit", 5), 1), 20);
+  v_speciality text := nullif(trim(coalesce(p_speciality, '')), '');
+  v_city text := nullif(trim(coalesce(p_city, '')), '');
+  v_language text := nullif(trim(coalesce(p_language, '')), '');
+  v_lat double precision := p_lat;
+  v_lng double precision := p_lng;
+  v_limit integer := least(greatest(coalesce(p_limit, 5), 1), 20);
 begin
   if v_lat is not null and (v_lat < -90 or v_lat > 90) then
     v_lat := null;

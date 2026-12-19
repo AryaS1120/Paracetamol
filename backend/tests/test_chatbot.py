@@ -720,3 +720,57 @@ def test_cb36_registration_number_never_appears_and_coordinates_never_sent_to_ai
     assert str(lng_val) not in str(received_by_ai[0])
     assert str(lat_val) not in raw
     assert str(lng_val) not in raw
+
+
+def test_supabase_rpc_caller_sends_p_prefixed_parameters(monkeypatch: pytest.MonkeyPatch):
+    """Verify call_supabase_search_approved_doctors sends p_speciality..p_limit keys."""
+    import httpx
+    from app.doctor_search import DoctorSearchParams, call_supabase_search_approved_doctors
+
+    captured: dict[str, object] = {}
+
+    class _FakeResponse:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self):
+            return []
+
+    class _FakeClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, headers=None, json=None):
+            captured["url"] = url
+            captured["json"] = json
+            return _FakeResponse()
+
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test")
+    monkeypatch.setattr(httpx, "Client", _FakeClient)
+
+    call_supabase_search_approved_doctors(
+        DoctorSearchParams(
+            speciality="Cardiologist",
+            city="Pune",
+            language="Marathi",
+            lat=18.52,
+            lng=73.85,
+            limit=5,
+        )
+    )
+    assert captured["url"] == "https://example.supabase.co/rest/v1/rpc/search_approved_doctors"
+    assert captured["json"] == {
+        "p_speciality": "Cardiologist",
+        "p_city": "Pune",
+        "p_language": "Marathi",
+        "p_lat": 18.52,
+        "p_lng": 73.85,
+        "p_limit": 5,
+    }

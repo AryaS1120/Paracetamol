@@ -250,3 +250,9 @@
   - Only explicit public columns (`user_id, full_name, speciality, city, languages, consultation_mode, status`) are queried on `doctor_profiles` when resolving a signed-in patient's share request target or labelling their sent requests, and `.select('user_id,status')` on admin approve/reject updates.
   - Private doctor columns are read only by the signed-in doctor via `supabase.rpc('get_my_doctor_profile')` (`DoctorDashboardPage.tsx`) and by admins via `supabase.rpc('admin_list_doctors')` (`AdminPage.tsx`).
 - Verified with `npm run build` (`tsc -b && vite build`, **0 errors**) and `pytest` (**32 / 32 passed**).
+
+### SQL Bug Fix: `search_approved_doctors` Parameter Name Clash (`42P13`) (Done)
+- Renamed all input parameters of `public.search_approved_doctors` in both `supabase/migrations/004_phase5b2b_doctor_location_and_search.sql` and `docs/005_privacy_fixes.sql` to `p_speciality`, `p_city`, `p_language`, `p_lat`, `p_lng`, `p_limit` while keeping `RETURNS TABLE (name, speciality, city, languages, consultation_mode, distance_km)` unchanged and all column references qualified (`dp.*`, `c.*`).
+- Audited every other function in `004` and `005` (`handle_new_user`, `get_my_doctor_profile`, `admin_list_doctors`) for parameter/column clashes and qualified `dp.user_id` / `dp.created_at` in `005`.
+- Updated all callers and docs to use the `p_`-prefixed parameter names: `frontend/src/pages/DoctorsPage.tsx`, `backend/app/doctor_search.py`, `backend/tests/test_chatbot.py` (added RPC payload unit test), and `docs/RLS_TEST_PLAN_5A2.md`.
+- Verified with `npm run build` (`tsc -b && vite build`, **0 errors**) and `pytest` (**33 / 33 passed**).

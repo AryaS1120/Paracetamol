@@ -120,12 +120,12 @@ def call_supabase_search_approved_doctors(
 
     url = f"{supabase_url}/rest/v1/rpc/search_approved_doctors"
     body: dict[str, Any] = {
-        "speciality": params.speciality,
-        "city": params.city,
-        "language": params.language,
-        "lat": params.lat,
-        "lng": params.lng,
-        "limit": params.limit,
+        "p_speciality": params.speciality,
+        "p_city": params.city,
+        "p_language": params.language,
+        "p_lat": params.lat,
+        "p_lng": params.lng,
+        "p_limit": params.limit,
     }
 
     with httpx.Client(timeout=timeout_seconds) as client:

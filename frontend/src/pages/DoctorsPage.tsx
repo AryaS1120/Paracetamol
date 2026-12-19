@@ -72,12 +72,12 @@ export function DoctorsPage() {
 
     // Directory and search ALWAYS use the 004 public search RPC — never a direct doctor_profiles table read
     const { data: docRows, error: docErr } = await supabase.rpc('search_approved_doctors', {
-      speciality: specialityQuery.trim() || null,
-      city: cityQuery.trim() || null,
-      language: languageQuery.trim() || null,
-      lat: null,
-      lng: null,
-      limit: 20,
+      p_speciality: specialityQuery.trim() || null,
+      p_city: cityQuery.trim() || null,
+      p_language: languageQuery.trim() || null,
+      p_lat: null,
+      p_lng: null,
+      p_limit: 20,
     });
 
     if (docErr) {
