@@ -256,3 +256,10 @@
 - Audited every other function in `004` and `005` (`handle_new_user`, `get_my_doctor_profile`, `admin_list_doctors`) for parameter/column clashes and qualified `dp.user_id` / `dp.created_at` in `005`.
 - Updated all callers and docs to use the `p_`-prefixed parameter names: `frontend/src/pages/DoctorsPage.tsx`, `backend/app/doctor_search.py`, `backend/tests/test_chatbot.py` (added RPC payload unit test), and `docs/RLS_TEST_PLAN_5A2.md`.
 - Verified with `npm run build` (`tsc -b && vite build`, **0 errors**) and `pytest` (**33 / 33 passed**).
+
+### Migration `006_grants.sql`: Least-Privilege Table & Function Grants (Done)
+- Wrote `supabase/migrations/006_grants.sql` (SQL file only, not executed against Supabase):
+  - Revoked `ALL` table privileges from `public` and `anon` (zero table grants for `anon`) and explicitly revoked `TRUNCATE`, `TRIGGER`, and `REFERENCES` from `anon` and `authenticated` on all 11 public tables (`TRUNCATE` bypasses RLS).
+  - Granted least-privilege DML to `authenticated` matching each table's RLS policies (never `GRANT ALL`), preserving `005` column-level `SELECT` on `doctor_profiles`.
+  - Granted `EXECUTE` to `authenticated` on `is_admin`, `is_caregiver`, `get_my_doctor_profile`, `admin_list_doctors`, `accept_family_invite` (handling both 4-arg and 5-arg signatures), and to `anon, authenticated` on `search_approved_doctors`; explicitly revoked `public, anon` execute on `admin_list_doctors` and `get_my_doctor_profile`.
+  - Re-asserted `ENABLE ROW LEVEL SECURITY` on all 11 tables without weakening any policy.
