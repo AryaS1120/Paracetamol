@@ -9,6 +9,7 @@ import {
 } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { clearOfflineSnapshot } from '../lib/remindersAndOffline';
 
 export type PublicUserRole = 'patient' | 'caregiver' | 'doctor';
 export type UserRole = PublicUserRole | 'admin';
@@ -356,6 +357,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const signOut = useCallback(async () => {
+    clearOfflineSnapshot();
     if (supabase) {
       await supabase.auth.signOut();
     }

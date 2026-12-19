@@ -4,6 +4,7 @@ import { BottomTabBar } from './BottomTabBar';
 import { UtilityBar } from './UtilityBar';
 import { UtilitySheets } from './UtilitySheets';
 import { ProfileSwitcherBar } from './ProfileSwitcherBar';
+import { OfflineBanner } from './OfflineBanner';
 import { useAppSettings } from '../../context/AppSettingsContext';
 
 export function AppShell() {
@@ -26,6 +27,7 @@ export function AppShell() {
         <div className="print:hidden">
           <UtilityBar />
           <ProfileSwitcherBar />
+          <OfflineBanner />
         </div>
 
         <main

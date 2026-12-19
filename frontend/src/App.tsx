@@ -25,6 +25,7 @@ import { DoctorsPage } from './pages/DoctorsPage';
 import { PrescriptionScanPage } from './pages/PrescriptionScanPage';
 import { PrivacyPage } from './pages/PrivacyPage';
 import { ReportsPage } from './pages/ReportsPage';
+import { OfflineAndRemindersPage } from './pages/OfflineAndRemindersPage';
 import { TestingPage } from './pages/TestingPage';
 
 export function App() {
@@ -53,6 +54,7 @@ export function App() {
                       <Route path="doctors" element={<DoctorsPage />} />
                       <Route path="privacy" element={<PrivacyPage />} />
                       <Route path="reports" element={<ReportsPage />} />
+                      <Route path="offline" element={<OfflineAndRemindersPage />} />
                       <Route path="testing" element={<TestingPage />} />
                       <Route path="all" element={<AllPage />} />
                     </Route>

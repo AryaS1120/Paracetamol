@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Download, Eye, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
+import { clearOfflineSnapshot } from '../lib/remindersAndOffline';
 
 interface DoctorAccessLogRow {
   log_id: string;
@@ -98,6 +99,7 @@ export function PrivacyPage() {
       return;
     }
 
+    clearOfflineSnapshot();
     setDeleteConfirmText('');
     await signOut();
     setDeleting(false);

@@ -21,6 +21,34 @@ interface SafetyCheckContextValue {
 
 const SafetyCheckContext = createContext<SafetyCheckContextValue | null>(null);
 
+function buildOfflineGreySafetyResult(medicines: string[]): SafetyCheckResponse {
+  return {
+    status: 'grey',
+    message: 'Offline — safety check unavailable',
+    backendReachable: false,
+    reasons: [
+      {
+        type: 'unknown',
+        severity: 'grey',
+        title: 'Offline — safety check could not run',
+        what: 'Your device is currently offline, so Paracetamol cannot check these medicines right now.',
+        why: 'Paracetamol never shows an older cached safety result as current.',
+        what_to_do:
+          'Reconnect to the internet to run a fresh fixed-rule safety check, or ask a doctor or pharmacist.',
+        medicines,
+        source_link: '',
+        verified: false,
+      },
+    ],
+    resolved_medicines: medicines.map((name) => ({
+      input_name: name,
+      ingredient: null,
+      known: false,
+      confirmed: true,
+    })),
+  };
+}
+
 export function SafetyCheckProvider({ children }: { children: ReactNode }) {
   const { activeProfile } = useDemoFamily();
   const [result, setResult] = useState<SafetyCheckResponse | null>(null);
@@ -31,8 +59,15 @@ export function SafetyCheckProvider({ children }: { children: ReactNode }) {
 
   const runCheck = useCallback(
     async (signal?: AbortSignal) => {
-      setIsLoading(true);
       const medNames = activeProfile.medicines.map((m) => m.name);
+      // Never show a stale safety result when offline — immediately switch to Grey
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setResult(buildOfflineGreySafetyResult(medNames));
+        setIsLoading(false);
+        return;
+      }
+
+      setIsLoading(true);
       const response = await checkMedicinesSafety(
         medNames,
         activeProfile.allergies,
@@ -50,8 +85,24 @@ export function SafetyCheckProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const controller = new AbortController();
     void runCheck(controller.signal);
-    return () => controller.abort();
-  }, [runCheck]);
+
+    const handleOffline = () => {
+      const medNames = activeProfile.medicines.map((m) => m.name);
+      setResult(buildOfflineGreySafetyResult(medNames));
+      setIsLoading(false);
+    };
+    const handleOnline = () => {
+      void runCheck();
+    };
+
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      controller.abort();
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [runCheck, activeProfile.medicines]);
 
   const refreshCheck = useCallback(async () => {
     await runCheck();

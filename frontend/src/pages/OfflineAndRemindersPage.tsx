@@ -1,0 +1,538 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  Bell,
+  BellOff,
+  MessageCircle,
+  MessageSquare,
+  RefreshCw,
+  ShieldAlert,
+  Trash2,
+  Wifi,
+  WifiOff,
+} from 'lucide-react';
+import { useDemoFamily } from '../context/DemoFamilyContext';
+import { useDoseLogs } from '../context/DoseLogContext';
+import {
+  NOTIFICATION_PREF_STORAGE_KEY,
+  buildCaregiverMessage,
+  buildOfflineSnapshot,
+  buildSmsUrl,
+  buildWhatsAppUrl,
+  clearOfflineSnapshot,
+  formatSnapshotTimestamp,
+  getBrowserNotificationState,
+  readOfflineSnapshot,
+  saveOfflineSnapshot,
+  type BrowserNotificationState,
+  type OfflineSnapshot,
+} from '../lib/remindersAndOffline';
+
+export function OfflineAndRemindersPage() {
+  const { activeProfile, isSignedInMode } = useDemoFamily();
+  const { todayDateKey, getTodayStatesForProfile } = useDoseLogs();
+  const isDemo = !isSignedInMode;
+
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
+  );
+  const [notifState, setNotifState] = useState<BrowserNotificationState>(() =>
+    getBrowserNotificationState(),
+  );
+  const [notifEnabled, setNotifEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(NOTIFICATION_PREF_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [notifFeedback, setNotifFeedback] = useState<string | null>(null);
+
+  const [caregiverPhone, setCaregiverPhone] = useState<string>(
+    activeProfile.emergencyContactPhone || '',
+  );
+  const [snapshot, setSnapshot] = useState<OfflineSnapshot | null>(() => readOfflineSnapshot());
+
+  useEffect(() => {
+    setCaregiverPhone(activeProfile.emergencyContactPhone || '');
+  }, [activeProfile.id, activeProfile.emergencyContactPhone]);
+
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  const todayStates = useMemo(
+    () => getTodayStatesForProfile(activeProfile.id),
+    [getTodayStatesForProfile, activeProfile.id],
+  );
+
+  // Refresh local snapshot display whenever profile/doses update while online
+  useEffect(() => {
+    if (!isOnline) {
+      setSnapshot(readOfflineSnapshot());
+      return;
+    }
+    const fresh = buildOfflineSnapshot({
+      profile: activeProfile,
+      todayDateKey,
+      todayStates,
+      isDemo,
+    });
+    saveOfflineSnapshot(fresh);
+    setSnapshot(fresh);
+  }, [isOnline, activeProfile, todayDateKey, todayStates, isDemo]);
+
+  const missedDoses = useMemo(
+    () =>
+      todayStates
+        .filter((s) => s.status === 'missed')
+        .map((s) => ({
+          medicineName: s.dose.medicineName,
+          timeLabel: s.dose.timeLabel,
+        })),
+    [todayStates],
+  );
+
+  const nextPendingDose = useMemo(() => {
+    const next = todayStates.find((s) => s.status === 'pending' || s.status === 'snoozed');
+    if (!next) return null;
+    return {
+      medicineName: next.dose.medicineName,
+      timeLabel: next.dose.timeLabel,
+      foodInstruction: next.dose.foodInstruction,
+    };
+  }, [todayStates]);
+
+  const prewrittenMessage = useMemo(
+    () =>
+      buildCaregiverMessage({
+        patientName: activeProfile.fullName,
+        isDemo,
+        missedDoses,
+        nextDose: nextPendingDose,
+      }),
+    [activeProfile.fullName, isDemo, missedDoses, nextPendingDose],
+  );
+
+  const whatsappHref = useMemo(
+    () => buildWhatsAppUrl(caregiverPhone, prewrittenMessage),
+    [caregiverPhone, prewrittenMessage],
+  );
+
+  const smsHref = useMemo(
+    () => buildSmsUrl(caregiverPhone, prewrittenMessage),
+    [caregiverPhone, prewrittenMessage],
+  );
+
+  const handleEnableNotifications = async () => {
+    setNotifFeedback(null);
+    if (typeof Notification === 'undefined') {
+      setNotifState('unsupported');
+      setNotifFeedback(
+        'This browser does not support web notifications. Use the Calendar (.ics) export on Reports for native phone alarms.',
+      );
+      return;
+    }
+
+    try {
+      const permission = await Notification.requestPermission();
+      setNotifState(permission);
+      if (permission === 'granted') {
+        try {
+          localStorage.setItem(NOTIFICATION_PREF_STORAGE_KEY, 'true');
+        } catch {
+          // Ignore
+        }
+        setNotifEnabled(true);
+        setNotifFeedback(
+          'Dose notifications are turned on while this app stays open. Try the test button below.',
+        );
+      } else if (permission === 'denied') {
+        setNotifEnabled(false);
+        setNotifFeedback(
+          'Notifications were blocked by the browser. You can change this in your browser site settings anytime.',
+        );
+      } else {
+        setNotifFeedback('Permission was dismissed. No notifications will be shown.');
+      }
+    } catch {
+      setNotifFeedback('Could not request notification permission in this browser.');
+    }
+  };
+
+  const handleDisableNotifications = () => {
+    try {
+      localStorage.setItem(NOTIFICATION_PREF_STORAGE_KEY, 'false');
+    } catch {
+      // Ignore
+    }
+    setNotifEnabled(false);
+    setNotifFeedback('In-app dose notifications paused.');
+  };
+
+  const handleSendTestNotification = () => {
+    setNotifFeedback(null);
+    if (typeof Notification === 'undefined') {
+      setNotifFeedback('This browser does not support web notifications.');
+      return;
+    }
+    if (Notification.permission !== 'granted') {
+      setNotifFeedback('Enable dose notifications first, then press Send test notification.');
+      return;
+    }
+    try {
+      const sampleMed = nextPendingDose?.medicineName || activeProfile.medicines[0]?.name || 'Dolo 650';
+      const demoPrefix = isDemo ? '[Demo data] ' : '';
+      new Notification(`${demoPrefix}Paracetamol test reminder`, {
+        body: `${activeProfile.shortName}: Time for ${sampleMed}. Information only, not medical advice.`,
+        tag: 'paracetamol-test-reminder',
+      });
+      setNotifFeedback('Test notification sent. Check your device notification area.');
+    } catch {
+      setNotifFeedback(
+        'Your browser blocked creating a direct notification. On iPhone, add Paracetamol to your Home Screen first.',
+      );
+    }
+  };
+
+  const handleRefreshSnapshot = () => {
+    const fresh = buildOfflineSnapshot({
+      profile: activeProfile,
+      todayDateKey,
+      todayStates,
+      isDemo,
+    });
+    saveOfflineSnapshot(fresh);
+    setSnapshot(fresh);
+  };
+
+  const handleClearSnapshot = () => {
+    clearOfflineSnapshot();
+    setSnapshot(null);
+    setNotifEnabled(false);
+  };
+
+  return (
+    <div className="space-y-8">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="type-display text-ink">Reminders and offline</h1>
+            {isDemo && (
+              <span className="rounded-full border border-border-subtle bg-subtle px-3.5 py-1 type-caption font-bold text-muted">
+                Demo data
+              </span>
+            )}
+          </div>
+          <p className="max-w-[60ch] type-body text-muted">
+            Turn on browser dose reminders, message your caregiver using your own phone app, and
+            keep today&apos;s schedule and emergency card available offline.
+          </p>
+        </div>
+
+        <span
+          className={[
+            'inline-flex items-center gap-2 rounded-full border px-4 py-2 type-caption font-bold',
+            isOnline
+              ? 'border-safe-fg/30 bg-safe-bg text-safe-fg'
+              : 'border-caution-fg/35 bg-caution-bg text-caution-fg',
+          ].join(' ')}
+        >
+          {isOnline ? (
+            <>
+              <Wifi className="h-4 w-4" aria-hidden="true" />
+              <span>Online</span>
+            </>
+          ) : (
+            <>
+              <WifiOff className="h-4 w-4" aria-hidden="true" />
+              <span>Offline</span>
+            </>
+          )}
+        </span>
+      </div>
+
+      {/* ================================================================= */}
+      {/* 1. Browser Notifications (plain explanation BEFORE asking)        */}
+      {/* ================================================================= */}
+      <section
+        aria-labelledby="notifications-heading"
+        className="rounded-[28px] border border-border-subtle bg-card p-6 sm:p-8 space-y-5"
+      >
+        <div className="space-y-2">
+          <div className="flex items-center gap-2 type-caption font-bold text-primary">
+            <Bell className="h-4 w-4" aria-hidden="true" />
+            <span>Browser dose notifications</span>
+          </div>
+          <h2 id="notifications-heading" className="type-heading text-ink">
+            Gentle reminders when a dose is due
+          </h2>
+          <p className="max-w-[62ch] type-body text-ink">
+            Before we ask your browser for permission: Paracetamol uses local browser notifications
+            to remind you when a scheduled dose is due while this tab is open. No notification
+            server or push account is used.
+          </p>
+          <p className="max-w-[62ch] rounded-[16px] border border-border-subtle bg-canvas p-4 type-caption text-muted">
+            <strong>Honest limit:</strong> If you completely close your browser, web timers stop. On
+            iPhone Safari, notifications require adding Paracetamol to your Home Screen (iOS 16.4+)
+            and do not wake a closed app. For reliable phone alarms even when closed, download the{' '}
+            <Link to="/app/reports#calendar-export" className="font-bold text-primary underline">
+              .ics calendar schedule
+            </Link>
+            .
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          {notifState === 'granted' && notifEnabled ? (
+            <button
+              type="button"
+              onClick={handleDisableNotifications}
+              className="inline-flex min-h-[52px] items-center gap-2 rounded-full border border-border-subtle bg-canvas px-5 type-body font-bold text-ink hover:bg-subtle"
+            >
+              <BellOff className="h-5 w-5" aria-hidden="true" />
+              <span>Pause dose notifications</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void handleEnableNotifications()}
+              disabled={notifState === 'unsupported'}
+              className="inline-flex min-h-[56px] items-center gap-2 rounded-full bg-primary px-6 type-body font-bold text-on-primary hover:bg-primary-hover disabled:opacity-50"
+            >
+              <Bell className="h-5 w-5" aria-hidden="true" />
+              <span>Enable dose notifications</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleSendTestNotification}
+            className="inline-flex min-h-[52px] items-center justify-center rounded-full border border-border-subtle bg-canvas px-5 type-body font-bold text-ink hover:bg-subtle"
+          >
+            Send test notification
+          </button>
+
+          <span className="type-caption text-muted">
+            Permission status: <strong className="capitalize text-ink">{notifState}</strong>
+          </span>
+        </div>
+
+        {notifFeedback && (
+          <p
+            role="status"
+            aria-live="polite"
+            className="rounded-[16px] border border-border-subtle bg-subtle px-4 py-3 type-caption font-bold text-ink"
+          >
+            {notifFeedback}
+          </p>
+        )}
+      </section>
+
+      {/* ================================================================= */}
+      {/* 2. Caregiver WhatsApp (wa.me) & SMS (sms:) links                  */}
+      {/* ================================================================= */}
+      <section
+        aria-labelledby="caregiver-msg-heading"
+        className="rounded-[28px] border border-border-subtle bg-card p-6 sm:p-8 space-y-5"
+      >
+        <div>
+          <h2 id="caregiver-msg-heading" className="type-heading text-ink">
+            Message caregiver using your own app
+          </h2>
+          <p className="mt-1 max-w-[62ch] type-caption text-muted">
+            Opens WhatsApp or your phone&apos;s SMS app with a ready-to-send message. Paracetamol
+            does not use any third-party messaging service and sends nothing automatically.
+          </p>
+        </div>
+
+        <div className="max-w-md space-y-1.5">
+          <label htmlFor="caregiver-phone-input" className="block type-caption font-bold text-ink">
+            Caregiver phone number
+          </label>
+          <input
+            id="caregiver-phone-input"
+            type="tel"
+            value={caregiverPhone}
+            onChange={(e) => setCaregiverPhone(e.target.value)}
+            placeholder="+91 98220 00001"
+            className="min-h-[48px] w-full rounded-[16px] border border-border-subtle bg-canvas px-4 type-body text-ink"
+          />
+        </div>
+
+        <div className="rounded-[18px] border border-border-subtle bg-canvas p-4 space-y-1">
+          <p className="type-caption font-bold text-muted">Prewritten message preview</p>
+          <p className="type-body text-ink">{prewrittenMessage}</p>
+        </div>
+
+        <div className="flex flex-wrap gap-3">
+          <a
+            href={whatsappHref}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex min-h-[56px] items-center gap-2 rounded-full bg-primary px-6 type-body font-bold text-on-primary no-underline hover:bg-primary-hover"
+          >
+            <MessageCircle className="h-5 w-5" aria-hidden="true" />
+            <span>Open in WhatsApp</span>
+          </a>
+
+          <a
+            href={smsHref}
+            className="inline-flex min-h-[56px] items-center gap-2 rounded-full border border-border-subtle bg-canvas px-6 type-body font-bold text-ink no-underline hover:bg-subtle"
+          >
+            <MessageSquare className="h-5 w-5 text-primary" aria-hidden="true" />
+            <span>Open in SMS</span>
+          </a>
+        </div>
+      </section>
+
+      {/* ================================================================= */}
+      {/* 3. Offline Snapshot (Today's schedule + Emergency Health Card)    */}
+      {/* ================================================================= */}
+      <section
+        aria-labelledby="offline-snapshot-heading"
+        className="rounded-[28px] border border-border-subtle bg-card p-6 sm:p-8 space-y-5"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h2 id="offline-snapshot-heading" className="type-heading text-ink">
+              Saved offline snapshot
+            </h2>
+            <p className="mt-1 type-caption font-bold text-primary">
+              Last updated: {formatSnapshotTimestamp(snapshot?.updatedAt)}
+            </p>
+            <p className="mt-1 max-w-[62ch] type-caption text-muted">
+              Only the app shell, today&apos;s schedule, and your emergency health card are kept on
+              this device. Safety checks, Supabase calls, chatbot replies, and prescription scans
+              are never cached. Signing out or deleting your data clears this snapshot immediately.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {isOnline && (
+              <button
+                type="button"
+                onClick={handleRefreshSnapshot}
+                className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-4 type-caption font-bold text-ink hover:bg-subtle"
+              >
+                <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                <span>Update now</span>
+              </button>
+            )}
+            {snapshot && (
+              <button
+                type="button"
+                onClick={handleClearSnapshot}
+                className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-danger-fg/30 bg-danger-bg px-4 type-caption font-bold text-danger-fg hover:opacity-90"
+              >
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                <span>Clear snapshot</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {!snapshot ? (
+          <p className="rounded-[18px] border border-border-subtle bg-canvas p-4 type-body text-muted">
+            No offline snapshot is currently saved on this device.
+          </p>
+        ) : (
+          <div className="grid gap-5 lg:grid-cols-2">
+            {/* Saved today's schedule */}
+            <div className="rounded-[22px] border border-border-subtle bg-canvas p-5 space-y-3">
+              <h3 className="type-heading text-ink">
+                Today&apos;s schedule ({snapshot.profile.shortName})
+              </h3>
+              {snapshot.todaySchedule.length === 0 ? (
+                <p className="type-caption text-muted">No scheduled doses saved.</p>
+              ) : (
+                <ul className="space-y-2">
+                  {snapshot.todaySchedule.map((item) => (
+                    <li
+                      key={item.id}
+                      className="rounded-[14px] border border-border-subtle bg-card p-3 space-y-0.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="type-caption font-bold text-primary">
+                          {item.timeLabel}
+                        </span>
+                        <span className="type-caption font-bold capitalize text-muted">
+                          {item.status}
+                        </span>
+                      </div>
+                      <p className="type-body font-bold text-ink">{item.medicineName}</p>
+                      <p className="type-caption text-muted">{item.foodInstruction}</p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {/* Saved emergency health card */}
+            <div className="rounded-[22px] border border-danger-fg/30 bg-canvas p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="flex items-center gap-1.5 type-heading text-danger-fg">
+                  <ShieldAlert className="h-5 w-5" aria-hidden="true" />
+                  <span>Emergency health card</span>
+                </h3>
+                <Link to="/app/card" className="type-caption font-bold text-primary underline">
+                  Full card
+                </Link>
+              </div>
+
+              <dl className="space-y-2 type-caption text-ink">
+                <div>
+                  <dt className="font-bold text-muted">Patient</dt>
+                  <dd>
+                    {snapshot.profile.fullName}
+                    {snapshot.profile.bloodGroup ? ` · Blood ${snapshot.profile.bloodGroup}` : ''}
+                    {snapshot.profile.weightKg ? ` · ${snapshot.profile.weightKg}` : ''}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-bold text-danger-fg">Allergies</dt>
+                  <dd>
+                    {snapshot.profile.allergies.length > 0
+                      ? snapshot.profile.allergies.join(', ')
+                      : 'None recorded'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-bold text-muted">Conditions</dt>
+                  <dd>
+                    {snapshot.profile.conditions.length > 0
+                      ? snapshot.profile.conditions.join(', ')
+                      : 'None recorded'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-bold text-muted">Medicines</dt>
+                  <dd>
+                    {snapshot.profile.currentMedicines.length > 0
+                      ? snapshot.profile.currentMedicines.join('; ')
+                      : 'None listed'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-bold text-muted">Emergency contact</dt>
+                  <dd>
+                    {snapshot.profile.emergencyContactName
+                      ? `${snapshot.profile.emergencyContactName} (${snapshot.profile.emergencyContactRelation}) — ${snapshot.profile.emergencyContactPhone}`
+                      : 'Not set'}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

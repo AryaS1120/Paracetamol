@@ -209,9 +209,11 @@ const FEATURE_TILES: FeatureTile[] = [
   {
     id: 'offline',
     group: 'about',
-    title: 'Offline access',
-    description: "Keep today's schedule and emergency card available without internet.",
-    status: 'later',
+    title: 'Reminders and offline',
+    description:
+      'Browser dose notifications, WhatsApp/SMS caregiver links, and offline schedule and emergency card.',
+    to: '/app/offline',
+    status: 'ready',
   },
 ];
 
