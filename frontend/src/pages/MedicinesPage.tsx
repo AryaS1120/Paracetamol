@@ -63,12 +63,22 @@ export function MedicinesPage() {
           </p>
         </div>
 
-        <Link
-          to="/app/safety"
-          className="inline-flex min-h-[56px] items-center justify-center rounded-full bg-primary px-6 type-body font-bold text-on-primary no-underline hover:bg-primary-hover"
-        >
-          Check Safety warnings
-        </Link>
+        <div className="flex flex-wrap gap-2.5">
+          {!activeProfile.isChildManaged && (
+            <Link
+              to="/app/scan"
+              className="inline-flex min-h-[56px] items-center justify-center rounded-full border border-border-subtle bg-card px-6 type-body font-bold text-ink no-underline hover:bg-subtle"
+            >
+              Scan a prescription
+            </Link>
+          )}
+          <Link
+            to="/app/safety"
+            className="inline-flex min-h-[56px] items-center justify-center rounded-full bg-primary px-6 type-body font-bold text-on-primary no-underline hover:bg-primary-hover"
+          >
+            Check Safety warnings
+          </Link>
+        </div>
       </div>
 
       {/* Add medicine by typing with confirm step */}

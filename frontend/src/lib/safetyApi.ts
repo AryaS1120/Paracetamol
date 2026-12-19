@@ -148,3 +148,107 @@ export async function lookupMedicineIngredient(
     backendReachable: result.backendReachable,
   };
 }
+
+export const SCAN_MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
+export const SCAN_ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png'] as const;
+export const SCAN_FAILURE_MESSAGE = 'We could not read this. Please type the medicine';
+
+export interface ScannedField {
+  value: string;
+  confidence: number;
+  low_confidence: boolean;
+}
+
+export interface ScannedMedicineItem {
+  medicine_name: ScannedField;
+  strength: ScannedField;
+  timing: ScannedField;
+  food_instruction: ScannedField;
+  needs_review: boolean;
+}
+
+export interface ScanPrescriptionResponse {
+  ok: boolean;
+  error: string | null;
+  low_confidence_threshold: number;
+  items: ScannedMedicineItem[];
+  note: string;
+}
+
+export async function scanPrescriptionFile(file: File): Promise<ScanPrescriptionResponse> {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 30000);
+
+  try {
+    const response = await fetch(`${API_BASE_URL}/scan-prescription`, {
+      method: 'POST',
+      body: formData,
+      signal: controller.signal,
+    });
+
+    if (response.status === 400 || response.status === 413 || response.status === 429) {
+      let detail = SCAN_FAILURE_MESSAGE;
+      try {
+        const body = (await response.json()) as { detail?: string };
+        if (typeof body.detail === 'string' && body.detail.trim()) {
+          detail = body.detail.trim();
+        }
+      } catch {
+        // Keep fallback
+      }
+      return {
+        ok: false,
+        error: detail,
+        low_confidence_threshold: 0.75,
+        items: [],
+        note: '',
+      };
+    }
+
+    if (!response.ok) {
+      return {
+        ok: false,
+        error: SCAN_FAILURE_MESSAGE,
+        low_confidence_threshold: 0.75,
+        items: [],
+        note: '',
+      };
+    }
+
+    const data = (await response.json()) as ScanPrescriptionResponse;
+    if (!data || typeof data.ok !== 'boolean' || !Array.isArray(data.items)) {
+      return {
+        ok: false,
+        error: SCAN_FAILURE_MESSAGE,
+        low_confidence_threshold: 0.75,
+        items: [],
+        note: '',
+      };
+    }
+
+    if (!data.ok || data.items.length === 0) {
+      return {
+        ok: false,
+        error: data.error || SCAN_FAILURE_MESSAGE,
+        low_confidence_threshold: data.low_confidence_threshold ?? 0.75,
+        items: [],
+        note: '',
+      };
+    }
+
+    return data;
+  } catch {
+    return {
+      ok: false,
+      error: SCAN_FAILURE_MESSAGE,
+      low_confidence_threshold: 0.75,
+      items: [],
+      note: '',
+    };
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+}

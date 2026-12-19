@@ -22,6 +22,7 @@ import { MedicinesPage } from './pages/MedicinesPage';
 import { SafetyPage } from './pages/SafetyPage';
 import { FamilyPage } from './pages/FamilyPage';
 import { DoctorsPage } from './pages/DoctorsPage';
+import { PrescriptionScanPage } from './pages/PrescriptionScanPage';
 import { TestingPage } from './pages/TestingPage';
 
 export function App() {
@@ -44,6 +45,7 @@ export function App() {
                       <Route path="profile" element={<HealthProfilePage />} />
                       <Route path="card" element={<EmergencyCardPage />} />
                       <Route path="medicines" element={<MedicinesPage />} />
+                      <Route path="scan" element={<PrescriptionScanPage />} />
                       <Route path="safety" element={<SafetyPage />} />
                       <Route path="family" element={<FamilyPage />} />
                       <Route path="doctors" element={<DoctorsPage />} />

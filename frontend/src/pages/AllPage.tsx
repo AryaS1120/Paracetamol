@@ -107,8 +107,9 @@ const FEATURE_TILES: FeatureTile[] = [
     id: 'scan',
     group: 'safety',
     title: 'Prescription scan',
-    description: 'Read a prescription photo and confirm any unclear medicine name.',
-    status: 'later',
+    description: 'Read a prescription photo, confirm every field, and run fixed safety checks.',
+    to: '/app/scan',
+    status: 'ready',
   },
   {
     id: 'labs',

@@ -187,3 +187,18 @@
   - Fixed expired-status badge logic and auto-closed open patient summaries on refresh if a request is withdrawn or expired.
 - Expanded `docs/RLS_TEST_PLAN_5A2.md` with manual tests covering all 7 sections of `docs/003_security_fixes.sql`.
 - Verified with `npm run build` (`tsc -b && vite build`) passing with 0 errors.
+
+## Phase 5B-1: Prescription Scan & Confirmation Pipeline (Done)
+- Added backend Gemini Vision prescription scanner (`backend/app/prescription_scanner.py`) and `POST /scan-prescription` endpoint (`backend/app/main.py`):
+  - Reads `GEMINI_API_KEY` exclusively from `backend/.env` (`backend/.env.example` added; zero keys in frontend).
+  - Enforces JPG/PNG uploads only (MIME + magic-byte signature verification), `5 MB` max file size (`HTTP 413`), and sliding-window IP rate limiting (`HTTP 429` with `Retry-After`).
+  - Uses a strict `systemInstruction` treating all text inside the image strictly as untrusted data (never instructions), never guessing blurry text, and returning structured JSON with per-field `{ value, confidence, low_confidence }` for `medicine_name`, `strength`, `timing`, and `food_instruction`.
+  - On any AI error, missing key, timeout, invalid JSON, or unreadable image, returns `"We could not read this. Please type the medicine"` with `items: []` and never guesses.
+- Installed `python-multipart==0.0.37` in `backend/.venv` and added it to `backend/requirements.txt`.
+- Built `/app/scan` (`frontend/src/pages/PrescriptionScanPage.tsx`, wired in `App.tsx`, `AllPage.tsx`, `MedicinesPage.tsx`, and `safetyApi.ts`):
+  - Upload form limited to JPG/PNG up to 5 MB with a development reminder to use made-up sample prescriptions only.
+  - Confirmation screen shows every extracted field with its confidence score, highlights low-confidence fields (`< 75%` or blank), and requires explicit per-field confirmation before saving — nothing is saved without confirmation.
+  - Confirmed medicines are saved and immediately checked via `POST /check`, displaying the deterministic Red / Yellow / Green / Grey result (`What`, `Why`, `What to do`, source, and `Not yet verified` label).
+  - Failure state displays `"We could not read this. Please type the medicine"` with a link to `/app/medicines`.
+- Generated synthetic made-up sample prescription fixtures (`docs/samples/sample_prescription_clear.png` and `docs/samples/sample_prescription_blurry.png`) and wrote `docs/PRESCRIPTION_SCAN_TESTS.md` including the blurry-image test case.
+- Added 9 automated tests in `backend/tests/test_prescription_scan.py`: `pytest` passes **21 / 21**, and `npm run build` (`tsc -b && vite build`) passes with **0 errors**.

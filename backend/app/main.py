@@ -1,14 +1,25 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+import os
 from typing import Literal, Union
 
-from fastapi import FastAPI
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from app.engine import MedicineInputItem, SafetyRulesEngine
 from app.evaluator import run_evaluation
+from app.prescription_scanner import (
+    MAX_UPLOAD_BYTES,
+    ScanPrescriptionResponse,
+    SlidingWindowRateLimiter,
+    UploadValidationError,
+    load_backend_env,
+    scan_prescription_image,
+)
+
+load_backend_env()
 
 
 class MedicineItemPayload(BaseModel):
@@ -50,11 +61,17 @@ class CheckResponse(BaseModel):
 
 engine = SafetyRulesEngine()
 
+scan_rate_limiter = SlidingWindowRateLimiter(
+    max_requests=int(os.environ.get("SCAN_RATE_LIMIT_MAX", "10")),
+    window_seconds=int(os.environ.get("SCAN_RATE_LIMIT_WINDOW_SECONDS", "60")),
+)
+
 app = FastAPI(
     title="Paracetamol Safety Engine",
     version="0.1.0",
     description="Deterministic CSV-backed medication safety rules engine.",
 )
+app.state.scan_extractor = None
 
 app.add_middleware(
     CORSMiddleware,
@@ -111,3 +128,31 @@ def check_medicines(payload: CheckRequest) -> CheckResponse:
             ResolvedMedicineResponse(**asdict(m)) for m in result.resolved_medicines
         ],
     )
+
+
+@app.post("/scan-prescription", response_model=ScanPrescriptionResponse)
+async def scan_prescription(
+    request: Request,
+    file: UploadFile = File(...),
+) -> ScanPrescriptionResponse:
+    client_ip = request.client.host if request.client else "unknown"
+    allowed, retry_after = scan_rate_limiter.check(client_ip)
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many prescription scans. Please wait a minute and try again.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    # Read at most MAX_UPLOAD_BYTES + 1 byte to reject oversized uploads safely
+    image_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
+    await file.close()
+
+    try:
+        return scan_prescription_image(
+            image_bytes=image_bytes,
+            declared_content_type=file.content_type,
+            extractor=getattr(app.state, "scan_extractor", None),
+        )
+    except UploadValidationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
