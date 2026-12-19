@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { UtilityBar } from '../components/layout/UtilityBar';
 import { UtilitySheets } from '../components/layout/UtilitySheets';
 import { HeroIllustration } from '../components/landing/HeroIllustration';
+import { HealthChatbotSection } from '../components/landing/HealthChatbotSection';
 import {
   AddMedicinesPreview,
   MedicineDriftAndChartBand,
@@ -191,6 +192,9 @@ export function LandingPage() {
             </div>
           </div>
         </section>
+
+        {/* Visible Landing-only health Q&A section (never mounted on /app/*) */}
+        <HealthChatbotSection />
 
         {/* How it works: 3 numbered tinted-cream cards (01 Add, 02 Check, 03 Remind) */}
         <section

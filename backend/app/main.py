@@ -6,8 +6,16 @@ from typing import Literal, Union
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from app.chatbot import (
+    ChatRequest,
+    ChatTurnResult,
+    DailyCapLimiter,
+    process_chat_turn,
+    stream_chat_turn,
+)
 from app.engine import MedicineInputItem, SafetyRulesEngine
 from app.evaluator import run_evaluation
 from app.prescription_scanner import (
@@ -66,12 +74,22 @@ scan_rate_limiter = SlidingWindowRateLimiter(
     window_seconds=int(os.environ.get("SCAN_RATE_LIMIT_WINDOW_SECONDS", "60")),
 )
 
+chat_rate_limiter = SlidingWindowRateLimiter(
+    max_requests=int(os.environ.get("CHAT_RATE_LIMIT_MAX", "15")),
+    window_seconds=int(os.environ.get("CHAT_RATE_LIMIT_WINDOW_SECONDS", "60")),
+)
+
+chat_daily_limiter = DailyCapLimiter(
+    max_per_day=int(os.environ.get("CHAT_DAILY_LIMIT", "50")),
+)
+
 app = FastAPI(
     title="Paracetamol Safety Engine",
     version="0.1.0",
     description="Deterministic CSV-backed medication safety rules engine.",
 )
 app.state.scan_extractor = None
+app.state.chat_responder = None
 
 app.add_middleware(
     CORSMiddleware,
@@ -156,3 +174,47 @@ async def scan_prescription(
         )
     except UploadValidationError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+def _enforce_chat_limits(request: Request) -> None:
+    client_ip = request.client.host if request.client else "unknown"
+    allowed, retry_after = chat_rate_limiter.check(client_ip)
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many questions right now. Please wait a minute and try again.",
+            headers={"Retry-After": str(retry_after)},
+        )
+    if not chat_daily_limiter.check(client_ip):
+        raise HTTPException(
+            status_code=429,
+            detail="Daily question limit reached for today. Please try again tomorrow or speak with a doctor or pharmacist.",
+        )
+
+
+@app.post("/chat", response_model=ChatTurnResult)
+def health_chat(request: Request, payload: ChatRequest) -> ChatTurnResult:
+    _enforce_chat_limits(request)
+    return process_chat_turn(
+        payload=payload,
+        engine=engine,
+        responder=getattr(app.state, "chat_responder", None),
+    )
+
+
+@app.post("/chat/stream")
+def health_chat_stream(request: Request, payload: ChatRequest) -> StreamingResponse:
+    _enforce_chat_limits(request)
+    result = process_chat_turn(
+        payload=payload,
+        engine=engine,
+        responder=getattr(app.state, "chat_responder", None),
+    )
+    return StreamingResponse(
+        stream_chat_turn(result),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )

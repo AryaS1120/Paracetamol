@@ -202,3 +202,17 @@
   - Failure state displays `"We could not read this. Please type the medicine"` with a link to `/app/medicines`.
 - Generated synthetic made-up sample prescription fixtures (`docs/samples/sample_prescription_clear.png` and `docs/samples/sample_prescription_blurry.png`) and wrote `docs/PRESCRIPTION_SCAN_TESTS.md` including the blurry-image test case.
 - Added 9 automated tests in `backend/tests/test_prescription_scan.py`: `pytest` passes **21 / 21**, and `npm run build` (`tsc -b && vite build`) passes with **0 errors**.
+
+## Phase 5B-2a: Front-Page Health Chatbot (Done)
+- Added shared fixed warning-sign rules in both backend (`backend/app/warning_signs.py`) and frontend (`frontend/src/lib/warningSigns.ts`) covering all 7 categories (chest pain, stroke signs, trouble breathing, heavy bleeding, fainting, severe allergic reaction, self-harm) in **English, Hindi, and Marathi**:
+  - Runs **first** before any AI call; triggers an immediate emergency banner (`112` and `108`, or a supportive message with **Tele-MANAS `14416`** and `112` for self-harm) without waiting for the AI.
+- Added streaming health chatbot backend (`backend/app/chatbot.py`, `POST /chat/stream` SSE and `POST /chat` in `backend/app/main.py`):
+  - Uses `GEMINI_API_KEY` from `backend/.env` only; enforces 500-character message cap, per-IP rate limit (`15/min`), per-IP daily cap (`50/day`), plain-language error on AI failure, and zero chat storage.
+  - Enforces non-diagnostic, non-prescribing, non-dosing, no start/stop-medicine boundaries and prompt-injection resistance, plus warm non-therapy mental health guidance.
+  - Calls the existing deterministic `SafetyRulesEngine` (`POST /check`) automatically on medicine-pair and allergy questions, returns the authoritative Red/Yellow/Green/Grey result, and prevents AI replies from contradicting it.
+  - Returns structured triage levels (`emergency`, `see_doctor_today`, `see_doctor_soon`, `general_information`).
+- Built Landing-only **"Ask a health question"** section (`frontend/src/components/landing/HealthChatbotSection.tsx`, `frontend/src/lib/chatApi.ts`, mounted exclusively on `LandingPage.tsx` with nothing added to `/app/*`):
+  - Large accessible text, English/Hindi/Marathi toggle, streaming replies, multi-turn session history kept in React state only (never stored), coloured triage pill with icon and words, inline `POST /check` card, 500-char counter, and always-visible line: `"Information only. Not medical advice. This does not replace a doctor."`
+- Added 32-case test plan and real results in `docs/CHATBOT_TESTS.md`, automated suite `backend/tests/test_chatbot.py`, and runner `backend/tests/run_chatbot_tests.py`:
+  - `run_chatbot_tests.py` (real unmocked `/chat/stream`, no `GEMINI_API_KEY`): **29 / 29** deterministic cases passed, **3 / 3** AI-powered cases returned honest plain error, **0** failures.
+  - `pytest`: **28 / 28 passed**; `npm run build` (`tsc -b && vite build`): **0 errors**.
