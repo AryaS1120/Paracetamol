@@ -112,7 +112,10 @@ def _call_gemini_medicine_info(payload: MedicineInfoRequest) -> dict[str, Any]:
     with httpx.Client(timeout=15.0) as client:
         response = client.post(
             endpoint,
-            params={"key": api_key},
+            headers={
+                "Content-Type": "application/json",
+                "x-goog-api-key": api_key,
+            },
             json=request_body,
         )
         response.raise_for_status()

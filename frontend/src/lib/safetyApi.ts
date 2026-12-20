@@ -378,9 +378,18 @@ export async function fetchMedicineInfo(
     });
 
     if (response.status === 429) {
+      let detail = 'Too many requests right now. Please wait a minute and try again.';
+      try {
+        const body = (await response.json()) as { detail?: string };
+        if (typeof body.detail === 'string' && body.detail.trim()) {
+          detail = body.detail.trim();
+        }
+      } catch {
+        // Keep default rate-limit fallback
+      }
       return {
         ...fallback,
-        error: 'Too many requests right now. Please wait a minute and try again.',
+        error: detail,
       };
     }
 

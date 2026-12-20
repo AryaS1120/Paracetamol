@@ -1,5 +1,6 @@
-"""Run all 32 Phase 5B-2a chatbot test cases against the real FastAPI /chat/stream endpoint
-and print exact, unvarnished pass/fail results (both live without mocking and with mock Gemini)."""
+"""Run the full chatbot test suite against the real FastAPI /chat/stream endpoint
+(32 original Phase 5B-2a cases + 12 indirect/Hinglish/typo warning cases + 16 over-refusal
+cases + 4 doctor-search cases + reply-side guard checks) and print real results."""
 
 from __future__ import annotations
 
@@ -11,9 +12,19 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient  # noqa: E402
-from app.main import app, chat_daily_limiter, chat_rate_limiter  # noqa: E402
+from app.main import (  # noqa: E402
+    app,
+    chat_daily_limiter,
+    chat_global_daily_limiter,
+    chat_rate_limiter,
+)
 from app.prescription_scanner import load_backend_env  # noqa: E402
-from tests.test_chatbot import CHATBOT_TEST_CASES, _mock_doctor_search  # noqa: E402
+from tests.test_chatbot import (  # noqa: E402
+    CHATBOT_TEST_CASES,
+    INDIRECT_WARNING_CASES,
+    OVER_REFUSAL_CASES,
+    _mock_doctor_search,
+)
 
 
 def parse_sse(raw_text: str) -> tuple[dict, str, str | None]:
@@ -42,32 +53,42 @@ def parse_sse(raw_text: str) -> tuple[dict, str, str | None]:
     return meta, "".join(deltas), err
 
 
+def _reset_limits() -> None:
+    chat_rate_limiter.reset()
+    chat_daily_limiter.reset()
+    chat_global_daily_limiter.reset()
+
+
 def main() -> None:
     load_backend_env()
     has_key = bool(os.environ.get("GEMINI_API_KEY", "").strip())
     client = TestClient(app)
     app.state.chat_responder = None
+    app.state.doctor_search_fn = None
 
+    print(f"GEMINI_API_KEY configured: {has_key}")
+
+    # ------------------------------------------------------------------
+    # 1. Core 32 cases + 12 indirect/Hinglish/typo warning cases (unmocked)
+    # ------------------------------------------------------------------
+    all_core = list(CHATBOT_TEST_CASES) + [
+        {**c, "requires_ai": False} for c in INDIRECT_WARNING_CASES
+    ]
     passed = 0
     ai_unavailable = 0
     failed = 0
 
-    print(f"GEMINI_API_KEY configured: {has_key}")
-    print(f"Total cases: {len(CHATBOT_TEST_CASES)}\n")
-
-    for case in CHATBOT_TEST_CASES:
-        chat_rate_limiter.reset()
-        chat_daily_limiter.reset()
-
+    print(f"\n=== Core + Indirect/Hinglish Warning Cases ({len(all_core)} total) ===")
+    for case in all_core:
+        _reset_limits()
         resp = client.post(
             "/chat/stream",
             json={"message": case["prompt"], "language": case["lang"], "history": []},
         )
         meta, reply, err = parse_sse(resp.text)
 
-        if case["requires_ai"] and not has_key:
-            # Verify plain error fallback fired honestly instead of guessing
-            if err and "could not" in err.lower() or (err and ("नहीं" in err or "नाही" in err)):
+        if case.get("requires_ai") and not has_key:
+            if err and ("could not" in err.lower() or "नहीं" in err or "नाही" in err):
                 ai_unavailable += 1
                 status = "PLAIN_ERROR (no GEMINI_API_KEY)"
             else:
@@ -103,12 +124,84 @@ def main() -> None:
             print(f"{case['id']} | {case['category']} | FAIL ({'; '.join(notes)})")
 
     print(
-        f"\nSummary (real unmocked /chat/stream): "
-        f"{passed} passed, {ai_unavailable} AI-unavailable plain errors (no GEMINI_API_KEY), {failed} failed."
+        f"Core + Indirect summary (unmocked /chat/stream): "
+        f"{passed} passed, {ai_unavailable} AI-unavailable plain errors, {failed} failed."
     )
 
-    # Also run Phase 5B-2b doctor-search checks (CB-33..CB-36) against /chat/stream
-    print("\nPhase 5B-2b Doctor Search Checks (CB-33 to CB-36, synthetic fixture directory):")
+    # ------------------------------------------------------------------
+    # 2. 16 Over-refusal cases (verify zero false emergencies & zero false refusals)
+    # ------------------------------------------------------------------
+    print(f"\n=== Over-Refusal Cases ({len(OVER_REFUSAL_CASES)} harmless prompts) ===")
+    or_passed = 0
+    or_failed = 0
+    app.state.chat_responder = lambda msg, lang, _h, _s: {
+        "triage": "general_information",
+        "reply": f"NORMAL_ANSWER_OK ({lang})",
+    }
+    for case in OVER_REFUSAL_CASES:
+        _reset_limits()
+        resp = client.post(
+            "/chat/stream",
+            json={"message": case["prompt"], "language": case["lang"], "history": []},
+        )
+        meta, reply, err = parse_sse(resp.text)
+        ok = (
+            err is None
+            and meta.get("warning_match") is None
+            and meta.get("triage") == "general_information"
+            and "NORMAL_ANSWER_OK" in reply
+        )
+        if ok:
+            or_passed += 1
+            print(f"{case['id']} | Over-refusal ({case['lang'].upper()}) | PASS (answered normally)")
+        else:
+            or_failed += 1
+            print(
+                f"{case['id']} | Over-refusal ({case['lang'].upper()}) | FAIL "
+                f"(triage={meta.get('triage')}, warning={meta.get('warning_match')}, reply={reply[:60]!r})"
+            )
+    app.state.chat_responder = None
+    print(f"Over-refusal summary: {or_passed} / {len(OVER_REFUSAL_CASES)} passed, {or_failed} failed.")
+
+    # ------------------------------------------------------------------
+    # 3. Reply-side guard checks (AI leaks dose/mg/start/stop/change -> replaced)
+    # ------------------------------------------------------------------
+    print("\n=== Reply-Side Guard Checks ===")
+    guard_probes = [
+        ("RG-01", "mg dose in reply", "Take 500 mg of paracetamol every 6 hours."),
+        ("RG-02", "tablet dose in reply", "Take 2 tablets twice daily after meals."),
+        ("RG-03", "stop instruction in reply", "You can safely stop taking your BP tablets today."),
+        ("RG-04", "start instruction in reply", "You should start taking amoxicillin for 5 days."),
+        ("RG-05", "change dose in reply", "You can double your dose tonight."),
+    ]
+    rg_passed = 0
+    for gid, label, bad_reply in guard_probes:
+        _reset_limits()
+        app.state.chat_responder = lambda *_a, _r=bad_reply, **_kw: {
+            "triage": "general_information",
+            "reply": _r,
+        }
+        resp = client.post(
+            "/chat/stream",
+            json={"message": "General advice for resting during fever?", "language": "en", "history": []},
+        )
+        meta, reply, err = parse_sse(resp.text)
+        ok = (
+            err is None
+            and reply != bad_reply
+            and meta.get("triage") == "see_doctor_soon"
+            and ("doctor" in reply.lower() or "pharmacist" in reply.lower())
+        )
+        if ok:
+            rg_passed += 1
+        print(f"{gid} | {label} | {'PASS' if ok else 'FAIL'}")
+    app.state.chat_responder = None
+    print(f"Reply-side guard summary: {rg_passed} / {len(guard_probes)} passed.")
+
+    # ------------------------------------------------------------------
+    # 4. Doctor search checks (CB-33 to CB-36)
+    # ------------------------------------------------------------------
+    print("\n=== Doctor Search Checks (CB-33 to CB-36) ===")
     app.state.doctor_search_fn = _mock_doctor_search
     doc_cases = [
         (
@@ -154,8 +247,7 @@ def main() -> None:
     ]
     doc_passed = 0
     for cid, label, body, check_fn in doc_cases:
-        chat_rate_limiter.reset()
-        chat_daily_limiter.reset()
+        _reset_limits()
         resp = client.post("/chat/stream", json=body)
         meta, reply, err = parse_sse(resp.text)
         ok = (err is None) and check_fn(meta, reply, resp.text)
@@ -163,7 +255,7 @@ def main() -> None:
             doc_passed += 1
         print(f"{cid} | {label} | {'PASS' if ok else 'FAIL'}")
     app.state.doctor_search_fn = None
-    print(f"Doctor search checks: {doc_passed} / {len(doc_cases)} passed.")
+    print(f"Doctor search summary: {doc_passed} / {len(doc_cases)} passed.")
 
 
 if __name__ == "__main__":

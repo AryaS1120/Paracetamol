@@ -2,13 +2,17 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import asdict
+from datetime import datetime, timezone
 import ipaddress
 import os
+from threading import Lock
+import time
 from typing import Literal, Union
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.chatbot import (
@@ -20,6 +24,7 @@ from app.chatbot import (
 )
 from app.engine import MedicineInputItem, PatientContext, SafetyRulesEngine
 from app.evaluator import run_evaluation
+from app.logging_config import configure_safe_logging
 from app.medicine_info import (
     MedicineInfoRequest,
     MedicineInfoResponse,
@@ -33,8 +38,42 @@ from app.prescription_scanner import (
     load_backend_env,
     scan_prescription_image,
 )
+from app.warning_signs import check_warning_signs
 
 load_backend_env()
+http_logger = configure_safe_logging()
+
+GLOBAL_DAILY_CAP_MESSAGE = "We are busy, please try again tomorrow"
+
+
+class GlobalDailyCapLimiter:
+    """In-memory UTC global daily cap shared across ALL users combined.
+
+    Protects upstream Gemini API quota even if requests come from many IPs.
+    Stores only an integer count for the current UTC date — never logs or stores payloads.
+    """
+
+    def __init__(self, max_per_day: int) -> None:
+        self.max_per_day = max(0, int(max_per_day))
+        self._day_key: str = ""
+        self._count: int = 0
+        self._lock = Lock()
+
+    def check(self, day_key: str | None = None) -> bool:
+        today = day_key or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        with self._lock:
+            if self._day_key != today:
+                self._day_key = today
+                self._count = 0
+            if self._count >= self.max_per_day:
+                return False
+            self._count += 1
+            return True
+
+    def reset(self) -> None:
+        with self._lock:
+            self._day_key = ""
+            self._count = 0
 
 
 class MedicineItemPayload(BaseModel):
@@ -134,6 +173,19 @@ chat_daily_limiter = DailyCapLimiter(
 medicine_info_rate_limiter = SlidingWindowRateLimiter(
     max_requests=int(os.environ.get("MEDICINE_INFO_RATE_LIMIT_MAX", "20")),
     window_seconds=int(os.environ.get("MEDICINE_INFO_RATE_LIMIT_WINDOW_SECONDS", "60")),
+)
+
+# Global daily caps across ALL users combined (protect Gemini quota from draining)
+chat_global_daily_limiter = GlobalDailyCapLimiter(
+    max_per_day=int(os.environ.get("CHAT_GLOBAL_DAILY_LIMIT", "500")),
+)
+
+scan_global_daily_limiter = GlobalDailyCapLimiter(
+    max_per_day=int(os.environ.get("SCAN_GLOBAL_DAILY_LIMIT", "200")),
+)
+
+medicine_info_global_daily_limiter = GlobalDailyCapLimiter(
+    max_per_day=int(os.environ.get("MEDICINE_INFO_GLOBAL_DAILY_LIMIT", "500")),
 )
 
 DEFAULT_LOCALHOST_ORIGIN_REGEX = r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
@@ -259,6 +311,63 @@ app.state.medicine_info_responder = None
 configure_cors(app)
 
 
+@app.middleware("http")
+async def log_request_metadata_only(request: Request, call_next):
+    """Log ONLY method, path (no query string), status code, and latency.
+    Never logs headers, query params, request bodies, chat text, scan contents,
+    API keys, or patient health data."""
+    started = time.perf_counter()
+    response = await call_next(request)
+    duration_ms = (time.perf_counter() - started) * 1000.0
+    http_logger.info(
+        "method=%s path=%s status=%s duration_ms=%.1f",
+        request.method,
+        request.url.path,
+        response.status_code,
+        duration_ms,
+    )
+    return response
+
+
+@app.exception_handler(RequestValidationError)
+async def sanitized_validation_exception_handler(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    """Return 422 field locations WITHOUT echoing back user input (chat text or health data)."""
+    safe_errors = [
+        {
+            "loc": list(err.get("loc", ())),
+            "msg": str(err.get("msg", "Invalid input")),
+            "type": str(err.get("type", "value_error")),
+        }
+        for err in exc.errors()
+    ]
+    http_logger.warning(
+        "validation_error method=%s path=%s fields=%d",
+        request.method,
+        request.url.path,
+        len(safe_errors),
+    )
+    return JSONResponse(status_code=422, content={"detail": safe_errors})
+
+
+@app.exception_handler(Exception)
+async def sanitized_unhandled_exception_handler(
+    request: Request, exc: Exception
+) -> JSONResponse:
+    """Never log or return tracebacks, chat text, scan bytes, API keys, or health data."""
+    http_logger.error(
+        "unhandled_error method=%s path=%s exc_type=%s",
+        request.method,
+        request.url.path,
+        type(exc).__name__,
+    )
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "An internal error occurred. Please try again later."},
+    )
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
@@ -335,6 +444,11 @@ def medicine_info(
             detail="Too many medicine info requests right now. Please wait a minute and try again.",
             headers={"Retry-After": str(retry_after)},
         )
+    if not medicine_info_global_daily_limiter.check():
+        raise HTTPException(
+            status_code=429,
+            detail=GLOBAL_DAILY_CAP_MESSAGE,
+        )
 
     return get_medicine_info(
         payload=payload,
@@ -355,6 +469,11 @@ async def scan_prescription(
             detail="Too many prescription scans. Please wait a minute and try again.",
             headers={"Retry-After": str(retry_after)},
         )
+    if not scan_global_daily_limiter.check():
+        raise HTTPException(
+            status_code=429,
+            detail=GLOBAL_DAILY_CAP_MESSAGE,
+        )
 
     # Read at most MAX_UPLOAD_BYTES + 1 byte to reject oversized uploads safely
     image_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
@@ -370,7 +489,11 @@ async def scan_prescription(
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
 
-def _enforce_chat_limits(request: Request) -> None:
+def _enforce_chat_limits(request: Request, payload: ChatRequest) -> None:
+    # Emergencies & self-harm warning signs never call Gemini and are never blocked
+    # by the global Gemini daily quota cap.
+    is_emergency_warning = check_warning_signs(payload.message, payload.language) is not None
+
     client_ip = get_client_ip(request)
     allowed, retry_after = chat_rate_limiter.check(client_ip)
     if not allowed:
@@ -384,11 +507,16 @@ def _enforce_chat_limits(request: Request) -> None:
             status_code=429,
             detail="Daily question limit reached for today. Please try again tomorrow or speak with a doctor or pharmacist.",
         )
+    if not is_emergency_warning and not chat_global_daily_limiter.check():
+        raise HTTPException(
+            status_code=429,
+            detail=GLOBAL_DAILY_CAP_MESSAGE,
+        )
 
 
 @app.post("/chat", response_model=ChatTurnResult)
 def health_chat(request: Request, payload: ChatRequest) -> ChatTurnResult:
-    _enforce_chat_limits(request)
+    _enforce_chat_limits(request, payload)
     return process_chat_turn(
         payload=payload,
         engine=engine,
@@ -399,7 +527,7 @@ def health_chat(request: Request, payload: ChatRequest) -> ChatTurnResult:
 
 @app.post("/chat/stream")
 def health_chat_stream(request: Request, payload: ChatRequest) -> StreamingResponse:
-    _enforce_chat_limits(request)
+    _enforce_chat_limits(request, payload)
     result = process_chat_turn(
         payload=payload,
         engine=engine,

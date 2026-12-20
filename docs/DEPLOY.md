@@ -28,11 +28,14 @@ This guide covers deploying the **FastAPI safety backend on Render** and the **R
 | `SUPABASE_PUBLISHABLE_KEY` | **Yes** (for chatbot doctor search) | No | *(none)* | Supabase publishable (anon) key for `search_approved_doctors` RPC. Do **not** use `service_role`. |
 | `SCAN_RATE_LIMIT_MAX` | Optional | No | `10` | Max prescription scan requests per IP per window. |
 | `SCAN_RATE_LIMIT_WINDOW_SECONDS` | Optional | No | `60` | Sliding window size (seconds) for prescription scans. |
+| `SCAN_GLOBAL_DAILY_LIMIT` | Optional | No | `200` | Global UTC daily cap across **all users combined** for `/scan-prescription` (`429 "We are busy, please try again tomorrow"`). |
 | `CHAT_RATE_LIMIT_MAX` | Optional | No | `15` | Max landing chatbot requests per IP per short window. |
 | `CHAT_RATE_LIMIT_WINDOW_SECONDS` | Optional | No | `60` | Sliding window size (seconds) for chatbot requests. |
 | `CHAT_DAILY_LIMIT` | Optional | No | `50` | Max chatbot requests per IP per UTC day. |
+| `CHAT_GLOBAL_DAILY_LIMIT` | Optional | No | `500` | Global UTC daily cap across **all users combined** for `/chat` and `/chat/stream` (`429 "We are busy, please try again tomorrow"`). |
 | `MEDICINE_INFO_RATE_LIMIT_MAX` | Optional | No | `20` | Max `/medicine-info` requests per IP per window. |
 | `MEDICINE_INFO_RATE_LIMIT_WINDOW_SECONDS` | Optional | No | `60` | Sliding window size (seconds) for `/medicine-info`. |
+| `MEDICINE_INFO_GLOBAL_DAILY_LIMIT` | Optional | No | `500` | Global UTC daily cap across **all users combined** for `/medicine-info` (`429 "We are busy, please try again tomorrow"`). |
 | `TRUST_PROXY_HEADERS` | Optional | No | Auto `true` on Render (`RENDER=true`), `false` locally | Enables reading `True-Client-IP` / `CF-Connecting-IP` / `X-Forwarded-For` for per-IP rate limiting behind a reverse proxy. |
 | `TRUSTED_PROXY_HOPS` | Optional | No | `1` | Number of trusted reverse-proxy hops when falling back to `X-Forwarded-For` (reads from the right to resist spoofed headers). |
 

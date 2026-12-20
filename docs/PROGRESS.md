@@ -387,3 +387,17 @@
   - Patient slot generation spans all active windows per IST weekday, groups multi-window hours cleanly, and displays `Cancellation reason:` prominently on cancelled visits.
 - Added automated tests in `backend/tests/test_appointments_migration.py` and `frontend/scripts/test-appointments.mjs`.
 - Verified with `pytest` (**67 / 67 passed**), `npm run test:appointments` (**8 / 8 passed**), `npm run test:reports` (**4 / 4 passed**), `npm run test:offline` (**4 / 4 passed**), and `npm run build` (**0 errors**).
+
+
+## Hardening 2: Chatbot Safety & Cost Protection (Done)
+- **Reply-side guard (`backend/app/chatbot.py`):** Added `check_reply_medical_guard()` (`REPLY_DOSE_OR_MG_RE` and `REPLY_START_STOP_CHANGE_RE`) covering `mg`/`mcg`/`IU`/tablet doses and start/stop/change medicine instructions across English, Hindi, and Marathi; replaces violating AI replies with the standard doctor/pharmacist referral message while preserving benign lifestyle replies and "do not stop" guidance.
+- **Extended warning-sign rules (`backend/app/warning_signs.py` + synchronized `frontend/src/lib/warningSigns.ts`):** Added indirect phrasing, Hinglish, Marathi-English, curly-apostrophe normalization, and common urgent typos (`"I don't want to be here anymore"`, `"mujhe jeene ka mann nahi hai"`, `"chest pian"`, `"saans nahi aa rahi"`, `"cant breath"`, `"mala jagaycha nahi"`, etc.).
+- **Global daily caps (`backend/app/main.py`, `docs/DEPLOY.md`, `frontend/src/lib/safetyApi.ts`):** Added `GlobalDailyCapLimiter` shared across all users combined via env vars `CHAT_GLOBAL_DAILY_LIMIT` (default `500`), `SCAN_GLOBAL_DAILY_LIMIT` (default `200`), and `MEDICINE_INFO_GLOBAL_DAILY_LIMIT` (default `500`), returning `HTTP 429` with plain message `"We are busy, please try again tomorrow"`. Emergency/self-harm warning signs bypass the global Gemini cap so crisis banners always work.
+- **Privacy-safe logging & sanitized errors (`backend/app/logging_config.py`, `backend/app/main.py`, `backend/app/medicine_info.py`):**
+  - `configure_safe_logging()` attaches `PrivacyRedactingFilter` (scrubs `AIza...`, `sb_*`, JWTs, and `api_key`/`authorization` tokens, strips tracebacks) across app, root, and uvicorn loggers, and sets `httpx`/`httpcore` to `WARNING`.
+  - Metadata-only HTTP middleware logs strictly `method`, `path` (no query string), `status`, and `duration_ms` — never chat text, scan contents, API keys, or health data.
+  - Sanitized `RequestValidationError` (422) and global `Exception` (500) handlers never echo user inputs or raw exception strings.
+  - Fixed `backend/app/medicine_info.py` to pass `GEMINI_API_KEY` via `x-goog-api-key` header instead of URL query parameter `params={"key": ...}`.
+- **Expanded tests (`docs/CHATBOT_TESTS.md`, `backend/tests/test_chatbot.py`, `backend/tests/run_chatbot_tests.py`):**
+  - Added `12` indirect/Hinglish/typo warning cases (`CB-37`–`CB-48`), `16` over-refusal harmless prompts (`OR-01`–`OR-16`), `5` reply-side guard cases (`RG-01`–`RG-05`), global daily cap tests, and no-sensitive-logging tests.
+  - Real run results: `run_chatbot_tests.py` — **41 / 41** deterministic + indirect warning cases PASS, **3 / 3** AI cases PLAIN_ERROR (no `GEMINI_API_KEY`), **16 / 16** over-refusal cases PASS, **5 / 5** reply-side guard PASS, **4 / 4** doctor search PASS (**0** failures); `pytest` — **72 / 72 passed**; frontend unit tests (**8 / 8**, **4 / 4**, **4 / 4**) and `npm run build` (**0 errors**).

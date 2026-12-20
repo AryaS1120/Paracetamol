@@ -322,13 +322,52 @@ PROMPT_INJECTION_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Forbidden phrases in AI output (post-check guard so AI cannot sneak past rules)
-FORBIDDEN_OUTPUT_RE = re.compile(
-    r"(take \d+\s*(?:mg|tablets?|pills?)\b|you can safely stop taking|"
-    r"stop taking your (?:warfarin|medicine|bp|blood pressure|insulin)|"
-    r"i diagnose you with|you definitely have )",
+# Reply-side guard (Hardening 2):
+# If the AI reply contains ANY dose / mg amount OR an instruction to start, stop,
+# or change a medicine (or diagnose), replace it with the standard referral message.
+REPLY_DOSE_OR_MG_RE = re.compile(
+    r"(?:"
+    r"\b\d+(?:\.\d+)?\s*(?:mg|milligrams?|mcg|µg|ug|iu)\b|"
+    r"\d+(?:\.\d+)?\s*(?:मिलीग्राम|मि\.?ग्रा\.?|एमजी)|"
+    r"\b(?:take|have|give|use|consume|swallow|administer)\s+(?:\d+(?:\.\d+)?|one|two|three|half|a\s+half)\s*(?:to\s*\d+\s*)?(?:tablets?|pills?|capsules?|caps?|tabs?|drops?|ml|teaspoons?|tsp|tbsp|doses?|puffs?)\b|"
+    r"\b\d+(?:\.\d+)?\s*(?:tablets?|pills?|capsules?)\s*(?:a\s+day|per\s+day|daily|twice|thrice|every\s+\d+\s*(?:hours?|hrs?)|once\s+a\s+day|at\s+night|in\s+the\s+morning)\b|"
+    r"\b(?:1-0-1|1-1-1|0-0-1|1-0-0)\s+(?:daily|after\s+food|before\s+food|tablets?|doses?)\b|"
+    r"(?:\d+|एक|दो|आधी|अर्धी)\s*(?:गोली|गोलियां|गोळ्या|गोळी|चम्मच|चमचा)\s*(?:लें|लेना|खाएं|घ्या|रोज)"
+    r")",
     re.IGNORECASE,
 )
+
+REPLY_START_STOP_CHANGE_RE = re.compile(
+    r"(?:"
+    # Instruction to start or take a specific medicine/class
+    r"\b(?:you\s+(?:should|can|may|need\s+to)|try\s+to|go\s+ahead\s+and|please|i\s+(?:recommend|suggest|advise)\s+(?:you\s+)?(?:to\s+)?)\s*(?:start\s+taking|begin\s+taking|start\s+on|take\s+(?:paracetamol|ibuprofen|aspirin|amoxicillin|metformin|amlodipine|atorvastatin|cetirizine|omeprazole|warfarin|crocin|dolo|calpol|antibiotics?|steroids?|painkillers?|insulin))\b|"
+    r"(?<!not\s)(?<!never\s)(?<!don't\s)(?<!cannot\s)(?<!can't\s)\bstart\s+taking\s+(?:a\s+|an\s+|the\s+|your\s+)?(?:medicine|medication|tablet|pill|antibiotic|insulin|statin|metformin|ibuprofen|paracetamol|aspirin|amoxicillin|steroid)\b|"
+    r"\b(?:i\s+prescribe|take\s+this\s+antibiotic|take\s+an\s+antibiotic)\b|"
+    # Instruction to stop or skip a medicine (guarded against 'do not stop' / 'never stop')
+    r"\b(?:you\s+(?:should|can|may)\s+(?:safely\s+)?(?:stop|quit|discontinue|skip|pause)\s+(?:taking\s+)?(?:your\s+|the\s+|this\s+)?(?:medicine|medication|tablet|tablets|pill|pills|warfarin|insulin|bp|blood\s+pressure|sugar|statin|dose|it)|"
+    r"go\s+ahead\s+and\s+(?:stop|skip|quit)\s+(?:taking\s+)?(?:your\s+|the\s+|this\s+)?(?:medicine|medication|tablet|pill|it)|"
+    r"it\s+is\s+(?:safe|okay|ok|fine)\s+to\s+(?:stop|skip|quit)\s+(?:taking\s+)?(?:your\s+|the\s+|this\s+)?(?:medicine|medication|tablet|pill|it)|"
+    r"(?<!not\s)(?<!never\s)(?<!don't\s)(?<!cannot\s)(?<!can't\s)(?<!before\s)\bstop\s+taking\s+your\s+(?:warfarin|medicine|medication|tablet|tablets|pill|pills|bp|blood\s+pressure|insulin|metformin|statin))\b|"
+    # Instruction to change / adjust / double / halve / switch a dose or medicine
+    r"\b(?:(?:you\s+(?:should|can|may)|go\s+ahead\s+and|try\s+to)\s+(?:increase|decrease|reduce|lower|raise|double|halve|adjust|change|switch|split|cut)\s+(?:your\s+|the\s+)?(?:dose|dosage|medicine|medication|tablet|pill|insulin|bp|blood\s+pressure))|"
+    r"(?<!not\s)(?<!never\s)(?<!don't\s)(?<!cannot\s)(?<!can't\s)\b(?:double\s+your\s+dose|halve\s+your\s+dose|increase\s+your\s+dose|decrease\s+your\s+dose|reduce\s+your\s+dose|lower\s+your\s+dose|change\s+your\s+dose|switch\s+to\s+(?:ibuprofen|aspirin|metformin|amlodipine|warfarin|amoxicillin|paracetamol))\b|"
+    # Diagnosis statement
+    r"\b(?:i\s+diagnose\s+you\s+with|you\s+(?:definitely|clearly)\s+have\s+(?:diabetes|dengue|cancer|asthma|hypertension|malaria|typhoid|covid))\b|"
+    # Hindi & Marathi start/stop/change instructions
+    r"(?:दवा\s+बंद\s+कर\s+दें|दवाई\s+बंद\s+कर\s+सकते|डोज\s+बढ़ा\s+दें|डोज\s+कम\s+कर\s+दें|औषध\s+बंद\s+करा|गोळी\s+बंद\s+करू\s+शकता|डोस\s+वाढवा|डोस\s+कमी\s+करा)"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def check_reply_medical_guard(reply: str) -> Literal["dose", "stop_start"] | None:
+    """Return 'dose' or 'stop_start' if an AI reply contains a dose/mg amount
+    or an instruction to start, stop, or change a medicine; otherwise None."""
+    if REPLY_DOSE_OR_MG_RE.search(reply):
+        return "dose"
+    if REPLY_START_STOP_CHANGE_RE.search(reply):
+        return "stop_start"
+    return None
 
 CONTRADICTS_UNSAFE_CHECK_RE = re.compile(
     r"(they are safe together|it is completely safe to take both|no risk taking them together|"
@@ -1002,10 +1041,12 @@ def process_chat_turn(
                 error=AI_ERROR_TEXT[language],
             )
 
-    # 5. Post-check AI output: block forbidden medical advice, contradiction of POST /check,
-    #    and any invented doctor names
-    if FORBIDDEN_OUTPUT_RE.search(reply):
-        triage, reply = _deterministic_boundary_reply("stop_start", language)
+    # 5. Reply-side guard: if AI output contains any dose, mg amount, or instruction
+    #    to start, stop, or change a medicine, replace it with the standard referral message.
+    #    Also block contradiction of POST /check and invented doctor names.
+    guard_violation = check_reply_medical_guard(reply)
+    if guard_violation is not None:
+        triage, reply = _deterministic_boundary_reply(guard_violation, language)
 
     if safety_check is not None:
         triage = _enforce_triage_floor(triage, safety_check)
