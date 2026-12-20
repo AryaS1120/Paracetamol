@@ -32,16 +32,17 @@ function formatMedicineLine(med: ProfileMedicine): string {
   return med.scheduleNote ? `${med.name} — ${med.scheduleNote}` : med.name;
 }
 
-function buildEmptySignedInProfile(
+export function buildEmptySignedInProfile(
   userId: string,
   fullName: string,
   role: string,
 ): PatientProfile {
-  const shortName = fullName.trim().split(' ')[0] || 'You';
+  const cleanedName = fullName.trim();
+  const shortName = cleanedName.split(/\s+/)[0] || 'You';
   return {
     id: userId,
     shortName,
-    fullName: fullName || shortName,
+    fullName: cleanedName || 'Your profile',
     age: 0,
     roleLabel: role === 'caregiver' ? 'Caregiver' : 'Patient',
     isChildManaged: false,
@@ -81,7 +82,7 @@ export function DemoFamilyProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     const base = buildEmptySignedInProfile(
       user.id,
-      authProfile?.full_name || user.email?.split('@')[0] || 'You',
+      authProfile?.full_name ?? '',
       role || 'patient',
     );
     setSignedInProfile(base);

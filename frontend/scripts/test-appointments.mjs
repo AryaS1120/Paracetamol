@@ -22,10 +22,10 @@ async function loadTsModule(relPath) {
   return import(dataUrl);
 }
 
-test('generateBookableSlots prevents double booking (exact and overlapping) and blocks demo doctors', async () => {
+test('generateBookableSlots uses India time (IST), enforces weekly hours & slot length, prevents double booking, and blocks demo doctors', async () => {
   const mod = await loadTsModule('src/lib/appointmentsExport.ts');
 
-  // 2026-12-21 is a Monday (day_of_week = 1)
+  // 2026-12-21 is a Monday (day_of_week = 1 in IST)
   const rules = [
     {
       day_of_week: 1,
@@ -36,31 +36,44 @@ test('generateBookableSlots prevents double booking (exact and overlapping) and 
     },
   ];
 
-  // Book 10:30–11:00 exact and 11:15–11:45 overlapping (blocks both 11:00–11:30 and 11:30–12:00)
+  // Book 10:30–11:00 IST exact (05:00Z–05:30Z) and 11:15–11:45 IST overlapping (05:45Z–06:15Z)
   const bookedSlots = [
     {
-      slot_start: new Date(2026, 11, 21, 10, 30, 0).toISOString(),
-      slot_end: new Date(2026, 11, 21, 11, 0, 0).toISOString(),
+      slot_start: '2026-12-21T05:00:00.000Z',
+      slot_end: '2026-12-21T05:30:00.000Z',
     },
     {
-      slot_start: new Date(2026, 11, 21, 11, 15, 0).toISOString(),
-      slot_end: new Date(2026, 11, 21, 11, 45, 0).toISOString(),
+      slot_start: '2026-12-21T05:45:00.000Z',
+      slot_end: '2026-12-21T06:15:00.000Z',
     },
   ];
 
-  const morningBeforeOpen = new Date(2026, 11, 21, 8, 0, 0).getTime();
+  // 08:00 AM IST on 2026-12-21 == 02:30:00Z
+  const morningBeforeOpenMs = Date.parse('2026-12-21T02:30:00.000Z');
 
   const openSlots = mod.generateBookableSlots({
     dateKey: '2026-12-21',
     rules,
     bookedSlots,
     isDemo: false,
-    nowMs: morningBeforeOpen,
+    nowMs: morningBeforeOpenMs,
   });
 
-  // Only 10:00–10:30 should remain free
+  // Only 10:00–10:30 AM IST (04:30Z–05:00Z) should remain free
   assert.equal(openSlots.length, 1);
-  assert.match(openSlots[0].label, /10:00 AM/);
+  assert.equal(openSlots[0].startIso, '2026-12-21T04:30:00.000Z');
+  assert.equal(openSlots[0].endIso, '2026-12-21T05:00:00.000Z');
+  assert.match(openSlots[0].label, /10:00 AM – 10:30 AM IST/);
+
+  // Off-day (Tuesday 2026-12-22, no rule) returns []
+  const offDaySlots = mod.generateBookableSlots({
+    dateKey: '2026-12-22',
+    rules,
+    bookedSlots: [],
+    isDemo: false,
+    nowMs: morningBeforeOpenMs,
+  });
+  assert.deepEqual(offDaySlots, []);
 
   // Demo doctors MUST always yield zero bookable slots
   const demoSlots = mod.generateBookableSlots({
@@ -68,9 +81,75 @@ test('generateBookableSlots prevents double booking (exact and overlapping) and 
     rules,
     bookedSlots: [],
     isDemo: true,
-    nowMs: morningBeforeOpen,
+    nowMs: morningBeforeOpenMs,
   });
   assert.deepEqual(demoSlots, []);
+});
+
+test('booking horizon enforces 60-day limit and upcoming limit counts active future appointments', async () => {
+  const mod = await loadTsModule('src/lib/appointmentsExport.ts');
+
+  const nowMs = Date.parse('2026-12-20T04:00:00.000Z'); // 09:30 IST on Dec 20, 2026
+  const dates = mod.getUpcomingAppointmentDates(90, nowMs);
+  assert.equal(dates.length, 60);
+  assert.equal(dates[0].dateKey, '2026-12-20');
+
+  // A date 70 days ahead (2027-02-28, Sunday) must return [] even if Sunday is active
+  const rules = [
+    {
+      day_of_week: 0,
+      start_time: '10:00:00',
+      end_time: '12:00:00',
+      slot_length_minutes: 30,
+      is_active: true,
+    },
+  ];
+  const tooFarSlots = mod.generateBookableSlots({
+    dateKey: '2027-02-28',
+    rules,
+    bookedSlots: [],
+    isDemo: false,
+    nowMs,
+  });
+  assert.deepEqual(tooFarSlots, []);
+
+  // 5-upcoming-appointments counter ignores cancelled, declined, and past rows
+  const count = mod.countUpcomingPatientAppointments(
+    [
+      { status: 'pending', slot_end: '2026-12-21T06:00:00.000Z' },
+      { status: 'accepted', slot_end: '2026-12-22T06:00:00.000Z' },
+      { status: 'reschedule_suggested', slot_end: '2026-12-23T06:00:00.000Z' },
+      { status: 'pending', slot_end: '2026-12-24T06:00:00.000Z' },
+      { status: 'accepted', slot_end: '2026-12-25T06:00:00.000Z' },
+      { status: 'cancelled', slot_end: '2026-12-26T06:00:00.000Z' },
+      { status: 'declined', slot_end: '2026-12-27T06:00:00.000Z' },
+      { status: 'accepted', slot_end: '2026-12-19T06:00:00.000Z' }, // past
+    ],
+    nowMs,
+  );
+  assert.equal(count, 5);
+
+  // Plain-language error mapping for all 010 booking limit errors
+  assert.match(
+    mod.formatBookingError('You already have 5 upcoming appointments. Cancel one before booking another.'),
+    /5 upcoming appointments/i,
+  );
+  assert.match(
+    mod.formatBookingError('You can book up to 60 days ahead.'),
+    /60 days ahead/i,
+  );
+  assert.match(
+    mod.formatBookingError("That time is outside the doctor's hours."),
+    /outside.*weekly hours.*India time/i,
+  );
+  assert.match(
+    mod.formatBookingError('Please choose a standard slot of 30 minutes.'),
+    /schedule length/i,
+  );
+  assert.match(
+    mod.formatBookingError('This doctor is not available on that day.'),
+    /open days/i,
+  );
 });
 
 test('buildAppointmentIcs includes Jitsi link, 24h and 30m VALARM reminders, and medical disclaimer', async () => {
@@ -111,16 +190,39 @@ test('ApprovedDoctorsCityMap uses public city hubs and distance bands only, neve
   assert.match(mapSource, /OpenStreetMap/);
   assert.match(mapSource, /PUBLIC_CITY_CENTERS/);
   assert.match(mapSource, /formatDistanceBand/);
-  // Must never read exact doctor lat/lng or clinic_address
   assert.doesNotMatch(mapSource, /doc\.latitude|doc\.longitude|doc\.clinic_address|registration_number/);
 });
 
-test('DoctorsPage never uses select("*") on doctor_profiles and blocks demo doctor bookings', () => {
+test('DoctorsPage never calls search_bookable_doctors while signed out, never uses select("*") on doctor_profiles, and blocks demo bookings', () => {
   const pageSource = readFileSync(path.join(FRONTEND_ROOT, 'src/pages/DoctorsPage.tsx'), 'utf-8');
 
   assert.doesNotMatch(pageSource, /from\(['"]doctor_profiles['"]\)[\s\S]{0,80}select\(\s*['"]\*['"]\s*\)/);
+  assert.match(pageSource, /if\s*\(user\)\s*\{[\s\S]{0,180}rpc\(\s*'search_bookable_doctors'/);
   assert.match(pageSource, /Demo doctor — bookings disabled/);
-  assert.match(pageSource, /search_bookable_doctors/);
   assert.match(pageSource, /book_appointment/);
   assert.match(pageSource, /get_doctor_booked_slots/);
+});
+
+test('Empty profile after delete and required doctor signup fields without defaults', () => {
+  const authCtx = readFileSync(path.join(FRONTEND_ROOT, 'src/context/AuthContext.tsx'), 'utf-8');
+  const safetyCtx = readFileSync(
+    path.join(FRONTEND_ROOT, 'src/context/SafetyCheckContext.tsx'),
+    'utf-8',
+  );
+  const authPage = readFileSync(path.join(FRONTEND_ROOT, 'src/pages/AuthPage.tsx'), 'utf-8');
+  const docDash = readFileSync(
+    path.join(FRONTEND_ROOT, 'src/pages/DoctorDashboardPage.tsx'),
+    'utf-8',
+  );
+
+  // Blank full_name preserved instead of resurrecting deleted metadata
+  assert.match(authCtx, /typeof data\.full_name === 'string' \? data\.full_name\.trim\(\) : ''/);
+  // Doctor signup rejects blank speciality / city / registration number
+  assert.match(authCtx, /if\s*\(!cleanSpec \|\| !cleanCity \|\| !cleanReg\)/);
+  assert.match(authPage, /Speciality \(required\)/);
+  assert.match(authPage, /City \(required\)/);
+  // Empty profile (age=0) never sent as age 0 to safety engine
+  assert.match(safetyCtx, /age:\s*activeProfile\.age > 0 \? activeProfile\.age : null/);
+  // Doctor dashboard gracefully handles missing/deleted doctor profile
+  assert.match(docDash, /Your doctor profile is empty or was deleted/);
 });

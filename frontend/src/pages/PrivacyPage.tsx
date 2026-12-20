@@ -101,9 +101,12 @@ export function PrivacyPage() {
 
     clearOfflineSnapshot();
     setDeleteConfirmText('');
-    await signOut();
-    setDeleting(false);
-    navigate('/', { replace: true });
+    try {
+      await signOut();
+    } finally {
+      setDeleting(false);
+      navigate('/', { replace: true });
+    }
   };
 
   return (

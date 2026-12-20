@@ -162,10 +162,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return fallback;
     }
 
+    // Preserve a blank full_name (e.g. after "Delete my data" keeps a blank profile row)
+    // so deleted metadata is never resurrected on the next sign-in.
     return {
       id: data.id as string,
       role: normalizeDbRole(data.role),
-      full_name: (data.full_name as string) || fallback.full_name,
+      full_name: typeof data.full_name === 'string' ? data.full_name.trim() : '',
     };
   }, []);
 
@@ -288,15 +290,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         role: safeRole,
       };
 
-      if (safeRole === 'doctor' && doctorDetails) {
-        metadata.speciality = doctorDetails.speciality.trim();
-        metadata.registration_number = doctorDetails.registrationNumber.trim();
-        metadata.city = doctorDetails.city.trim();
-        metadata.languages = doctorDetails.languages.trim() || 'English';
-        metadata.consultation_mode = doctorDetails.consultationMode;
-        metadata.gender = doctorDetails.gender || 'not_specified';
-        metadata.clinic_address = doctorDetails.clinicAddress.trim();
-        if (doctorDetails.latitude !== null && doctorDetails.longitude !== null) {
+      if (safeRole === 'doctor') {
+        const cleanSpec = doctorDetails?.speciality?.trim() || '';
+        const cleanReg = doctorDetails?.registrationNumber?.trim() || '';
+        const cleanCity = doctorDetails?.city?.trim() || '';
+        if (!cleanSpec || !cleanCity || !cleanReg) {
+          return {
+            ok: false,
+            error:
+              'Please enter your speciality, city, and registration number to create a doctor account.',
+          };
+        }
+
+        metadata.speciality = cleanSpec;
+        metadata.registration_number = cleanReg;
+        metadata.city = cleanCity;
+        metadata.languages = doctorDetails?.languages?.trim() || 'English';
+        metadata.consultation_mode = doctorDetails?.consultationMode || 'both';
+        metadata.gender = doctorDetails?.gender || 'not_specified';
+        metadata.clinic_address = doctorDetails?.clinicAddress?.trim() || '';
+        if (
+          doctorDetails &&
+          doctorDetails.latitude !== null &&
+          doctorDetails.longitude !== null
+        ) {
           metadata.latitude = String(doctorDetails.latitude);
           metadata.longitude = String(doctorDetails.longitude);
         }
@@ -361,13 +378,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     clearOfflineSnapshot();
-    if (supabase) {
-      await supabase.auth.signOut();
+    try {
+      if (supabase) {
+        await supabase.auth.signOut();
+      }
+    } finally {
+      setSession(null);
+      setProfile(null);
+      setConsent(null);
+      setIsConsentLoading(false);
     }
-    setSession(null);
-    setProfile(null);
-    setConsent(null);
-    setIsConsentLoading(false);
   }, []);
 
   const value = useMemo<AuthContextValue>(

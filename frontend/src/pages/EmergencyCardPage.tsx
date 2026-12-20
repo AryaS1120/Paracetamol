@@ -49,12 +49,14 @@ export function EmergencyCardPage() {
               {activeProfile.fullName} ({activeProfile.shortName})
             </h2>
             <p className="mt-1 type-caption text-muted">
-              {t.today.ageLabel(activeProfile.age)} · {activeProfile.city} · {activeProfile.weightKg}
+              {activeProfile.age > 0 ? t.today.ageLabel(activeProfile.age) : 'Age not set'} ·{' '}
+              {activeProfile.city || 'City not set'} ·{' '}
+              {activeProfile.weightKg || 'Weight not set'}
             </p>
           </div>
 
           <div className="inline-flex items-center rounded-full border border-danger-fg/30 bg-danger-bg px-4 py-2 type-body font-bold text-danger-fg">
-            {t.emergency.bloodGroupLabel} {activeProfile.bloodGroup}
+            {t.emergency.bloodGroupLabel} {activeProfile.bloodGroup || 'Not set'}
           </div>
         </div>
 

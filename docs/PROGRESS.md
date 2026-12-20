@@ -352,3 +352,16 @@
 - Added automated test suites:
   - `backend/tests/test_appointments_migration.py`: **6 / 6 passed** (`pytest` total: **58 / 58 passed**).
   - `frontend/scripts/test-appointments.mjs` (`npm run test:appointments`): **4 / 4 passed** (alongside `test:reports` 4/4 and `test:offline` 4/4).
+
+
+### Post-010 Update & Migration `011_doctor_signup_no_defaults.sql` (Done)
+- Updated appointment slot generation and booking UI (`frontend/src/lib/appointmentsExport.ts`, `frontend/src/pages/DoctorsPage.tsx`) for `docs/010_booking_and_delete_fixes.sql`:
+  - All slots are generated strictly in **India time (`Asia/Kolkata`, UTC+05:30)** inside the doctor's active weekly hours and `slot_length_minutes`, bounded to the **60-day** booking horizon, with weekly open hours displayed and slots labelled `IST`.
+  - Added plain-language error mapping (`formatBookingError`) for all `010` limits (5 upcoming appointments cap, 60-day horizon, day off, outside weekly hours, wrong slot length/alignment, double booking, demo doctors).
+  - Guarded `search_bookable_doctors` so it is **never** called while signed out (signed-out visitors call `search_approved_doctors` only).
+- Hardened post-delete sign-out and blank-profile handling (`PrivacyPage.tsx`, `AuthContext.tsx`, `DemoFamilyContext.tsx`, `SafetyCheckContext.tsx`, `HealthProfilePage.tsx`, `EmergencyCardPage.tsx`, `DoctorDashboardPage.tsx`):
+  - `PrivacyPage.tsx` clears the offline snapshot, signs the user out (`try/finally`), and navigates home after `delete_my_data`.
+  - On next sign-in with `profiles.full_name = ''` and reset `patient_profiles` (or deleted `doctor_profiles`), `AuthContext` preserves the blank name instead of resurrecting deleted auth metadata, `SafetyCheckContext` sends `age: null` instead of `0`, UI renders `"Age not set"` / `"Not set"`, and `DoctorDashboardPage` shows a clean empty-profile state without crashing.
+- Required doctor `speciality`, `city`, and `registration_number` with zero invented defaults (`AuthPage.tsx`, `AuthContext.tsx`) and wrote numbered migration `supabase/migrations/011_doctor_signup_no_defaults.sql` (not run against Supabase) updating `handle_new_user()` and `enforce_doctor_profile_integrity()` to reject blank doctor fields instead of falling back to `'General Physician'`, `'Pune'`, or `'PENDING'`.
+- Added booking-limit and `010`/`011` tests in `backend/tests/test_appointments_migration.py` and `frontend/scripts/test-appointments.mjs`.
+- Verified with `pytest` (**60 / 60 passed**), `npm run test:appointments` (**6 / 6 passed**), `npm run test:reports` (**4 / 4 passed**), `npm run test:offline` (**4 / 4 passed**), and `npm run build` (`tsc -b && vite build`, **0 errors**).

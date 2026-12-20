@@ -77,7 +77,7 @@ export function SafetyCheckProvider({ children }: { children: ReactNode }) {
         activeProfile.allergies,
         signal,
         {
-          age: activeProfile.age,
+          age: activeProfile.age > 0 ? activeProfile.age : null,
           kidney_notes: activeProfile.kidneyNotes,
           liver_notes: activeProfile.liverNotes,
           conditions: activeProfile.conditions,

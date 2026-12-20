@@ -179,3 +179,52 @@ def test_009_includes_appointments_in_export_and_delete_my_data():
     assert "'doctor_availability'" in export_fn
     assert "delete from public.appointments" in delete_fn
     assert "delete from public.doctor_availability" in delete_fn
+
+
+MIGRATION_010 = REPO_ROOT / "docs" / "010_booking_and_delete_fixes.sql"
+MIGRATION_011 = REPO_ROOT / "supabase" / "migrations" / "011_doctor_signup_no_defaults.sql"
+
+
+def test_010_revokes_search_bookable_doctors_from_anon_and_enforces_booking_limits():
+    assert MIGRATION_010.exists(), f"Missing 010 file: {MIGRATION_010}"
+    sql = MIGRATION_010.read_text(encoding="utf-8")
+    lower = sql.lower()
+
+    assert "revoke execute on function public.search_bookable_doctors(" in lower
+    assert ") from anon;" in lower
+
+    book_fn = _extract_function_body(sql, "book_appointment").lower()
+    # 60-day horizon
+    assert "interval '60 days'" in book_fn
+    # India time (Asia/Kolkata) weekly hours + slot length + slot alignment
+    assert "at time zone 'asia/kolkata'" in book_fn
+    assert "v_ist_start::date <> v_ist_end::date" in book_fn
+    assert "v_ist_start::time < v_avail.start_time or v_ist_end::time > v_avail.end_time" in book_fn
+    assert "v_avail.slot_length_minutes * 60" in book_fn
+    assert "mod(" in book_fn
+    # 5 upcoming appointments limit
+    assert "if v_active >= 5 then" in book_fn
+
+    # delete_my_data keeps blank profile row
+    del_fn = _extract_function_body(sql, "delete_my_data").lower()
+    assert "update public.profiles set full_name = '' where id = v_uid;" in del_fn
+    assert "'profile_kept_blank', true" in del_fn
+
+
+def test_011_handle_new_user_requires_doctor_city_and_speciality_without_defaults():
+    assert MIGRATION_011.exists(), f"Missing 011 migration: {MIGRATION_011}"
+    sql = MIGRATION_011.read_text(encoding="utf-8")
+    fn = _extract_function_body(sql, "handle_new_user")
+    lower = fn.lower()
+
+    # Must NOT invent defaults for doctor fields
+    assert "'general physician'" not in lower
+    assert "'pune'" not in lower
+    assert "'pending'" not in lower or "'pending',\n      false" in lower
+    assert "coalesce(nullif(trim(new.raw_user_meta_data ->> 'speciality'), ''), 'general physician')" not in lower
+    assert "coalesce(nullif(trim(new.raw_user_meta_data ->> 'city'), ''), 'pune')" not in lower
+
+    # Must explicitly raise when required doctor fields are missing
+    assert "raise exception 'doctor speciality is required.'" in lower
+    assert "raise exception 'doctor city is required.'" in lower
+    assert "raise exception 'doctor registration number is required.'" in lower

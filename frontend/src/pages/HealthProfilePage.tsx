@@ -60,7 +60,8 @@ export function HealthProfilePage() {
             My health profile
           </h1>
           <p className="max-w-[60ch] type-body text-muted">
-            {activeProfile.fullName} ({activeProfile.shortName}) · Age {activeProfile.age} ·{' '}
+            {activeProfile.fullName} ({activeProfile.shortName}) ·{' '}
+            {activeProfile.age > 0 ? `Age ${activeProfile.age}` : 'Age not set'} ·{' '}
             {activeProfile.roleLabel}
           </p>
         </div>

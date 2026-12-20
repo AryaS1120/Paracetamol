@@ -75,13 +75,22 @@ export function AuthPage() {
         return;
       }
 
-      if (
-        selectedRole === 'doctor' &&
-        (!speciality.trim() || !registrationNumber.trim() || !city.trim())
-      ) {
-        setErrorMsg('Please fill in speciality, registration number, and city.');
-        setSubmitting(false);
-        return;
+      if (selectedRole === 'doctor') {
+        if (!speciality.trim()) {
+          setErrorMsg('Please enter your speciality.');
+          setSubmitting(false);
+          return;
+        }
+        if (!city.trim()) {
+          setErrorMsg('Please enter your clinic city.');
+          setSubmitting(false);
+          return;
+        }
+        if (!registrationNumber.trim()) {
+          setErrorMsg('Please enter your medical registration number.');
+          setSubmitting(false);
+          return;
+        }
       }
 
       const res = await signUp({
@@ -321,7 +330,7 @@ export function AuthPage() {
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <label htmlFor="doc-speciality" className="block type-caption font-bold text-ink">
-                      Speciality
+                      Speciality (required)
                     </label>
                     <input
                       id="doc-speciality"
@@ -329,14 +338,14 @@ export function AuthPage() {
                       required
                       value={speciality}
                       onChange={(e) => setSpeciality(e.target.value)}
-                      placeholder="General Physician"
+                      placeholder="e.g. Cardiologist, General Physician"
                       className="mt-1 min-h-[48px] w-full rounded-[16px] border border-border-subtle bg-card px-3.5 type-body text-ink"
                     />
                   </div>
 
                   <div>
                     <label htmlFor="doc-reg" className="block type-caption font-bold text-ink">
-                      Registration number
+                      Registration number (required)
                     </label>
                     <input
                       id="doc-reg"
@@ -353,7 +362,7 @@ export function AuthPage() {
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <label htmlFor="doc-city" className="block type-caption font-bold text-ink">
-                      City
+                      City (required)
                     </label>
                     <input
                       id="doc-city"
@@ -361,7 +370,7 @@ export function AuthPage() {
                       required
                       value={city}
                       onChange={(e) => setCity(e.target.value)}
-                      placeholder="Pune"
+                      placeholder="Enter your city"
                       className="mt-1 min-h-[48px] w-full rounded-[16px] border border-border-subtle bg-card px-3.5 type-body text-ink"
                     />
                   </div>

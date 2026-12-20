@@ -252,12 +252,14 @@ export function DoctorDashboardPage() {
               <span className="inline-flex rounded-full bg-subtle px-3.5 py-1 type-caption font-bold text-primary">
                 Doctor workspace
               </span>
-              <span className={`inline-flex rounded-full px-3.5 py-1 type-caption font-bold capitalize ${approvalBadge}`}>
-                Status: {docProfile?.status || 'pending'}
+              <span
+                className={`inline-flex rounded-full px-3.5 py-1 type-caption font-bold capitalize ${approvalBadge}`}
+              >
+                Status: {docProfile?.status || (loading ? 'loading' : 'no profile')}
               </span>
             </div>
             <h1 className="type-display text-ink">
-              {docProfile?.full_name || profile?.full_name || user?.email}
+              {docProfile?.full_name || profile?.full_name || user?.email || 'Doctor account'}
             </h1>
             {docProfile && (
               <p className="type-caption text-muted">
@@ -287,15 +289,25 @@ export function DoctorDashboardPage() {
           </div>
         </div>
 
-        {docProfile?.status !== 'approved' && (
+        {!loading && !docProfile ? (
           <div
             role="note"
-            className="rounded-[24px] border border-caution-fg/30 bg-caution-bg p-5 type-caption font-bold text-caution-fg"
+            className="rounded-[24px] border border-border-subtle bg-card p-6 type-body text-muted"
           >
-            {docProfile?.status === 'rejected'
-              ? 'Your registration was not approved. You are not visible in the patient directory.'
-              : 'Your profile is pending admin verification. Patients cannot see you in the directory until an admin approves your registration.'}
+            Your doctor profile is empty or was deleted. You are not listed in the patient
+            directory, and appointment booking is off until a doctor profile is set up again.
           </div>
+        ) : (
+          docProfile?.status !== 'approved' && (
+            <div
+              role="note"
+              className="rounded-[24px] border border-caution-fg/30 bg-caution-bg p-5 type-caption font-bold text-caution-fg"
+            >
+              {docProfile?.status === 'rejected'
+                ? 'Your registration was not approved. You are not visible in the patient directory.'
+                : 'Your profile is pending admin verification. Patients cannot see you in the directory until an admin approves your registration.'}
+            </div>
+          )
         )}
 
         {errorMsg && (
@@ -311,7 +323,7 @@ export function DoctorDashboardPage() {
         )}
 
         {/* Weekly availability & incoming appointments */}
-        {user && <DoctorAppointmentsSection doctorUserId={user.id} />}
+        {user && docProfile && <DoctorAppointmentsSection doctorUserId={user.id} />}
 
         {/* Incoming patient requests */}
         <section aria-labelledby="incoming-heading" className="space-y-4">

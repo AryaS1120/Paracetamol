@@ -15,10 +15,20 @@ import { ApprovedDoctorsCityMap } from '../components/doctors/ApprovedDoctorsCit
 import {
   buildAppointmentIcs,
   buildAppointmentsListIcs,
+  countUpcomingPatientAppointments,
+  DAY_OF_WEEK_LABELS,
+  formatBookingError,
+  formatClockLabel,
   formatDistanceBand,
+  formatIstDateTime,
+  formatIstTimeOnly,
   GENDER_LABELS,
   generateBookableSlots,
+  getIstDateKey,
   getUpcomingAppointmentDates,
+  MAX_BOOKING_HORIZON_DAYS,
+  MAX_UPCOMING_APPOINTMENTS,
+  parseTimeToMinutes,
   VISIT_TYPE_LABELS,
   type AppointmentExportItem,
   type AppointmentStatus,
@@ -124,7 +134,7 @@ export function DoctorsPage() {
   // Booking panel state
   const [bookingDoctor, setBookingDoctor] = useState<DirectoryDoctor | null>(null);
   const [bookingVisitType, setBookingVisitType] = useState<VisitType>('clinic');
-  const [bookingDateKey, setBookingDateKey] = useState(() => getUpcomingAppointmentDates(7)[0].dateKey);
+  const [bookingDateKey, setBookingDateKey] = useState(() => getIstDateKey());
   const [bookingRules, setBookingRules] = useState<WeeklyAvailabilityRule[]>([]);
   const [bookingBookedSlots, setBookingBookedSlots] = useState<BookedSlotRange[]>([]);
   const [loadingSlots, setLoadingSlots] = useState(false);
@@ -139,7 +149,10 @@ export function DoctorsPage() {
   const [showReminderExplain, setShowReminderExplain] = useState(false);
   const [reminderNotice, setReminderNotice] = useState<string | null>(null);
 
-  const upcomingDates = useMemo(() => getUpcomingAppointmentDates(7), []);
+  const upcomingDates = useMemo(() => getUpcomingAppointmentDates(MAX_BOOKING_HORIZON_DAYS), []);
+  const minBookingDateKey = upcomingDates[0]?.dateKey ?? getIstDateKey();
+  const maxBookingDateKey =
+    upcomingDates[upcomingDates.length - 1]?.dateKey ?? minBookingDateKey;
 
   const loadDirectory = useCallback(async () => {
     if (!supabase) {
@@ -152,43 +165,50 @@ export function DoctorsPage() {
     setLoading(true);
     setErrorMsg(null);
 
-    // Prefer Phase 5 RPC `search_bookable_doctors`; fall back cleanly to `search_approved_doctors`
-    // if migration 009 has not been applied in Supabase yet.
-    const { data: bookableRows, error: bookableErr } = await supabase.rpc(
-      'search_bookable_doctors',
-      {
-        p_speciality: specialityQuery.trim() || null,
-        p_city: cityQuery.trim() || null,
-        p_language: languageQuery.trim() || null,
-        p_gender: genderFilter === 'any' ? null : genderFilter,
-        p_online_only: onlineOnly,
-        p_same_day_only: sameDayOnly,
-        p_lat: userCoords?.lat ?? null,
-        p_lng: userCoords?.lng ?? null,
-        p_limit: 25,
-      },
-    );
-
-    if (!bookableErr && Array.isArray(bookableRows)) {
-      setUsingFallbackSearch(false);
-      setDoctors(
-        bookableRows.map((row: Record<string, unknown>) => ({
-          doctor_user_id: typeof row.doctor_user_id === 'string' ? row.doctor_user_id : null,
-          name: String(row.name || ''),
-          speciality: String(row.speciality || ''),
-          city: String(row.city || ''),
-          languages: Array.isArray(row.languages) ? (row.languages as string[]) : [],
-          consultation_mode: (row.consultation_mode as DirectoryDoctor['consultation_mode']) || 'both',
-          gender: (row.gender as DoctorGender) || 'not_specified',
-          distance_km: typeof row.distance_km === 'number' ? row.distance_km : null,
-          is_demo: Boolean(row.is_demo),
-          online_available: Boolean(row.online_available),
-          same_day_available: Boolean(row.same_day_available),
-          slot_length_minutes: Number(row.slot_length_minutes || 30),
-        })),
+    // 010 security fix: NEVER call search_bookable_doctors while signed out (revoked from anon).
+    // Signed-out visitors use search_approved_doctors only (which exposes no doctor_user_id).
+    let usedSignedInSearch = false;
+    if (user) {
+      const { data: bookableRows, error: bookableErr } = await supabase.rpc(
+        'search_bookable_doctors',
+        {
+          p_speciality: specialityQuery.trim() || null,
+          p_city: cityQuery.trim() || null,
+          p_language: languageQuery.trim() || null,
+          p_gender: genderFilter === 'any' ? null : genderFilter,
+          p_online_only: onlineOnly,
+          p_same_day_only: sameDayOnly,
+          p_lat: userCoords?.lat ?? null,
+          p_lng: userCoords?.lng ?? null,
+          p_limit: 25,
+        },
       );
-    } else {
-      setUsingFallbackSearch(true);
+
+      if (!bookableErr && Array.isArray(bookableRows)) {
+        usedSignedInSearch = true;
+        setUsingFallbackSearch(false);
+        setDoctors(
+          bookableRows.map((row: Record<string, unknown>) => ({
+            doctor_user_id: typeof row.doctor_user_id === 'string' ? row.doctor_user_id : null,
+            name: String(row.name || ''),
+            speciality: String(row.speciality || ''),
+            city: String(row.city || ''),
+            languages: Array.isArray(row.languages) ? (row.languages as string[]) : [],
+            consultation_mode:
+              (row.consultation_mode as DirectoryDoctor['consultation_mode']) || 'both',
+            gender: (row.gender as DoctorGender) || 'not_specified',
+            distance_km: typeof row.distance_km === 'number' ? row.distance_km : null,
+            is_demo: Boolean(row.is_demo),
+            online_available: Boolean(row.online_available),
+            same_day_available: Boolean(row.same_day_available),
+            slot_length_minutes: Number(row.slot_length_minutes || 30),
+          })),
+        );
+      }
+    }
+
+    if (!usedSignedInSearch) {
+      setUsingFallbackSearch(Boolean(user));
       const { data: fallbackRows, error: fallbackErr } = await supabase.rpc(
         'search_approved_doctors',
         {
@@ -225,7 +245,9 @@ export function DoctorsPage() {
           },
         );
         setDoctors(
-          mapped.filter((d) => (!onlineOnly || d.online_available) && (!sameDayOnly || d.same_day_available)),
+          mapped.filter(
+            (d) => (!onlineOnly || d.online_available) && (!sameDayOnly || d.same_day_available),
+          ),
         );
       }
     }
@@ -296,7 +318,7 @@ export function DoctorsPage() {
     void loadDirectory();
   }, [loadDirectory]);
 
-  // Load weekly availability + privacy-safe booked slot ranges whenever a booking doctor is picked
+  // Load weekly availability + privacy-safe booked slot ranges for the full 60-day horizon
   const loadDoctorSlots = useCallback(async (doc: DirectoryDoctor) => {
     if (!supabase || !doc.doctor_user_id || doc.is_demo) {
       setBookingRules([]);
@@ -305,7 +327,9 @@ export function DoctorsPage() {
     }
     setLoadingSlots(true);
     const fromIso = new Date().toISOString();
-    const toIso = new Date(Date.now() + 8 * 24 * 60 * 60 * 1000).toISOString();
+    const toIso = new Date(
+      Date.now() + (MAX_BOOKING_HORIZON_DAYS + 1) * 24 * 60 * 60 * 1000,
+    ).toISOString();
 
     const [{ data: availRows }, { data: bookedRows }] = await Promise.all([
       supabase
@@ -373,7 +397,7 @@ export function DoctorsPage() {
     setBookingSubmitting(false);
 
     if (error) {
-      setErrorMsg(error.message);
+      setErrorMsg(formatBookingError(error.message));
       await loadDoctorSlots(bookingDoctor);
       return;
     }
@@ -395,7 +419,7 @@ export function DoctorsPage() {
       p_appointment_id: apptId,
     });
     if (error) {
-      setErrorMsg(error.message);
+      setErrorMsg(formatBookingError(error.message));
       return;
     }
     setStatusMsg('New appointment time confirmed.');
@@ -410,7 +434,7 @@ export function DoctorsPage() {
       p_appointment_id: apptId,
     });
     if (error) {
-      setErrorMsg(error.message);
+      setErrorMsg(formatBookingError(error.message));
       return;
     }
     setStatusMsg('Appointment cancelled.');
@@ -593,11 +617,19 @@ export function DoctorsPage() {
     await loadDirectory();
   };
 
-  const upcomingCount = appointments.filter(
-    (a) =>
-      (a.status === 'pending' || a.status === 'accepted' || a.status === 'reschedule_suggested') &&
-      new Date(a.slot_end).getTime() > Date.now(),
-  ).length;
+  const upcomingCount = countUpcomingPatientAppointments(appointments);
+  const reachedBookingLimit = upcomingCount >= MAX_UPCOMING_APPOINTMENTS;
+
+  const activeDaySummary = useMemo(() => {
+    return bookingRules
+      .filter((r) => r.is_active)
+      .sort((a, b) => a.day_of_week - b.day_of_week)
+      .map((r) => {
+        const s = parseTimeToMinutes(r.start_time);
+        const e = parseTimeToMinutes(r.end_time);
+        return `${DAY_OF_WEEK_LABELS[r.day_of_week].slice(0, 3)} ${formatClockLabel(s)}–${formatClockLabel(e)} (${r.slot_length_minutes}m)`;
+      });
+  }, [bookingRules]);
 
   return (
     <div className="space-y-8">
@@ -848,36 +880,49 @@ export function DoctorsPage() {
 
               <div>
                 <label htmlFor="booking-date-select" className="block type-caption font-bold text-ink">
-                  Date
+                  Date (India time, up to {MAX_BOOKING_HORIZON_DAYS} days ahead)
                 </label>
-                <select
+                <input
                   id="booking-date-select"
+                  type="date"
+                  min={minBookingDateKey}
+                  max={maxBookingDateKey}
                   value={bookingDateKey}
                   onChange={(e) => {
                     setBookingDateKey(e.target.value);
                     setSelectedSlotStartIso('');
                   }}
                   className="mt-1.5 min-h-[48px] w-full rounded-[16px] border border-border-subtle bg-card px-4 type-body text-ink"
-                >
-                  {upcomingDates.map((d) => (
-                    <option key={d.dateKey} value={d.dateKey}>
-                      {d.label}
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
             </div>
 
+            {activeDaySummary.length > 0 && (
+              <p className="type-caption text-muted">
+                Weekly hours (India time): {activeDaySummary.join(' · ')}
+              </p>
+            )}
+
+            {reachedBookingLimit && (
+              <div
+                role="alert"
+                className="rounded-[16px] border border-caution-fg/30 bg-caution-bg p-4 type-caption font-bold text-caution-fg"
+              >
+                You already have {MAX_UPCOMING_APPOINTMENTS} upcoming appointments. Cancel one below
+                before booking another.
+              </div>
+            )}
+
             <div className="space-y-2">
               <p className="type-caption font-bold text-ink">
-                Open time slots ({bookingDoctor.slot_length_minutes} min)
+                Open time slots in India time ({bookingRules[0]?.slot_length_minutes || bookingDoctor.slot_length_minutes} min)
               </p>
               {loadingSlots ? (
                 <p className="type-caption text-muted">Loading open slots...</p>
               ) : availableSlots.length === 0 ? (
                 <p className="rounded-[16px] border border-border-subtle bg-card p-4 type-caption text-muted">
-                  No open slots on this date. Try another day, or wait for the doctor to publish
-                  weekly hours.
+                  No open slots on this date within the doctor&apos;s weekly hours (India time). Try
+                  another open day within the next {MAX_BOOKING_HORIZON_DAYS} days.
                 </p>
               ) : (
                 <div className="flex flex-wrap gap-2">
@@ -921,7 +966,7 @@ export function DoctorsPage() {
 
             <button
               type="submit"
-              disabled={bookingSubmitting || !selectedSlotStartIso}
+              disabled={bookingSubmitting || !selectedSlotStartIso || reachedBookingLimit}
               className="inline-flex min-h-[56px] items-center justify-center rounded-full bg-primary px-6 type-body font-bold text-on-primary hover:bg-primary-hover disabled:opacity-50"
             >
               {bookingSubmitting ? 'Requesting slot...' : 'Request appointment slot'}
@@ -1237,19 +1282,14 @@ export function DoctorsPage() {
                           </span>
                         </div>
                         <p className="type-body text-ink">
-                          {new Date(appt.slot_start).toLocaleString()} –{' '}
-                          {new Date(appt.slot_end).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
+                          {formatIstDateTime(appt.slot_start)} – {formatIstTimeOnly(appt.slot_end)}
                         </p>
                         {appt.doctor_note && (
                           <p className="type-caption text-muted">Doctor note: {appt.doctor_note}</p>
                         )}
                         {appt.status === 'reschedule_suggested' && appt.suggested_start && (
                           <p className="type-caption font-bold text-primary">
-                            Doctor suggested a new time:{' '}
-                            {new Date(appt.suggested_start).toLocaleString()}
+                            Doctor suggested a new time: {formatIstDateTime(appt.suggested_start)}
                           </p>
                         )}
                       </div>
