@@ -58,6 +58,12 @@ const DEFAULT_ERROR_BY_LANG: Record<ChatLanguage, string> = {
   mr: 'आत्ता उत्तर मिळू शकले नाही. कृपया थोड्या वेळाने पुन्हा प्रयत्न करा किंवा डॉक्टर किंवा फार्मासिस्ट यांना विचारा.',
 };
 
+const TIMEOUT_ERROR_BY_LANG: Record<ChatLanguage, string> = {
+  en: 'The connection is slow and this reply took too long. Please try again in a moment.',
+  hi: 'इंटरनेट कनेक्शन धीमा है और उत्तर आने में बहुत समय लगा। कृपया थोड़ी देर बाद फिर प्रयास करें।',
+  mr: 'इंटरनेट कनेक्शन हळू आहे आणि उत्तर येण्यास खूप वेळ लागला. कृपया थोड्या वेळाने पुन्हा प्रयत्न करा.',
+};
+
 export async function streamHealthChat(
   params: {
     message: string;
@@ -71,8 +77,13 @@ export async function streamHealthChat(
   signal?: AbortSignal,
 ): Promise<void> {
   const fallbackErr = DEFAULT_ERROR_BY_LANG[params.language];
+  const timeoutErr = TIMEOUT_ERROR_BY_LANG[params.language];
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 30000);
+  let timedOut = false;
+  const timeoutId = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 30000);
   const onExternalAbort = () => controller.abort();
   signal?.addEventListener('abort', onExternalAbort);
 
@@ -185,7 +196,7 @@ export async function streamHealthChat(
       }
     }
   } catch {
-    callbacks.onError(fallbackErr);
+    callbacks.onError(timedOut ? timeoutErr : fallbackErr);
   } finally {
     window.clearTimeout(timeoutId);
     signal?.removeEventListener('abort', onExternalAbort);

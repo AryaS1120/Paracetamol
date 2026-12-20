@@ -6,6 +6,7 @@ import re
 # Patterns for secrets that must NEVER appear in any backend log line
 _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"AIza[0-9A-Za-z_\-]{16,}"), "[REDACTED_API_KEY]"),
+    (re.compile(r"AQ\.[0-9A-Za-z_\-]{20,}"), "[REDACTED_API_KEY]"),
     (re.compile(r"sb_(?:publishable|secret)_[0-9A-Za-z_\-]+"), "[REDACTED_SUPABASE_KEY]"),
     (
         re.compile(r"eyJ[0-9A-Za-z_\-]{10,}\.[0-9A-Za-z_\-]{10,}\.[0-9A-Za-z_\-]{10,}"),

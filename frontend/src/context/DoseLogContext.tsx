@@ -17,6 +17,7 @@ import { useAppSettings } from './AppSettingsContext';
 import { useAuth } from './AuthContext';
 import { useDemoFamily } from './DemoFamilyContext';
 import { supabase } from '../lib/supabase';
+import { isSessionExpiredError, withTimeout } from '../lib/plainErrors';
 
 export interface DoseLogEntry {
   doseId: string;
@@ -128,7 +129,7 @@ const DoseLogContext = createContext<DoseLogContextValue | null>(null);
 
 export function DoseLogProvider({ children }: { children: ReactNode }) {
   const { announce } = useAppSettings();
-  const { user } = useAuth();
+  const { user, handleSessionExpired } = useAuth();
   const { isSignedInMode, activeProfile } = useDemoFamily();
   const todayDateKey = useMemo(() => getDateKeyOffset(0), []);
 
@@ -158,13 +159,21 @@ export function DoseLogProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     const sevenDaysAgo = getDateKeyOffset(6);
 
-    void supabase
-      .from('dose_logs')
-      .select('dose_id, patient_user_id, medicine_name, date_key, status, display_time, logged_at')
-      .eq('patient_user_id', user.id)
-      .gte('date_key', sevenDaysAgo)
-      .then(({ data }) => {
-        if (cancelled || !data) return;
+    void withTimeout(
+      supabase
+        .from('dose_logs')
+        .select('dose_id, patient_user_id, medicine_name, date_key, status, display_time, logged_at')
+        .eq('patient_user_id', user.id)
+        .gte('date_key', sevenDaysAgo),
+      12000,
+    )
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (isSessionExpiredError(error)) {
+          void handleSessionExpired();
+          return;
+        }
+        if (!data) return;
         setDbLogs(
           data.map((row) => ({
             doseId: String(row.dose_id),
@@ -176,12 +185,15 @@ export function DoseLogProvider({ children }: { children: ReactNode }) {
             timestamp: String(row.logged_at || new Date().toISOString()),
           })),
         );
+      })
+      .catch(() => {
+        // Keep UI working cleanly if Supabase is slow or unreachable
       });
 
     return () => {
       cancelled = true;
     };
-  }, [isSignedInMode, user]);
+  }, [isSignedInMode, user, handleSessionExpired]);
 
   const [appMinutes, setAppMinutes] = useState<number>(() => {
     try {

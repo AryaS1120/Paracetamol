@@ -15,6 +15,7 @@ import {
 import { useAppSettings } from './AppSettingsContext';
 import { useAuth } from './AuthContext';
 import { supabase } from '../lib/supabase';
+import { isSessionExpiredError, withTimeout } from '../lib/plainErrors';
 
 interface DemoFamilyContextValue {
   isSignedInMode: boolean;
@@ -63,7 +64,7 @@ export function buildEmptySignedInProfile(
 
 export function DemoFamilyProvider({ children }: { children: ReactNode }) {
   const { announce } = useAppSettings();
-  const { user, profile: authProfile, role } = useAuth();
+  const { user, profile: authProfile, role, handleSessionExpired } = useAuth();
 
   const isSignedInMode = Boolean(user && supabase && role !== 'doctor' && role !== 'admin');
 
@@ -88,50 +89,63 @@ export function DemoFamilyProvider({ children }: { children: ReactNode }) {
     setSignedInProfile(base);
 
     void (async () => {
-      const [{ data: healthRow }, { data: medRows }] = await Promise.all([
-        supabase
-          .from('patient_profiles')
-          .select('*')
-          .eq('user_id', user.id)
-          .maybeSingle(),
-        supabase
-          .from('medicines')
-          .select('id, name, schedule_note, resolved_ingredient')
-          .eq('patient_user_id', user.id)
-          .order('created_at', { ascending: true }),
-      ]);
+      try {
+        const [{ data: healthRow, error: healthErr }, { data: medRows, error: medErr }] =
+          await withTimeout(
+            Promise.all([
+              supabase
+                .from('patient_profiles')
+                .select('*')
+                .eq('user_id', user.id)
+                .maybeSingle(),
+              supabase
+                .from('medicines')
+                .select('id, name, schedule_note, resolved_ingredient')
+                .eq('patient_user_id', user.id)
+                .order('created_at', { ascending: true }),
+            ]),
+            12000,
+          );
 
-      if (cancelled) return;
+        if (cancelled) return;
 
-      const medicines: ProfileMedicine[] = (medRows ?? []).map((row) => ({
-        id: String(row.id),
-        name: String(row.name),
-        scheduleNote: String(row.schedule_note || ''),
-        resolvedIngredient: (row.resolved_ingredient as string | null) ?? null,
-      }));
+        if (isSessionExpiredError(healthErr) || isSessionExpiredError(medErr)) {
+          void handleSessionExpired();
+          return;
+        }
 
-      setSignedInProfile({
-        ...base,
-        age: typeof healthRow?.age === 'number' ? healthRow.age : 0,
-        city: String(healthRow?.city || ''),
-        bloodGroup: String(healthRow?.blood_group || ''),
-        weightKg: String(healthRow?.weight_kg || ''),
-        allergies: Array.isArray(healthRow?.allergies) ? (healthRow.allergies as string[]) : [],
-        conditions: Array.isArray(healthRow?.conditions) ? (healthRow.conditions as string[]) : [],
-        kidneyNotes: String(healthRow?.kidney_notes || ''),
-        liverNotes: String(healthRow?.liver_notes || ''),
-        emergencyContactName: String(healthRow?.emergency_contact_name || ''),
-        emergencyContactRelation: String(healthRow?.emergency_contact_relation || ''),
-        emergencyContactPhone: String(healthRow?.emergency_contact_phone || ''),
-        medicines,
-        currentMedicines: medicines.map(formatMedicineLine),
-      });
+        const medicines: ProfileMedicine[] = (medRows ?? []).map((row) => ({
+          id: String(row.id),
+          name: String(row.name),
+          scheduleNote: String(row.schedule_note || ''),
+          resolvedIngredient: (row.resolved_ingredient as string | null) ?? null,
+        }));
+
+        setSignedInProfile({
+          ...base,
+          age: typeof healthRow?.age === 'number' ? healthRow.age : 0,
+          city: String(healthRow?.city || ''),
+          bloodGroup: String(healthRow?.blood_group || ''),
+          weightKg: String(healthRow?.weight_kg || ''),
+          allergies: Array.isArray(healthRow?.allergies) ? (healthRow.allergies as string[]) : [],
+          conditions: Array.isArray(healthRow?.conditions) ? (healthRow.conditions as string[]) : [],
+          kidneyNotes: String(healthRow?.kidney_notes || ''),
+          liverNotes: String(healthRow?.liver_notes || ''),
+          emergencyContactName: String(healthRow?.emergency_contact_name || ''),
+          emergencyContactRelation: String(healthRow?.emergency_contact_relation || ''),
+          emergencyContactPhone: String(healthRow?.emergency_contact_phone || ''),
+          medicines,
+          currentMedicines: medicines.map(formatMedicineLine),
+        });
+      } catch {
+        // Keep base profile rendered cleanly if Supabase is slow or unreachable
+      }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [isSignedInMode, user, authProfile?.full_name, role]);
+  }, [isSignedInMode, user, authProfile?.full_name, role, handleSessionExpired]);
 
   const profiles = useMemo(
     () => (isSignedInMode && signedInProfile ? [signedInProfile] : demoProfiles),

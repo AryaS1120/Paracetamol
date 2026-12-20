@@ -3,6 +3,11 @@ import { Link } from 'react-router-dom';
 import { Copy, Check, Plus, RefreshCw, Trash2, Users } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext';
+import {
+  isSessionExpiredError,
+  toPlainServiceError,
+  withTimeout,
+} from '../../lib/plainErrors';
 
 interface FamilyRow {
   id: string;
@@ -47,7 +52,7 @@ interface ChildProfileRow {
 }
 
 export function SignedInFamilySection() {
-  const { user } = useAuth();
+  const { user, handleSessionExpired } = useAuth();
   const [loading, setLoading] = useState(true);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -78,108 +83,133 @@ export function SignedInFamilySection() {
     setLoading(true);
     setErrorMsg(null);
 
-    const [
-      { data: famRows },
-      { data: invRows },
-      { data: memberRows },
-      { data: childRows },
-    ] = await Promise.all([
-      supabase.from('families').select('id, name, created_by').order('created_at', { ascending: true }),
-      supabase
-        .from('family_invites')
-        .select('id, family_id, code, expires_at, revoked')
-        .eq('created_by', user.id)
-        .eq('revoked', false)
-        .order('created_at', { ascending: false }),
-      supabase.from('family_members').select('*'),
-      supabase
-        .from('child_profiles')
-        .select('id, full_name, age, allergies, conditions, notes')
-        .eq('parent_user_id', user.id)
-        .order('created_at', { ascending: true }),
-    ]);
+    try {
+      const [
+        { data: famRows, error: famErr },
+        { data: invRows, error: invErr },
+        { data: memberRows, error: memErr },
+        { data: childRows, error: childErr },
+      ] = await withTimeout(
+        Promise.all([
+          supabase.from('families').select('id, name, created_by').order('created_at', { ascending: true }),
+          supabase
+            .from('family_invites')
+            .select('id, family_id, code, expires_at, revoked')
+            .eq('created_by', user.id)
+            .eq('revoked', false)
+            .order('created_at', { ascending: false }),
+          supabase.from('family_members').select('*'),
+          supabase
+            .from('child_profiles')
+            .select('id, full_name, age, allergies, conditions, notes')
+            .eq('parent_user_id', user.id)
+            .order('created_at', { ascending: true }),
+        ]),
+        12000,
+      );
 
-    const allLinks = (memberRows ?? []) as MemberLinkRow[];
-    const relatedIds = Array.from(
-      new Set(
-        allLinks
-          .flatMap((m) => [m.patient_user_id, m.caregiver_user_id])
-          .filter((id) => id !== user.id),
-      ),
-    );
-
-    const nameMap = new Map<string, string>();
-    if (relatedIds.length > 0) {
-      const { data: profs } = await supabase
-        .from('profiles')
-        .select('id, full_name')
-        .in('id', relatedIds);
-      for (const p of profs ?? []) {
-        nameMap.set(String(p.id), String(p.full_name || 'Family member'));
+      const firstErr = famErr || invErr || memErr || childErr;
+      if (firstErr) {
+        if (isSessionExpiredError(firstErr)) {
+          void handleSessionExpired();
+          setErrorMsg(toPlainServiceError(firstErr, 'database'));
+          return;
+        }
+        setErrorMsg(toPlainServiceError(firstErr, 'database'));
       }
+
+      const allLinks = (memberRows ?? []) as MemberLinkRow[];
+      const relatedIds = Array.from(
+        new Set(
+          allLinks
+            .flatMap((m) => [m.patient_user_id, m.caregiver_user_id])
+            .filter((id) => id !== user.id),
+        ),
+      );
+
+      const nameMap = new Map<string, string>();
+      if (relatedIds.length > 0) {
+        const { data: profs } = await withTimeout(
+          supabase.from('profiles').select('id, full_name').in('id', relatedIds),
+          10000,
+        );
+        for (const p of profs ?? []) {
+          nameMap.set(String(p.id), String(p.full_name || 'Family member'));
+        }
+      }
+
+      const mine = allLinks
+        .filter((m) => m.patient_user_id === user.id)
+        .map((m) => ({
+          ...m,
+          otherName: nameMap.get(m.caregiver_user_id) || 'Family member',
+        }));
+
+      const incoming = allLinks.filter((m) => m.caregiver_user_id === user.id);
+      const todayKey = new Date().toISOString().slice(0, 10);
+      const client = supabase;
+
+      const summaries: SharedPersonSummary[] = await withTimeout(
+        Promise.all(
+          incoming.map(async (link) => {
+            const pid = link.patient_user_id;
+            const [medsRes, logsRes, profRes] = await Promise.all([
+              link.share_medicines
+                ? client
+                    .from('medicines')
+                    .select('id, name, schedule_note')
+                    .eq('patient_user_id', pid)
+                : Promise.resolve({ data: [] }),
+              link.share_dose_logs
+                ? client
+                    .from('dose_logs')
+                    .select('id, medicine_name, status, display_time')
+                    .eq('patient_user_id', pid)
+                    .eq('date_key', todayKey)
+                : Promise.resolve({ data: [] }),
+              link.share_profile
+                ? client
+                    .from('patient_profiles')
+                    .select('allergies')
+                    .eq('user_id', pid)
+                    .maybeSingle()
+                : Promise.resolve({ data: null }),
+            ]);
+
+            return {
+              link,
+              personName: nameMap.get(pid) || 'Family member',
+              medicines: (medsRes.data ?? []) as {
+                id: string;
+                name: string;
+                schedule_note: string;
+              }[],
+              todayLogs: (logsRes.data ?? []) as {
+                id: string;
+                medicine_name: string;
+                status: string;
+                display_time: string;
+              }[],
+              allergies: Array.isArray(profRes.data?.allergies)
+                ? (profRes.data.allergies as string[])
+                : null,
+            };
+          }),
+        ),
+        12000,
+      );
+
+      setFamilies((famRows ?? []) as FamilyRow[]);
+      setInvites((invRows ?? []) as InviteRow[]);
+      setMySharingLinks(mine);
+      setSharedWithMe(summaries);
+      setChildren((childRows ?? []) as ChildProfileRow[]);
+    } catch (err) {
+      setErrorMsg(toPlainServiceError(err, 'database'));
+    } finally {
+      setLoading(false);
     }
-
-    const mine = allLinks
-      .filter((m) => m.patient_user_id === user.id)
-      .map((m) => ({
-        ...m,
-        otherName: nameMap.get(m.caregiver_user_id) || 'Family member',
-      }));
-
-    const incoming = allLinks.filter((m) => m.caregiver_user_id === user.id);
-    const todayKey = new Date().toISOString().slice(0, 10);
-    const client = supabase;
-
-    const summaries: SharedPersonSummary[] = await Promise.all(
-      incoming.map(async (link) => {
-        const pid = link.patient_user_id;
-        const [medsRes, logsRes, profRes] = await Promise.all([
-          link.share_medicines
-            ? client
-                .from('medicines')
-                .select('id, name, schedule_note')
-                .eq('patient_user_id', pid)
-            : Promise.resolve({ data: [] }),
-          link.share_dose_logs
-            ? client
-                .from('dose_logs')
-                .select('id, medicine_name, status, display_time')
-                .eq('patient_user_id', pid)
-                .eq('date_key', todayKey)
-            : Promise.resolve({ data: [] }),
-          link.share_profile
-            ? client
-                .from('patient_profiles')
-                .select('allergies')
-                .eq('user_id', pid)
-                .maybeSingle()
-            : Promise.resolve({ data: null }),
-        ]);
-
-        return {
-          link,
-          personName: nameMap.get(pid) || 'Family member',
-          medicines: (medsRes.data ?? []) as { id: string; name: string; schedule_note: string }[],
-          todayLogs: (logsRes.data ?? []) as {
-            id: string;
-            medicine_name: string;
-            status: string;
-            display_time: string;
-          }[],
-          allergies: Array.isArray(profRes.data?.allergies)
-            ? (profRes.data.allergies as string[])
-            : null,
-        };
-      }),
-    );
-
-    setFamilies((famRows ?? []) as FamilyRow[]);
-    setInvites((invRows ?? []) as InviteRow[]);
-    setMySharingLinks(mine);
-    setSharedWithMe(summaries);
-    setChildren((childRows ?? []) as ChildProfileRow[]);
-    setLoading(false);
-  }, [user]);
+  }, [user, handleSessionExpired]);
 
   useEffect(() => {
     void loadFamilyData();
@@ -191,19 +221,27 @@ export function SignedInFamilySection() {
     setErrorMsg(null);
     setStatusMsg(null);
 
-    const { error } = await supabase.from('families').insert({
-      name: familyName.trim(),
-      created_by: user.id,
-    });
+    try {
+      const { error } = await withTimeout(
+        supabase.from('families').insert({
+          name: familyName.trim(),
+          created_by: user.id,
+        }),
+        12000,
+      );
 
-    if (error) {
-      setErrorMsg(error.message);
-      return;
+      if (error) {
+        if (isSessionExpiredError(error)) void handleSessionExpired();
+        setErrorMsg(toPlainServiceError(error, 'database'));
+        return;
+      }
+
+      setFamilyName('');
+      setStatusMsg('Family group created.');
+      await loadFamilyData();
+    } catch (err) {
+      setErrorMsg(toPlainServiceError(err, 'database'));
     }
-
-    setFamilyName('');
-    setStatusMsg('Family group created.');
-    await loadFamilyData();
   };
 
   const handleCreateInvite = async (familyId: string) => {
@@ -211,30 +249,38 @@ export function SignedInFamilySection() {
     setErrorMsg(null);
     setStatusMsg(null);
 
-    const expiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
+    try {
+      const expiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
 
-    const { data, error } = await supabase
-      .from('family_invites')
-      .insert({
-        family_id: familyId,
-        created_by: user.id,
-        expires_at: expiresAt,
-      })
-      .select('code')
-      .single();
+      const { data, error } = await withTimeout(
+        supabase
+          .from('family_invites')
+          .insert({
+            family_id: familyId,
+            created_by: user.id,
+            expires_at: expiresAt,
+          })
+          .select('code')
+          .single(),
+        12000,
+      );
 
-    if (error) {
-      setErrorMsg(error.message);
-      return;
+      if (error) {
+        if (isSessionExpiredError(error)) void handleSessionExpired();
+        setErrorMsg(toPlainServiceError(error, 'database'));
+        return;
+      }
+
+      const generatedCode = data?.code ? String(data.code) : '';
+      setStatusMsg(
+        generatedCode
+          ? `Invite code ${generatedCode} created (expires in 48 hours).`
+          : 'Invite code created (expires in 48 hours).',
+      );
+      await loadFamilyData();
+    } catch (err) {
+      setErrorMsg(toPlainServiceError(err, 'database'));
     }
-
-    const generatedCode = data?.code ? String(data.code) : '';
-    setStatusMsg(
-      generatedCode
-        ? `Invite code ${generatedCode} created (expires in 48 hours).`
-        : 'Invite code created (expires in 48 hours).',
-    );
-    await loadFamilyData();
   };
 
   const handleAcceptInvite = async (event: FormEvent) => {
@@ -243,23 +289,31 @@ export function SignedInFamilySection() {
     setErrorMsg(null);
     setStatusMsg(null);
 
-    const { data, error } = await supabase.rpc('accept_family_invite', {
-      invite_code: joinCode.trim(),
-      p_share_medicines: joinShareMeds,
-      p_share_doses: joinShareDoses,
-      p_share_profile: joinShareProfile,
-      p_share_records: joinShareRecords,
-    });
+    try {
+      const { data, error } = await withTimeout(
+        supabase.rpc('accept_family_invite', {
+          invite_code: joinCode.trim(),
+          p_share_medicines: joinShareMeds,
+          p_share_doses: joinShareDoses,
+          p_share_profile: joinShareProfile,
+          p_share_records: joinShareRecords,
+        }),
+        12000,
+      );
 
-    if (error) {
-      setErrorMsg(error.message);
-      return;
+      if (error) {
+        if (isSessionExpiredError(error)) void handleSessionExpired();
+        setErrorMsg(toPlainServiceError(error, 'database'));
+        return;
+      }
+
+      const joinedName = (data as { family_name?: string } | null)?.family_name || 'the family';
+      setJoinCode('');
+      setStatusMsg(`Joined ${joinedName} with your chosen sharing preferences.`);
+      await loadFamilyData();
+    } catch (err) {
+      setErrorMsg(toPlainServiceError(err, 'database'));
     }
-
-    const joinedName = (data as { family_name?: string } | null)?.family_name || 'the family';
-    setJoinCode('');
-    setStatusMsg(`Joined ${joinedName} with your chosen sharing preferences.`);
-    await loadFamilyData();
   };
 
   const handleToggleShare = async (
@@ -268,46 +322,67 @@ export function SignedInFamilySection() {
     nextVal: boolean,
   ) => {
     if (!supabase) return;
-    const { error } = await supabase
-      .from('family_members')
-      .update({ [field]: nextVal })
-      .eq('id', linkId);
-    if (error) {
-      setErrorMsg(error.message);
-      return;
+    try {
+      const { error } = await withTimeout(
+        supabase.from('family_members').update({ [field]: nextVal }).eq('id', linkId),
+        12000,
+      );
+      if (error) {
+        if (isSessionExpiredError(error)) void handleSessionExpired();
+        setErrorMsg(toPlainServiceError(error, 'database'));
+        return;
+      }
+      setStatusMsg('Sharing settings updated.');
+      await loadFamilyData();
+    } catch (err) {
+      setErrorMsg(toPlainServiceError(err, 'database'));
     }
-    setStatusMsg('Sharing settings updated.');
-    await loadFamilyData();
   };
 
   const handleWithdrawAll = async (linkId: string) => {
     if (!supabase) return;
-    const { error } = await supabase
-      .from('family_members')
-      .update({
-        share_profile: false,
-        share_medicines: false,
-        share_dose_logs: false,
-        share_records: false,
-      })
-      .eq('id', linkId);
-    if (error) {
-      setErrorMsg(error.message);
-      return;
+    try {
+      const { error } = await withTimeout(
+        supabase
+          .from('family_members')
+          .update({
+            share_profile: false,
+            share_medicines: false,
+            share_dose_logs: false,
+            share_records: false,
+          })
+          .eq('id', linkId),
+        12000,
+      );
+      if (error) {
+        if (isSessionExpiredError(error)) void handleSessionExpired();
+        setErrorMsg(toPlainServiceError(error, 'database'));
+        return;
+      }
+      setStatusMsg('Withdrew all sharing for this member.');
+      await loadFamilyData();
+    } catch (err) {
+      setErrorMsg(toPlainServiceError(err, 'database'));
     }
-    setStatusMsg('Withdrew all sharing for this member.');
-    await loadFamilyData();
   };
 
   const handleLeaveLink = async (linkId: string) => {
     if (!supabase) return;
-    const { error } = await supabase.from('family_members').delete().eq('id', linkId);
-    if (error) {
-      setErrorMsg(error.message);
-      return;
+    try {
+      const { error } = await withTimeout(
+        supabase.from('family_members').delete().eq('id', linkId),
+        12000,
+      );
+      if (error) {
+        if (isSessionExpiredError(error)) void handleSessionExpired();
+        setErrorMsg(toPlainServiceError(error, 'database'));
+        return;
+      }
+      setStatusMsg('Left family link.');
+      await loadFamilyData();
+    } catch (err) {
+      setErrorMsg(toPlainServiceError(err, 'database'));
     }
-    setStatusMsg('Left family link.');
-    await loadFamilyData();
   };
 
   const handleAddChild = async (event: FormEvent) => {
@@ -325,39 +400,55 @@ export function SignedInFamilySection() {
         .map((x) => x.trim())
         .filter(Boolean);
 
-    const { error } = await supabase.from('child_profiles').insert({
-      family_id: families[0]?.id ?? null,
-      parent_user_id: user.id,
-      full_name: childName.trim(),
-      age: parsedAge,
-      allergies: splitCsv(childAllergies),
-      conditions: splitCsv(childConditions),
-      notes: childNotes.trim(),
-    });
+    try {
+      const { error } = await withTimeout(
+        supabase.from('child_profiles').insert({
+          family_id: families[0]?.id ?? null,
+          parent_user_id: user.id,
+          full_name: childName.trim(),
+          age: parsedAge,
+          allergies: splitCsv(childAllergies),
+          conditions: splitCsv(childConditions),
+          notes: childNotes.trim(),
+        }),
+        12000,
+      );
 
-    if (error) {
-      setErrorMsg(error.message);
-      return;
+      if (error) {
+        if (isSessionExpiredError(error)) void handleSessionExpired();
+        setErrorMsg(toPlainServiceError(error, 'database'));
+        return;
+      }
+
+      setChildName('');
+      setChildAge('10');
+      setChildAllergies('');
+      setChildConditions('');
+      setChildNotes('');
+      setStatusMsg('Added parent-managed child profile.');
+      await loadFamilyData();
+    } catch (err) {
+      setErrorMsg(toPlainServiceError(err, 'database'));
     }
-
-    setChildName('');
-    setChildAge('10');
-    setChildAllergies('');
-    setChildConditions('');
-    setChildNotes('');
-    setStatusMsg('Added parent-managed child profile.');
-    await loadFamilyData();
   };
 
   const handleRemoveChild = async (childId: string) => {
     if (!supabase) return;
-    const { error } = await supabase.from('child_profiles').delete().eq('id', childId);
-    if (error) {
-      setErrorMsg(error.message);
-      return;
+    try {
+      const { error } = await withTimeout(
+        supabase.from('child_profiles').delete().eq('id', childId),
+        12000,
+      );
+      if (error) {
+        if (isSessionExpiredError(error)) void handleSessionExpired();
+        setErrorMsg(toPlainServiceError(error, 'database'));
+        return;
+      }
+      setStatusMsg('Removed child profile.');
+      await loadFamilyData();
+    } catch (err) {
+      setErrorMsg(toPlainServiceError(err, 'database'));
     }
-    setStatusMsg('Removed child profile.');
-    await loadFamilyData();
   };
 
   const copyCode = async (code: string) => {

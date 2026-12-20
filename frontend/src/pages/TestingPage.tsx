@@ -47,13 +47,17 @@ function StatusChip({ status }: { status: SafetyStatus }) {
 export function TestingPage() {
   const [report, setReport] = useState<EvaluationReport | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [unreachable, setUnreachable] = useState(false);
+  const [errorReason, setErrorReason] = useState<'unreachable' | 'slow' | null>(null);
 
   const loadEvaluation = useCallback(async () => {
     setIsLoading(true);
-    setUnreachable(false);
+    setErrorReason(null);
     const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 6000);
+    let timedOut = false;
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 8000);
 
     try {
       const res = await fetch(`${API_BASE_URL}/evaluation`, {
@@ -61,14 +65,14 @@ export function TestingPage() {
       });
       if (!res.ok) {
         setReport(null);
-        setUnreachable(true);
+        setErrorReason('unreachable');
       } else {
         const data = (await res.json()) as EvaluationReport;
         setReport(data);
       }
     } catch {
       setReport(null);
-      setUnreachable(true);
+      setErrorReason(timedOut ? 'slow' : 'unreachable');
     } finally {
       window.clearTimeout(timeoutId);
       setIsLoading(false);
@@ -106,17 +110,22 @@ export function TestingPage() {
         <section className="rounded-[28px] border border-unknown-fg/25 bg-unknown-bg p-6 text-unknown-fg">
           <p className="type-body font-bold">Running evaluation cases against the safety engine...</p>
         </section>
-      ) : unreachable || !report ? (
+      ) : errorReason || !report ? (
         <section
           role="alert"
           className="flex items-start gap-3 rounded-[28px] border border-unknown-fg/30 bg-unknown-bg p-6 text-unknown-fg"
         >
           <HelpCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
           <div className="space-y-1">
-            <h2 className="type-heading text-current">We could not load live test results</h2>
+            <h2 className="type-heading text-current">
+              {errorReason === 'slow'
+                ? 'The connection is slow right now'
+                : 'We could not load live test results'}
+            </h2>
             <p className="max-w-[60ch] type-body text-ink">
-              The FastAPI safety server at {API_BASE_URL} could not be reached. Start the backend
-              server and tap &ldquo;Run tests again&rdquo; to see live numbers.
+              {errorReason === 'slow'
+                ? 'The safety server took too long to respond. Wait a moment and tap "Run tests again".'
+                : 'The safety service could not be reached right now. Check your internet connection or try again in a moment.'}
             </p>
           </div>
         </section>

@@ -84,20 +84,29 @@ export function normalizeAllergiesForApi(allergies: string[]): string[] {
     .filter(Boolean);
 }
 
-function buildUnreachableFallback(medicines: string[]): SafetyCheckResponse {
+function buildUnreachableFallback(
+  medicines: string[],
+  timedOut = false,
+): SafetyCheckResponse {
   return {
     status: 'grey',
-    message: 'We could not check this',
+    message: timedOut
+      ? 'We could not check this (slow connection)'
+      : 'We could not check this',
     backendReachable: false,
     reasons: [
       {
         type: 'unknown',
         severity: 'grey',
-        title: 'We could not check this',
-        what: 'The safety check service could not be reached right now.',
+        title: timedOut
+          ? 'The safety check took too long on a slow connection'
+          : 'We could not check this',
+        what: timedOut
+          ? 'The safety service did not reply in time because the network is slow.'
+          : 'The safety check service could not be reached right now.',
         why: 'Without running the fixed safety rules, Paracetamol cannot tell whether these medicines clash or match an allergy.',
         what_to_do:
-          'Check that the safety server is running, try again, or ask your pharmacist or doctor.',
+          'Check your internet connection, try again in a moment, or ask your pharmacist or doctor.',
         medicines,
         source_link: '',
         verified: false,
@@ -124,7 +133,11 @@ export async function checkMedicinesSafety(
   const cleanedAllergies = normalizeAllergiesForApi(allergies);
 
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 6000);
+  let timedOut = false;
+  const timeoutId = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 8000);
 
   const onExternalAbort = () => controller.abort();
   signal?.addEventListener('abort', onExternalAbort);
@@ -189,7 +202,7 @@ export async function checkMedicinesSafety(
       backendReachable: true,
     };
   } catch {
-    return buildUnreachableFallback(cleanedMedicines);
+    return buildUnreachableFallback(cleanedMedicines, timedOut);
   } finally {
     window.clearTimeout(timeoutId);
     signal?.removeEventListener('abort', onExternalAbort);
@@ -249,7 +262,11 @@ export async function scanPrescriptionFile(file: File): Promise<ScanPrescription
   formData.append('file', file);
 
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 30000);
+  let timedOut = false;
+  const timeoutId = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 30000);
 
   try {
     const response = await fetch(`${API_BASE_URL}/scan-prescription`, {
@@ -312,7 +329,9 @@ export async function scanPrescriptionFile(file: File): Promise<ScanPrescription
   } catch {
     return {
       ok: false,
-      error: SCAN_FAILURE_MESSAGE,
+      error: timedOut
+        ? 'The connection is slow and the scan timed out. Please try again or type the medicine.'
+        : SCAN_FAILURE_MESSAGE,
       low_confidence_threshold: 0.75,
       items: [],
       note: '',
@@ -363,7 +382,11 @@ export async function fetchMedicineInfo(
   }
 
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 16000);
+  let timedOut = false;
+  const timeoutId = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 16000);
 
   try {
     const response = await fetch(`${API_BASE_URL}/medicine-info`, {
@@ -425,7 +448,13 @@ export async function fetchMedicineInfo(
       error: null,
     };
   } catch {
-    return fallback;
+    return timedOut
+      ? {
+          ...fallback,
+          error:
+            'The connection is slow and medicine information timed out. Please try again in a moment.',
+        }
+      : fallback;
   } finally {
     window.clearTimeout(timeoutId);
   }

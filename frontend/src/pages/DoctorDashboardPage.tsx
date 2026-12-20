@@ -3,10 +3,16 @@ import { useNavigate } from 'react-router-dom';
 import { Check, Eye, RefreshCw, X } from 'lucide-react';
 import { UtilityBar } from '../components/layout/UtilityBar';
 import { UtilitySheets } from '../components/layout/UtilitySheets';
+import { SessionStatusBanner } from '../components/layout/SessionStatusBanner';
 import { DoctorAppointmentsSection } from '../components/doctors/DoctorAppointmentsSection';
 import { useAuth } from '../context/AuthContext';
 import { useAppSettings } from '../context/AppSettingsContext';
 import { supabase } from '../lib/supabase';
+import {
+  isSessionExpiredError,
+  toPlainServiceError,
+  withTimeout,
+} from '../lib/plainErrors';
 
 interface DoctorProfileRow {
   user_id: string;
@@ -50,7 +56,7 @@ interface SharedPatientSnapshot {
 
 export function DoctorDashboardPage() {
   const navigate = useNavigate();
-  const { profile, user, signOut } = useAuth();
+  const { profile, user, signOut, handleSessionExpired } = useAuth();
   const { announcement } = useAppSettings();
 
   const [docProfile, setDocProfile] = useState<DoctorProfileRow | null>(null);
@@ -68,58 +74,71 @@ export function DoctorDashboardPage() {
     setLoading(true);
     setErrorMsg(null);
 
-    const [{ data: dpRows, error: dpErr }, { data: reqRows }] = await Promise.all([
-      supabase.rpc('get_my_doctor_profile'),
-      supabase
-        .from('doctor_share_requests')
-        .select('*')
-        .eq('doctor_user_id', user.id)
-        .order('created_at', { ascending: false }),
-    ]);
+    try {
+      const [{ data: dpRows, error: dpErr }, { data: reqRows, error: reqErr }] =
+        await withTimeout(
+          Promise.all([
+            supabase.rpc('get_my_doctor_profile'),
+            supabase
+              .from('doctor_share_requests')
+              .select('*')
+              .eq('doctor_user_id', user.id)
+              .order('created_at', { ascending: false }),
+          ]),
+          12000,
+        );
 
-    if (dpErr) {
-      setErrorMsg(dpErr.message);
-    }
-    const ownDoctorRow = Array.isArray(dpRows)
-      ? ((dpRows[0] as DoctorProfileRow | undefined) ?? null)
-      : ((dpRows as DoctorProfileRow | null) ?? null);
-    setDocProfile(ownDoctorRow);
-
-    const rawReqs = (reqRows ?? []) as Omit<IncomingRequest, 'patientName'>[];
-    const patientIds = Array.from(new Set(rawReqs.map((r) => r.patient_user_id)));
-    const nameMap = new Map<string, string>();
-    if (patientIds.length > 0) {
-      const { data: profs } = await supabase
-        .from('profiles')
-        .select('id, full_name')
-        .in('id', patientIds);
-      for (const p of profs ?? []) {
-        nameMap.set(String(p.id), String(p.full_name || 'Patient'));
+      if (isSessionExpiredError(dpErr) || isSessionExpiredError(reqErr)) {
+        void handleSessionExpired();
+        setErrorMsg(toPlainServiceError(dpErr || reqErr, 'database'));
+        return;
       }
-    }
-
-    const mappedRequests: IncomingRequest[] = rawReqs.map((r) => ({
-      ...r,
-      patientName: nameMap.get(r.patient_user_id) || 'Patient (access ended)',
-    }));
-    setRequests(mappedRequests);
-
-    // Immediately close any open summary if the underlying request is no longer accepted or has expired
-    setActiveSnapshot((prev) => {
-      if (!prev) return null;
-      const matching = mappedRequests.find((r) => r.id === prev.requestId);
-      if (
-        !matching ||
-        matching.status !== 'accepted' ||
-        new Date(matching.expires_at).getTime() <= Date.now()
-      ) {
-        return null;
+      if (dpErr || reqErr) {
+        setErrorMsg(toPlainServiceError(dpErr || reqErr, 'database'));
       }
-      return prev;
-    });
+      const ownDoctorRow = Array.isArray(dpRows)
+        ? ((dpRows[0] as DoctorProfileRow | undefined) ?? null)
+        : ((dpRows as DoctorProfileRow | null) ?? null);
+      setDocProfile(ownDoctorRow);
 
-    setLoading(false);
-  }, [user]);
+      const rawReqs = (reqRows ?? []) as Omit<IncomingRequest, 'patientName'>[];
+      const patientIds = Array.from(new Set(rawReqs.map((r) => r.patient_user_id)));
+      const nameMap = new Map<string, string>();
+      if (patientIds.length > 0) {
+        const { data: profs } = await withTimeout(
+          supabase.from('profiles').select('id, full_name').in('id', patientIds),
+          10000,
+        );
+        for (const p of profs ?? []) {
+          nameMap.set(String(p.id), String(p.full_name || 'Patient'));
+        }
+      }
+
+      const mappedRequests: IncomingRequest[] = rawReqs.map((r) => ({
+        ...r,
+        patientName: nameMap.get(r.patient_user_id) || 'Patient (access ended)',
+      }));
+      setRequests(mappedRequests);
+
+      // Immediately close any open summary if the underlying request is no longer accepted or has expired
+      setActiveSnapshot((prev) => {
+        if (!prev) return null;
+        const matching = mappedRequests.find((r) => r.id === prev.requestId);
+        if (
+          !matching ||
+          matching.status !== 'accepted' ||
+          new Date(matching.expires_at).getTime() <= Date.now()
+        ) {
+          return null;
+        }
+        return prev;
+      });
+    } catch (err) {
+      setErrorMsg(toPlainServiceError(err, 'database'));
+    } finally {
+      setLoading(false);
+    }
+  }, [user, handleSessionExpired]);
 
   useEffect(() => {
     void loadDoctorWorkspace();
@@ -134,26 +153,36 @@ export function DoctorDashboardPage() {
     setErrorMsg(null);
     setStatusMsg(null);
 
-    const { error } = await supabase
-      .from('doctor_share_requests')
-      .update({ status: nextStatus })
-      .eq('id', req.id)
-      .eq('doctor_user_id', user.id);
+    try {
+      const { error } = await withTimeout(
+        supabase
+          .from('doctor_share_requests')
+          .update({ status: nextStatus })
+          .eq('id', req.id)
+          .eq('doctor_user_id', user.id),
+        12000,
+      );
 
-    if (error) {
-      setErrorMsg(error.message);
-      return;
-    }
+      if (error) {
+        if (isSessionExpiredError(error)) {
+          void handleSessionExpired();
+        }
+        setErrorMsg(toPlainServiceError(error, 'database'));
+        return;
+      }
 
-    setStatusMsg(
-      nextStatus === 'accepted'
-        ? 'Request accepted. You can now view the shared data.'
-        : 'Request declined.',
-    );
-    if (nextStatus === 'declined' && activeSnapshot?.requestId === req.id) {
-      setActiveSnapshot(null);
+      setStatusMsg(
+        nextStatus === 'accepted'
+          ? 'Request accepted. You can now view the shared data.'
+          : 'Request declined.',
+      );
+      if (nextStatus === 'declined' && activeSnapshot?.requestId === req.id) {
+        setActiveSnapshot(null);
+      }
+      await loadDoctorWorkspace();
+    } catch (err) {
+      setErrorMsg(toPlainServiceError(err, 'database'));
     }
-    await loadDoctorWorkspace();
   };
 
   const handleViewSharedData = async (req: IncomingRequest) => {
@@ -177,45 +206,59 @@ export function DoctorDashboardPage() {
       return;
     }
 
-    // Log view in audit table (enforced by RLS)
-    void supabase.from('doctor_view_logs').insert({
-      request_id: req.id,
-      doctor_user_id: user.id,
-      patient_user_id: req.patient_user_id,
-    });
+    try {
+      // Log view in audit table (enforced by RLS)
+      void supabase.from('doctor_view_logs').insert({
+        request_id: req.id,
+        doctor_user_id: user.id,
+        patient_user_id: req.patient_user_id,
+      });
 
-    const [profRes, medRes, logRes] = await Promise.all([
-      req.share_profile
-        ? supabase
-            .from('patient_profiles')
-            .select('blood_group, weight_kg, allergies, conditions, kidney_notes, liver_notes')
-            .eq('user_id', req.patient_user_id)
-            .maybeSingle()
-        : Promise.resolve({ data: null }),
-      req.share_medicines
-        ? supabase
-            .from('medicines')
-            .select('id, name, schedule_note, resolved_ingredient')
-            .eq('patient_user_id', req.patient_user_id)
-            .order('created_at', { ascending: true })
-        : Promise.resolve({ data: [] }),
-      req.share_dose_logs
-        ? supabase
-            .from('dose_logs')
-            .select('id, medicine_name, date_key, status, display_time')
-            .eq('patient_user_id', req.patient_user_id)
-            .order('date_key', { ascending: false })
-            .limit(20)
-        : Promise.resolve({ data: [] }),
-    ]);
+      const [profRes, medRes, logRes] = await withTimeout(
+        Promise.all([
+          req.share_profile
+            ? supabase
+                .from('patient_profiles')
+                .select('blood_group, weight_kg, allergies, conditions, kidney_notes, liver_notes')
+                .eq('user_id', req.patient_user_id)
+                .maybeSingle()
+            : Promise.resolve({ data: null, error: null }),
+          req.share_medicines
+            ? supabase
+                .from('medicines')
+                .select('id, name, schedule_note, resolved_ingredient')
+                .eq('patient_user_id', req.patient_user_id)
+                .order('created_at', { ascending: true })
+            : Promise.resolve({ data: [], error: null }),
+          req.share_dose_logs
+            ? supabase
+                .from('dose_logs')
+                .select('id, medicine_name, date_key, status, display_time')
+                .eq('patient_user_id', req.patient_user_id)
+                .order('date_key', { ascending: false })
+                .limit(20)
+            : Promise.resolve({ data: [], error: null }),
+        ]),
+        12000,
+      );
 
-    setActiveSnapshot({
-      requestId: req.id,
-      patientName: req.patientName,
-      profile: (profRes.data as SharedPatientSnapshot['profile']) ?? null,
-      medicines: (medRes.data ?? []) as SharedPatientSnapshot['medicines'],
-      doseLogs: (logRes.data ?? []) as SharedPatientSnapshot['doseLogs'],
-    });
+      const anyErr = profRes.error || medRes.error || logRes.error;
+      if (anyErr && isSessionExpiredError(anyErr)) {
+        void handleSessionExpired();
+        setErrorMsg(toPlainServiceError(anyErr, 'database'));
+        return;
+      }
+
+      setActiveSnapshot({
+        requestId: req.id,
+        patientName: req.patientName,
+        profile: (profRes.data as SharedPatientSnapshot['profile']) ?? null,
+        medicines: (medRes.data ?? []) as SharedPatientSnapshot['medicines'],
+        doseLogs: (logRes.data ?? []) as SharedPatientSnapshot['doseLogs'],
+      });
+    } catch (err) {
+      setErrorMsg(toPlainServiceError(err, 'database'));
+    }
   };
 
   const handleSignOut = async () => {
@@ -246,6 +289,7 @@ export function DoctorDashboardPage() {
         tabIndex={-1}
         className="mx-auto max-w-5xl px-4 py-10 sm:px-6 space-y-8"
       >
+        <SessionStatusBanner />
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">

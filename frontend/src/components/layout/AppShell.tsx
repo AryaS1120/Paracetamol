@@ -5,6 +5,7 @@ import { UtilityBar } from './UtilityBar';
 import { UtilitySheets } from './UtilitySheets';
 import { ProfileSwitcherBar } from './ProfileSwitcherBar';
 import { OfflineBanner } from './OfflineBanner';
+import { SessionStatusBanner } from './SessionStatusBanner';
 import { useAppSettings } from '../../context/AppSettingsContext';
 
 export function AppShell() {
@@ -28,6 +29,7 @@ export function AppShell() {
           <UtilityBar />
           <ProfileSwitcherBar />
           <OfflineBanner />
+          <SessionStatusBanner />
         </div>
 
         <main

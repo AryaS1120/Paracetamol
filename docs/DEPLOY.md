@@ -101,7 +101,7 @@ This guide covers deploying the **FastAPI safety backend on Render** and the **R
    - **Root Directory:** `frontend` (click **Edit** and select `frontend`)
    - **Build Command:** `npm run build`
    - **Output Directory:** `dist`
-   - SPA client-side routing (`/app/*`, `/auth`, `/doctor`, `/admin`) is handled automatically by `frontend/vercel.json`.
+   - SPA client-side routing (`/app/*`, `/auth`, `/doctor`, `/admin`) and security headers (`Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security`) are configured in `frontend/vercel.json`. If you deploy the backend on a custom domain instead of `*.onrender.com`, add that API origin to `connect-src` in `frontend/vercel.json`.
 3. Under **Environment Variables**, add the 3 public variables for **Production** (and **Preview** if desired):
    - `VITE_API_BASE_URL` = `https://<your-render-service>.onrender.com` *(no trailing slash)*
    - `VITE_SUPABASE_URL` = `https://<your-project-ref>.supabase.co`

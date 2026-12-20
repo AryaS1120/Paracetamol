@@ -13,6 +13,11 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { ApprovedDoctorsCityMap } from '../components/doctors/ApprovedDoctorsCityMap';
 import {
+  isSessionExpiredError,
+  toPlainServiceError,
+  withTimeout,
+} from '../lib/plainErrors';
+import {
   buildAppointmentIcs,
   buildAppointmentsListIcs,
   countUpcomingPatientAppointments,
@@ -98,7 +103,7 @@ const DURATION_OPTIONS = [
 ];
 
 export function DoctorsPage() {
-  const { user } = useAuth();
+  const { user, handleSessionExpired } = useAuth();
   const [doctors, setDoctors] = useState<DirectoryDoctor[]>([]);
   const [requests, setRequests] = useState<PatientShareRequest[]>([]);
   const [appointments, setAppointments] = useState<PatientAppointmentRow[]>([]);
@@ -165,146 +170,173 @@ export function DoctorsPage() {
     setLoading(true);
     setErrorMsg(null);
 
-    // 010 security fix: NEVER call search_bookable_doctors while signed out (revoked from anon).
-    // Signed-out visitors use search_approved_doctors only (which exposes no doctor_user_id).
-    let usedSignedInSearch = false;
-    if (user) {
-      const { data: bookableRows, error: bookableErr } = await supabase.rpc(
-        'search_bookable_doctors',
-        {
-          p_speciality: specialityQuery.trim() || null,
-          p_city: cityQuery.trim() || null,
-          p_language: languageQuery.trim() || null,
-          p_gender: genderFilter === 'any' ? null : genderFilter,
-          p_online_only: onlineOnly,
-          p_same_day_only: sameDayOnly,
-          p_lat: userCoords?.lat ?? null,
-          p_lng: userCoords?.lng ?? null,
-          p_limit: 25,
-        },
-      );
-
-      if (!bookableErr && Array.isArray(bookableRows)) {
-        usedSignedInSearch = true;
-        setUsingFallbackSearch(false);
-        setDoctors(
-          bookableRows.map((row: Record<string, unknown>) => ({
-            doctor_user_id: typeof row.doctor_user_id === 'string' ? row.doctor_user_id : null,
-            name: String(row.name || ''),
-            speciality: String(row.speciality || ''),
-            city: String(row.city || ''),
-            languages: Array.isArray(row.languages) ? (row.languages as string[]) : [],
-            consultation_mode:
-              (row.consultation_mode as DirectoryDoctor['consultation_mode']) || 'both',
-            gender: (row.gender as DoctorGender) || 'not_specified',
-            distance_km: typeof row.distance_km === 'number' ? row.distance_km : null,
-            is_demo: Boolean(row.is_demo),
-            online_available: Boolean(row.online_available),
-            same_day_available: Boolean(row.same_day_available),
-            slot_length_minutes: Number(row.slot_length_minutes || 30),
-          })),
+    try {
+      // 010 security fix: NEVER call search_bookable_doctors while signed out (revoked from anon).
+      // Signed-out visitors use search_approved_doctors only (which exposes no doctor_user_id).
+      let usedSignedInSearch = false;
+      if (user) {
+        const { data: bookableRows, error: bookableErr } = await withTimeout(
+          supabase.rpc('search_bookable_doctors', {
+            p_speciality: specialityQuery.trim() || null,
+            p_city: cityQuery.trim() || null,
+            p_language: languageQuery.trim() || null,
+            p_gender: genderFilter === 'any' ? null : genderFilter,
+            p_online_only: onlineOnly,
+            p_same_day_only: sameDayOnly,
+            p_lat: userCoords?.lat ?? null,
+            p_lng: userCoords?.lng ?? null,
+            p_limit: 25,
+          }),
+          12000,
         );
-      }
-    }
 
-    if (!usedSignedInSearch) {
-      setUsingFallbackSearch(Boolean(user));
-      const { data: fallbackRows, error: fallbackErr } = await supabase.rpc(
-        'search_approved_doctors',
-        {
-          p_speciality: specialityQuery.trim() || null,
-          p_city: cityQuery.trim() || null,
-          p_language: languageQuery.trim() || null,
-          p_lat: userCoords?.lat ?? null,
-          p_lng: userCoords?.lng ?? null,
-          p_limit: 20,
-        },
-      );
+        if (bookableErr && isSessionExpiredError(bookableErr)) {
+          void handleSessionExpired();
+          setErrorMsg(toPlainServiceError(bookableErr, 'database'));
+          return;
+        }
 
-      if (fallbackErr) {
-        setErrorMsg(fallbackErr.message);
-        setDoctors([]);
-      } else {
-        const mapped: DirectoryDoctor[] = (fallbackRows ?? []).map(
-          (row: Record<string, unknown>) => {
-            const mode = (row.consultation_mode as DirectoryDoctor['consultation_mode']) || 'both';
-            return {
-              doctor_user_id: null,
+        if (!bookableErr && Array.isArray(bookableRows)) {
+          usedSignedInSearch = true;
+          setUsingFallbackSearch(false);
+          setDoctors(
+            bookableRows.map((row: Record<string, unknown>) => ({
+              doctor_user_id: typeof row.doctor_user_id === 'string' ? row.doctor_user_id : null,
               name: String(row.name || ''),
               speciality: String(row.speciality || ''),
               city: String(row.city || ''),
               languages: Array.isArray(row.languages) ? (row.languages as string[]) : [],
-              consultation_mode: mode,
-              gender: 'not_specified',
+              consultation_mode:
+                (row.consultation_mode as DirectoryDoctor['consultation_mode']) || 'both',
+              gender: (row.gender as DoctorGender) || 'not_specified',
               distance_km: typeof row.distance_km === 'number' ? row.distance_km : null,
               is_demo: Boolean(row.is_demo),
-              online_available: mode === 'online' || mode === 'both',
-              same_day_available: false,
-              slot_length_minutes: 30,
-            };
-          },
-        );
-        setDoctors(
-          mapped.filter(
-            (d) => (!onlineOnly || d.online_available) && (!sameDayOnly || d.same_day_available),
-          ),
-        );
-      }
-    }
-
-    if (user) {
-      const [{ data: reqRows }, { data: apptRows }] = await Promise.all([
-        supabase
-          .from('doctor_share_requests')
-          .select('*')
-          .eq('patient_user_id', user.id)
-          .order('created_at', { ascending: false }),
-        supabase
-          .from('appointments')
-          .select('*')
-          .eq('patient_user_id', user.id)
-          .order('slot_start', { ascending: true }),
-      ]);
-
-      const loadedReqs = (reqRows ?? []) as PatientShareRequest[];
-      const loadedAppts = (apptRows ?? []) as PatientAppointmentRow[];
-      setRequests(loadedReqs);
-      setAppointments(loadedAppts);
-
-      const doctorIds = Array.from(
-        new Set([
-          ...loadedReqs.map((r) => r.doctor_user_id),
-          ...loadedAppts.map((a) => a.doctor_user_id),
-        ]),
-      );
-
-      if (doctorIds.length > 0) {
-        // Explicit public columns ONLY — never select('*') or private columns
-        const { data: docInfoRows } = await supabase
-          .from('doctor_profiles')
-          .select('user_id, full_name, speciality, city, languages, consultation_mode, status')
-          .in('user_id', doctorIds);
-        const lookup: Record<string, { name: string; speciality: string; city: string }> = {};
-        for (const row of docInfoRows ?? []) {
-          lookup[String(row.user_id)] = {
-            name: String(row.full_name || 'Doctor'),
-            speciality: String(row.speciality || ''),
-            city: String(row.city || ''),
-          };
+              online_available: Boolean(row.online_available),
+              same_day_available: Boolean(row.same_day_available),
+              slot_length_minutes: Number(row.slot_length_minutes || 30),
+            })),
+          );
         }
-        setDoctorLookup(lookup);
+      }
+
+      if (!usedSignedInSearch) {
+        setUsingFallbackSearch(Boolean(user));
+        const { data: fallbackRows, error: fallbackErr } = await withTimeout(
+          supabase.rpc('search_approved_doctors', {
+            p_speciality: specialityQuery.trim() || null,
+            p_city: cityQuery.trim() || null,
+            p_language: languageQuery.trim() || null,
+            p_lat: userCoords?.lat ?? null,
+            p_lng: userCoords?.lng ?? null,
+            p_limit: 20,
+          }),
+          12000,
+        );
+
+        if (fallbackErr) {
+          setErrorMsg(toPlainServiceError(fallbackErr, 'database'));
+          setDoctors([]);
+        } else {
+          const mapped: DirectoryDoctor[] = (fallbackRows ?? []).map(
+            (row: Record<string, unknown>) => {
+              const mode = (row.consultation_mode as DirectoryDoctor['consultation_mode']) || 'both';
+              return {
+                doctor_user_id: null,
+                name: String(row.name || ''),
+                speciality: String(row.speciality || ''),
+                city: String(row.city || ''),
+                languages: Array.isArray(row.languages) ? (row.languages as string[]) : [],
+                consultation_mode: mode,
+                gender: 'not_specified',
+                distance_km: typeof row.distance_km === 'number' ? row.distance_km : null,
+                is_demo: Boolean(row.is_demo),
+                online_available: mode === 'online' || mode === 'both',
+                same_day_available: false,
+                slot_length_minutes: 30,
+              };
+            },
+          );
+          setDoctors(
+            mapped.filter(
+              (d) => (!onlineOnly || d.online_available) && (!sameDayOnly || d.same_day_available),
+            ),
+          );
+        }
+      }
+
+      if (user) {
+        const [{ data: reqRows, error: reqErr }, { data: apptRows, error: apptErr }] =
+          await withTimeout(
+            Promise.all([
+              supabase
+                .from('doctor_share_requests')
+                .select('*')
+                .eq('patient_user_id', user.id)
+                .order('created_at', { ascending: false }),
+              supabase
+                .from('appointments')
+                .select('*')
+                .eq('patient_user_id', user.id)
+                .order('slot_start', { ascending: true }),
+            ]),
+            12000,
+          );
+
+        if (isSessionExpiredError(reqErr) || isSessionExpiredError(apptErr)) {
+          void handleSessionExpired();
+          setErrorMsg(toPlainServiceError(reqErr || apptErr, 'database'));
+          return;
+        }
+        if (reqErr || apptErr) {
+          setErrorMsg(toPlainServiceError(reqErr || apptErr, 'database'));
+        }
+
+        const loadedReqs = (reqRows ?? []) as PatientShareRequest[];
+        const loadedAppts = (apptRows ?? []) as PatientAppointmentRow[];
+        setRequests(loadedReqs);
+        setAppointments(loadedAppts);
+
+        const doctorIds = Array.from(
+          new Set([
+            ...loadedReqs.map((r) => r.doctor_user_id),
+            ...loadedAppts.map((a) => a.doctor_user_id),
+          ]),
+        );
+
+        if (doctorIds.length > 0) {
+          // Explicit public columns ONLY — never select('*') or private columns
+          const { data: docInfoRows } = await withTimeout(
+            supabase
+              .from('doctor_profiles')
+              .select('user_id, full_name, speciality, city, languages, consultation_mode, status')
+              .in('user_id', doctorIds),
+            10000,
+          );
+          const lookup: Record<string, { name: string; speciality: string; city: string }> = {};
+          for (const row of docInfoRows ?? []) {
+            lookup[String(row.user_id)] = {
+              name: String(row.full_name || 'Doctor'),
+              speciality: String(row.speciality || ''),
+              city: String(row.city || ''),
+            };
+          }
+          setDoctorLookup(lookup);
+        } else {
+          setDoctorLookup({});
+        }
       } else {
+        setRequests([]);
+        setAppointments([]);
         setDoctorLookup({});
       }
-    } else {
-      setRequests([]);
-      setAppointments([]);
-      setDoctorLookup({});
+    } catch (err) {
+      setErrorMsg(toPlainServiceError(err, 'database'));
+    } finally {
+      setLoading(false);
     }
-
-    setLoading(false);
   }, [
     user,
+    handleSessionExpired,
     specialityQuery,
     cityQuery,
     languageQuery,
@@ -326,30 +358,48 @@ export function DoctorsPage() {
       return;
     }
     setLoadingSlots(true);
-    const fromIso = new Date().toISOString();
-    const toIso = new Date(
-      Date.now() + (MAX_BOOKING_HORIZON_DAYS + 1) * 24 * 60 * 60 * 1000,
-    ).toISOString();
+    try {
+      const fromIso = new Date().toISOString();
+      const toIso = new Date(
+        Date.now() + (MAX_BOOKING_HORIZON_DAYS + 1) * 24 * 60 * 60 * 1000,
+      ).toISOString();
 
-    const [{ data: availRows }, { data: bookedRows }] = await Promise.all([
-      supabase
-        .from('doctor_availability')
-        .select('day_of_week, start_time, end_time, slot_length_minutes, is_active')
-        .eq('doctor_user_id', doc.doctor_user_id)
-        .eq('is_active', true)
-        .order('day_of_week', { ascending: true })
-        .order('start_time', { ascending: true }),
-      supabase.rpc('get_doctor_booked_slots', {
-        p_doctor_user_id: doc.doctor_user_id,
-        p_from: fromIso,
-        p_to: toIso,
-      }),
-    ]);
+      const [{ data: availRows, error: availErr }, { data: bookedRows, error: bookedErr }] =
+        await withTimeout(
+          Promise.all([
+            supabase
+              .from('doctor_availability')
+              .select('day_of_week, start_time, end_time, slot_length_minutes, is_active')
+              .eq('doctor_user_id', doc.doctor_user_id)
+              .eq('is_active', true)
+              .order('day_of_week', { ascending: true })
+              .order('start_time', { ascending: true }),
+            supabase.rpc('get_doctor_booked_slots', {
+              p_doctor_user_id: doc.doctor_user_id,
+              p_from: fromIso,
+              p_to: toIso,
+            }),
+          ]),
+          12000,
+        );
 
-    setBookingRules((availRows ?? []) as WeeklyAvailabilityRule[]);
-    setBookingBookedSlots((bookedRows ?? []) as BookedSlotRange[]);
-    setLoadingSlots(false);
-  }, []);
+      if (isSessionExpiredError(availErr) || isSessionExpiredError(bookedErr)) {
+        void handleSessionExpired();
+        setErrorMsg(toPlainServiceError(availErr || bookedErr, 'database'));
+        return;
+      }
+      if (availErr || bookedErr) {
+        setErrorMsg(toPlainServiceError(availErr || bookedErr, 'booking'));
+      }
+
+      setBookingRules((availRows ?? []) as WeeklyAvailabilityRule[]);
+      setBookingBookedSlots((bookedRows ?? []) as BookedSlotRange[]);
+    } catch (err) {
+      setErrorMsg(toPlainServiceError(err, 'booking'));
+    } finally {
+      setLoadingSlots(false);
+    }
+  }, [handleSessionExpired]);
 
   const handleOpenBooking = (doc: DirectoryDoctor) => {
     if (doc.is_demo) return;
@@ -388,59 +438,91 @@ export function DoctorsPage() {
     setStatusMsg(null);
     setBookingSubmitting(true);
 
-    const { error } = await supabase.rpc('book_appointment', {
-      p_doctor_user_id: bookingDoctor.doctor_user_id,
-      p_visit_type: bookingVisitType,
-      p_slot_start: chosenSlot.startIso,
-      p_slot_end: chosenSlot.endIso,
-      p_patient_note: bookingNote.trim(),
-    });
+    try {
+      const { error } = await withTimeout(
+        supabase.rpc('book_appointment', {
+          p_doctor_user_id: bookingDoctor.doctor_user_id,
+          p_visit_type: bookingVisitType,
+          p_slot_start: chosenSlot.startIso,
+          p_slot_end: chosenSlot.endIso,
+          p_patient_note: bookingNote.trim(),
+        }),
+        15000,
+      );
 
-    setBookingSubmitting(false);
+      if (error) {
+        if (isSessionExpiredError(error)) {
+          void handleSessionExpired();
+          setErrorMsg(toPlainServiceError(error, 'booking'));
+          return;
+        }
+        setErrorMsg(formatBookingError(error.message));
+        await loadDoctorSlots(bookingDoctor);
+        return;
+      }
 
-    if (error) {
-      setErrorMsg(formatBookingError(error.message));
-      await loadDoctorSlots(bookingDoctor);
-      return;
+      setStatusMsg(
+        `Appointment requested with ${bookingDoctor.name} (${VISIT_TYPE_LABELS[bookingVisitType]}).`,
+      );
+      setBookingDoctor(null);
+      setSelectedSlotStartIso('');
+      setBookingNote('');
+      await loadDirectory();
+    } catch (err) {
+      setErrorMsg(toPlainServiceError(err, 'booking'));
+    } finally {
+      setBookingSubmitting(false);
     }
-
-    setStatusMsg(
-      `Appointment requested with ${bookingDoctor.name} (${VISIT_TYPE_LABELS[bookingVisitType]}).`,
-    );
-    setBookingDoctor(null);
-    setSelectedSlotStartIso('');
-    setBookingNote('');
-    await loadDirectory();
   };
 
   const handleAcceptSuggestedTime = async (apptId: string) => {
     if (!supabase) return;
     setErrorMsg(null);
     setStatusMsg(null);
-    const { error } = await supabase.rpc('accept_suggested_appointment_time', {
-      p_appointment_id: apptId,
-    });
-    if (error) {
-      setErrorMsg(formatBookingError(error.message));
-      return;
+    try {
+      const { error } = await withTimeout(
+        supabase.rpc('accept_suggested_appointment_time', {
+          p_appointment_id: apptId,
+        }),
+        12000,
+      );
+      if (error) {
+        if (isSessionExpiredError(error)) {
+          void handleSessionExpired();
+        }
+        setErrorMsg(formatBookingError(error.message));
+        return;
+      }
+      setStatusMsg('New appointment time confirmed.');
+      await loadDirectory();
+    } catch (err) {
+      setErrorMsg(toPlainServiceError(err, 'booking'));
     }
-    setStatusMsg('New appointment time confirmed.');
-    await loadDirectory();
   };
 
   const handleCancelAppointment = async (apptId: string) => {
     if (!supabase) return;
     setErrorMsg(null);
     setStatusMsg(null);
-    const { error } = await supabase.rpc('cancel_my_appointment', {
-      p_appointment_id: apptId,
-    });
-    if (error) {
-      setErrorMsg(formatBookingError(error.message));
-      return;
+    try {
+      const { error } = await withTimeout(
+        supabase.rpc('cancel_my_appointment', {
+          p_appointment_id: apptId,
+        }),
+        12000,
+      );
+      if (error) {
+        if (isSessionExpiredError(error)) {
+          void handleSessionExpired();
+        }
+        setErrorMsg(formatBookingError(error.message));
+        return;
+      }
+      setStatusMsg('Appointment cancelled.');
+      await loadDirectory();
+    } catch (err) {
+      setErrorMsg(toPlainServiceError(err, 'booking'));
     }
-    setStatusMsg('Appointment cancelled.');
-    await loadDirectory();
   };
 
   const handleUseMyLocation = () => {
@@ -552,47 +634,69 @@ export function DoctorsPage() {
     setErrorMsg(null);
     setStatusMsg(null);
 
-    let targetDoctorId = selectedDoctorForShare.doctor_user_id;
-    if (!targetDoctorId) {
-      const { data: targetDoc, error: resolveErr } = await supabase
-        .from('doctor_profiles')
-        .select('user_id, full_name, speciality, city, languages, consultation_mode, status')
-        .eq('full_name', selectedDoctorForShare.name)
-        .eq('city', selectedDoctorForShare.city)
-        .eq('status', 'approved')
-        .maybeSingle();
+    try {
+      let targetDoctorId = selectedDoctorForShare.doctor_user_id;
+      if (!targetDoctorId) {
+        const { data: targetDoc, error: resolveErr } = await withTimeout(
+          supabase
+            .from('doctor_profiles')
+            .select('user_id, full_name, speciality, city, languages, consultation_mode, status')
+            .eq('full_name', selectedDoctorForShare.name)
+            .eq('city', selectedDoctorForShare.city)
+            .eq('status', 'approved')
+            .maybeSingle(),
+          12000,
+        );
 
-      if (resolveErr || !targetDoc?.user_id) {
-        setErrorMsg(resolveErr?.message || 'Could not match this approved doctor for sharing.');
+        if (resolveErr && isSessionExpiredError(resolveErr)) {
+          void handleSessionExpired();
+          setErrorMsg(toPlainServiceError(resolveErr, 'database'));
+          return;
+        }
+        if (resolveErr || !targetDoc?.user_id) {
+          setErrorMsg(
+            resolveErr
+              ? toPlainServiceError(resolveErr, 'database')
+              : 'Could not match this approved doctor for sharing.',
+          );
+          return;
+        }
+        targetDoctorId = String(targetDoc.user_id);
+      }
+
+      const expiresAt = new Date(Date.now() + durationHours * 60 * 60 * 1000).toISOString();
+
+      const { error } = await withTimeout(
+        supabase.from('doctor_share_requests').insert({
+          patient_user_id: user.id,
+          doctor_user_id: targetDoctorId,
+          note: requestNote.trim(),
+          share_profile: shareProfile,
+          share_medicines: shareMedicines,
+          share_dose_logs: shareDoses,
+          status: 'pending',
+          expires_at: expiresAt,
+        }),
+        12000,
+      );
+
+      if (error) {
+        if (isSessionExpiredError(error)) {
+          void handleSessionExpired();
+        }
+        setErrorMsg(toPlainServiceError(error, 'database'));
         return;
       }
-      targetDoctorId = String(targetDoc.user_id);
+
+      setStatusMsg(
+        `Shared request sent to ${selectedDoctorForShare.name}. You can withdraw it anytime.`,
+      );
+      setSelectedDoctorForShare(null);
+      setRequestNote('');
+      await loadDirectory();
+    } catch (err) {
+      setErrorMsg(toPlainServiceError(err, 'database'));
     }
-
-    const expiresAt = new Date(Date.now() + durationHours * 60 * 60 * 1000).toISOString();
-
-    const { error } = await supabase.from('doctor_share_requests').insert({
-      patient_user_id: user.id,
-      doctor_user_id: targetDoctorId,
-      note: requestNote.trim(),
-      share_profile: shareProfile,
-      share_medicines: shareMedicines,
-      share_dose_logs: shareDoses,
-      status: 'pending',
-      expires_at: expiresAt,
-    });
-
-    if (error) {
-      setErrorMsg(error.message);
-      return;
-    }
-
-    setStatusMsg(
-      `Shared request sent to ${selectedDoctorForShare.name}. You can withdraw it anytime.`,
-    );
-    setSelectedDoctorForShare(null);
-    setRequestNote('');
-    await loadDirectory();
   };
 
   const handleWithdrawRequest = async (req: PatientShareRequest) => {
@@ -604,19 +708,29 @@ export function DoctorsPage() {
     setErrorMsg(null);
     setStatusMsg(null);
 
-    const { error } = await supabase
-      .from('doctor_share_requests')
-      .update({ status: 'withdrawn' })
-      .eq('id', req.id)
-      .eq('patient_user_id', user.id);
+    try {
+      const { error } = await withTimeout(
+        supabase
+          .from('doctor_share_requests')
+          .update({ status: 'withdrawn' })
+          .eq('id', req.id)
+          .eq('patient_user_id', user.id),
+        12000,
+      );
 
-    if (error) {
-      setErrorMsg(error.message);
-      return;
+      if (error) {
+        if (isSessionExpiredError(error)) {
+          void handleSessionExpired();
+        }
+        setErrorMsg(toPlainServiceError(error, 'database'));
+        return;
+      }
+
+      setStatusMsg('Sharing withdrawn. The doctor can no longer view your data.');
+      await loadDirectory();
+    } catch (err) {
+      setErrorMsg(toPlainServiceError(err, 'database'));
     }
-
-    setStatusMsg('Sharing withdrawn. The doctor can no longer view your data.');
-    await loadDirectory();
   };
 
   const upcomingCount = countUpcomingPatientAppointments(appointments);

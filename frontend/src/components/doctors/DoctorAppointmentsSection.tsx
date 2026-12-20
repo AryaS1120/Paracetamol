@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Calendar, Check, Clock, Plus, Trash2, Video, X } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { useAuth } from '../../context/AuthContext';
+import {
+  isSessionExpiredError,
+  toPlainServiceError,
+  withTimeout,
+} from '../../lib/plainErrors';
 import {
   DAY_OF_WEEK_LABELS,
   findOverlappingAvailabilityWindows,
@@ -66,6 +72,7 @@ function toDatetimeLocalValue(iso: string): string {
 }
 
 export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: string }) {
+  const { handleSessionExpired } = useAuth();
   const [slotLength, setSlotLength] = useState<number>(30);
   const [schedule, setSchedule] = useState<DayDraft[]>(buildDefaultSchedule);
   const [appointments, setAppointments] = useState<DoctorAppointmentRow[]>([]);
@@ -85,85 +92,102 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
   const loadData = useCallback(async () => {
     if (!supabase) return;
 
-    const [{ data: availRows }, { data: apptRows }] = await Promise.all([
-      supabase
-        .from('doctor_availability')
-        .select('day_of_week, start_time, end_time, slot_length_minutes, is_active')
-        .eq('doctor_user_id', doctorUserId)
-        .order('day_of_week', { ascending: true })
-        .order('start_time', { ascending: true }),
-      supabase
-        .from('appointments')
-        .select('*')
-        .eq('doctor_user_id', doctorUserId)
-        .order('slot_start', { ascending: true }),
-    ]);
+    try {
+      const [{ data: availRows, error: availErr }, { data: apptRows, error: apptErr }] =
+        await withTimeout(
+          Promise.all([
+            supabase
+              .from('doctor_availability')
+              .select('day_of_week, start_time, end_time, slot_length_minutes, is_active')
+              .eq('doctor_user_id', doctorUserId)
+              .order('day_of_week', { ascending: true })
+              .order('start_time', { ascending: true }),
+            supabase
+              .from('appointments')
+              .select('*')
+              .eq('doctor_user_id', doctorUserId)
+              .order('slot_start', { ascending: true }),
+          ]),
+          12000,
+        );
 
-    const rules = (availRows ?? []) as WeeklyAvailabilityRule[];
-    if (rules.length > 0) {
-      setSlotLength(rules[0].slot_length_minutes || 30);
-      const grouped = new Map<number, WeeklyAvailabilityRule[]>();
-      for (const rule of rules) {
-        const list = grouped.get(rule.day_of_week) ?? [];
-        list.push(rule);
-        grouped.set(rule.day_of_week, list);
+      if (isSessionExpiredError(availErr) || isSessionExpiredError(apptErr)) {
+        void handleSessionExpired();
+        setErrorMsg(toPlainServiceError(availErr || apptErr, 'database'));
+        return;
+      }
+      if (availErr || apptErr) {
+        setErrorMsg(toPlainServiceError(availErr || apptErr, 'database'));
       }
 
-      setSchedule(
-        DAY_OF_WEEK_LABELS.map((_, dow) => {
-          const dayRules = grouped.get(dow) ?? [];
-          const activeRules = dayRules.filter((r) => r.is_active);
-          if (activeRules.length > 0) {
-            return {
-              day_of_week: dow,
-              is_active: true,
-              windows: activeRules.map((r, idx) => ({
-                id: makeWindowId(dow, idx),
-                start_time: trimSeconds(r.start_time),
-                end_time: trimSeconds(r.end_time),
-              })),
-            };
-          }
-          if (dayRules.length > 0) {
+      const rules = (availRows ?? []) as WeeklyAvailabilityRule[];
+      if (rules.length > 0) {
+        setSlotLength(rules[0].slot_length_minutes || 30);
+        const grouped = new Map<number, WeeklyAvailabilityRule[]>();
+        for (const rule of rules) {
+          const list = grouped.get(rule.day_of_week) ?? [];
+          list.push(rule);
+          grouped.set(rule.day_of_week, list);
+        }
+
+        setSchedule(
+          DAY_OF_WEEK_LABELS.map((_, dow) => {
+            const dayRules = grouped.get(dow) ?? [];
+            const activeRules = dayRules.filter((r) => r.is_active);
+            if (activeRules.length > 0) {
+              return {
+                day_of_week: dow,
+                is_active: true,
+                windows: activeRules.map((r, idx) => ({
+                  id: makeWindowId(dow, idx),
+                  start_time: trimSeconds(r.start_time),
+                  end_time: trimSeconds(r.end_time),
+                })),
+              };
+            }
+            if (dayRules.length > 0) {
+              return {
+                day_of_week: dow,
+                is_active: false,
+                windows: dayRules.map((r, idx) => ({
+                  id: makeWindowId(dow, idx),
+                  start_time: trimSeconds(r.start_time),
+                  end_time: trimSeconds(r.end_time),
+                })),
+              };
+            }
             return {
               day_of_week: dow,
               is_active: false,
-              windows: dayRules.map((r, idx) => ({
-                id: makeWindowId(dow, idx),
-                start_time: trimSeconds(r.start_time),
-                end_time: trimSeconds(r.end_time),
-              })),
+              windows: [{ id: makeWindowId(dow, 0), start_time: '10:00', end_time: '13:00' }],
             };
-          }
-          return {
-            day_of_week: dow,
-            is_active: false,
-            windows: [{ id: makeWindowId(dow, 0), start_time: '10:00', end_time: '13:00' }],
-          };
-        }),
-      );
-    }
-
-    const rawAppts = (apptRows ?? []) as Omit<DoctorAppointmentRow, 'patientName'>[];
-    const patientIds = Array.from(new Set(rawAppts.map((a) => a.patient_user_id)));
-    const nameMap = new Map<string, string>();
-    if (patientIds.length > 0) {
-      const { data: profs } = await supabase
-        .from('profiles')
-        .select('id, full_name')
-        .in('id', patientIds);
-      for (const p of profs ?? []) {
-        nameMap.set(String(p.id), String(p.full_name || 'Patient'));
+          }),
+        );
       }
-    }
 
-    setAppointments(
-      rawAppts.map((a) => ({
-        ...a,
-        patientName: nameMap.get(a.patient_user_id) || 'Patient',
-      })),
-    );
-  }, [doctorUserId]);
+      const rawAppts = (apptRows ?? []) as Omit<DoctorAppointmentRow, 'patientName'>[];
+      const patientIds = Array.from(new Set(rawAppts.map((a) => a.patient_user_id)));
+      const nameMap = new Map<string, string>();
+      if (patientIds.length > 0) {
+        const { data: profs } = await withTimeout(
+          supabase.from('profiles').select('id, full_name').in('id', patientIds),
+          10000,
+        );
+        for (const p of profs ?? []) {
+          nameMap.set(String(p.id), String(p.full_name || 'Patient'));
+        }
+      }
+
+      setAppointments(
+        rawAppts.map((a) => ({
+          ...a,
+          patientName: nameMap.get(a.patient_user_id) || 'Patient',
+        })),
+      );
+    } catch (err) {
+      setErrorMsg(toPlainServiceError(err, 'database'));
+    }
+  }, [doctorUserId, handleSessionExpired]);
 
   useEffect(() => {
     void loadData();
@@ -256,18 +280,29 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
     }
 
     setSavingSchedule(true);
-    const { error } = await supabase.rpc('save_my_doctor_availability', {
-      p_windows: payloadWindows,
-    });
+    try {
+      const { error } = await withTimeout(
+        supabase.rpc('save_my_doctor_availability', {
+          p_windows: payloadWindows,
+        }),
+        15000,
+      );
 
-    setSavingSchedule(false);
-    if (error) {
-      setErrorMsg(formatBookingError(error.message));
-      return;
+      if (error) {
+        if (isSessionExpiredError(error)) {
+          void handleSessionExpired();
+        }
+        setErrorMsg(formatBookingError(error.message));
+        return;
+      }
+
+      setStatusMsg('Weekly availability windows and slot length saved.');
+      await loadData();
+    } catch (err) {
+      setErrorMsg(toPlainServiceError(err, 'booking'));
+    } finally {
+      setSavingSchedule(false);
     }
-
-    setStatusMsg('Weekly availability windows and slot length saved.');
-    await loadData();
   };
 
   const handleAppointmentAction = async (
@@ -278,21 +313,31 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
     setErrorMsg(null);
     setStatusMsg(null);
 
-    const { error } = await supabase.rpc('respond_to_appointment', {
-      p_appointment_id: apptId,
-      p_action: action,
-      p_doctor_note: '',
-      p_suggested_start: null,
-      p_suggested_end: null,
-    });
+    try {
+      const { error } = await withTimeout(
+        supabase.rpc('respond_to_appointment', {
+          p_appointment_id: apptId,
+          p_action: action,
+          p_doctor_note: '',
+          p_suggested_start: null,
+          p_suggested_end: null,
+        }),
+        12000,
+      );
 
-    if (error) {
-      setErrorMsg(formatBookingError(error.message));
-      return;
+      if (error) {
+        if (isSessionExpiredError(error)) {
+          void handleSessionExpired();
+        }
+        setErrorMsg(formatBookingError(error.message));
+        return;
+      }
+
+      setStatusMsg(action === 'accept' ? 'Appointment accepted.' : 'Appointment declined.');
+      await loadData();
+    } catch (err) {
+      setErrorMsg(toPlainServiceError(err, 'booking'));
     }
-
-    setStatusMsg(action === 'accept' ? 'Appointment accepted.' : 'Appointment declined.');
-    await loadData();
   };
 
   const handleOpenSuggest = (appt: DoctorAppointmentRow) => {
@@ -320,23 +365,33 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
     );
     const endDt = new Date(startDt.getTime() + durationMs);
 
-    const { error } = await supabase.rpc('respond_to_appointment', {
-      p_appointment_id: appt.id,
-      p_action: 'suggest_time',
-      p_doctor_note: suggestNote.trim(),
-      p_suggested_start: startDt.toISOString(),
-      p_suggested_end: endDt.toISOString(),
-    });
+    try {
+      const { error } = await withTimeout(
+        supabase.rpc('respond_to_appointment', {
+          p_appointment_id: appt.id,
+          p_action: 'suggest_time',
+          p_doctor_note: suggestNote.trim(),
+          p_suggested_start: startDt.toISOString(),
+          p_suggested_end: endDt.toISOString(),
+        }),
+        12000,
+      );
 
-    if (error) {
-      setErrorMsg(formatBookingError(error.message));
-      return;
+      if (error) {
+        if (isSessionExpiredError(error)) {
+          void handleSessionExpired();
+        }
+        setErrorMsg(formatBookingError(error.message));
+        return;
+      }
+
+      setSuggestingId(null);
+      setSuggestNote('');
+      setStatusMsg('Suggested a new appointment time to the patient.');
+      await loadData();
+    } catch (err) {
+      setErrorMsg(toPlainServiceError(err, 'booking'));
     }
-
-    setSuggestingId(null);
-    setSuggestNote('');
-    setStatusMsg('Suggested a new appointment time to the patient.');
-    await loadData();
   };
 
   const handleOpenDoctorCancel = (appt: DoctorAppointmentRow) => {
@@ -356,20 +411,30 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
     setErrorMsg(null);
     setStatusMsg(null);
 
-    const { error } = await supabase.rpc('doctor_cancel_appointment', {
-      p_appointment_id: apptId,
-      p_reason: trimmed,
-    });
+    try {
+      const { error } = await withTimeout(
+        supabase.rpc('doctor_cancel_appointment', {
+          p_appointment_id: apptId,
+          p_reason: trimmed,
+        }),
+        12000,
+      );
 
-    if (error) {
-      setErrorMsg(formatBookingError(error.message));
-      return;
+      if (error) {
+        if (isSessionExpiredError(error)) {
+          void handleSessionExpired();
+        }
+        setErrorMsg(formatBookingError(error.message));
+        return;
+      }
+
+      setCancellingId(null);
+      setCancelReason('');
+      setStatusMsg('Appointment cancelled. The patient can now see your cancellation note.');
+      await loadData();
+    } catch (err) {
+      setErrorMsg(toPlainServiceError(err, 'booking'));
     }
-
-    setCancellingId(null);
-    setCancelReason('');
-    setStatusMsg('Appointment cancelled. The patient can now see your cancellation note.');
-    await loadData();
   };
 
   return (

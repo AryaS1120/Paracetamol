@@ -14,6 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.chatbot import (
     ChatRequest,
@@ -302,6 +303,7 @@ app = FastAPI(
     title="Paracetamol Safety Engine",
     version="0.1.0",
     description="Deterministic CSV-backed medication safety rules engine.",
+    debug=False,
 )
 app.state.scan_extractor = None
 app.state.chat_responder = None
@@ -329,16 +331,56 @@ async def log_request_metadata_only(request: Request, call_next):
     return response
 
 
+@app.exception_handler(StarletteHTTPException)
+async def sanitized_http_exception_handler(
+    request: Request, exc: StarletteHTTPException
+) -> JSONResponse:
+    """Never expose stack traces or internal details in HTTPException responses."""
+    headers = dict(exc.headers) if exc.headers else None
+    if exc.status_code >= 500:
+        http_logger.error(
+            "http_server_error method=%s path=%s status=%s",
+            request.method,
+            request.url.path,
+            exc.status_code,
+        )
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": "An internal error occurred. Please try again later."},
+            headers=headers,
+        )
+
+    raw_detail = exc.detail if isinstance(exc.detail, str) else ""
+    if (
+        not raw_detail
+        or "traceback" in raw_detail.lower()
+        or 'file "' in raw_detail.lower()
+        or "\n" in raw_detail
+    ):
+        safe_detail = (
+            "The requested resource was not found."
+            if exc.status_code == 404
+            else "The request could not be completed. Please try again."
+        )
+    else:
+        safe_detail = raw_detail
+
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": safe_detail},
+        headers=headers,
+    )
+
+
 @app.exception_handler(RequestValidationError)
 async def sanitized_validation_exception_handler(
     request: Request, exc: RequestValidationError
 ) -> JSONResponse:
-    """Return 422 field locations WITHOUT echoing back user input (chat text or health data)."""
+    """Return 422 field locations WITHOUT echoing back user input or internal traces."""
     safe_errors = [
         {
-            "loc": list(err.get("loc", ())),
-            "msg": str(err.get("msg", "Invalid input")),
-            "type": str(err.get("type", "value_error")),
+            "loc": [str(part) for part in err.get("loc", ())],
+            "msg": "Invalid value",
         }
         for err in exc.errors()
     ]

@@ -4,12 +4,18 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { clearOfflineSnapshot } from '../lib/remindersAndOffline';
+import {
+  isSessionExpiredError,
+  toPlainServiceError,
+  withTimeout,
+} from '../lib/plainErrors';
 
 export type PublicUserRole = 'patient' | 'caregiver' | 'doctor';
 export type UserRole = PublicUserRole | 'admin';
@@ -58,6 +64,11 @@ interface AuthContextValue {
   role: UserRole | null;
   consent: UserConsentRecord | null;
   isConsentLoading: boolean;
+  consentLoadError: string | null;
+  retryConsentCheck: () => Promise<void>;
+  sessionNotice: string | null;
+  dismissSessionNotice: () => void;
+  handleSessionExpired: () => Promise<void>;
   saveConsent: () => Promise<{ ok: boolean; error?: string }>;
   signUp: (params: {
     email: string;
@@ -99,7 +110,7 @@ function toPlainAuthError(message: string | undefined): string {
   if (lower.includes('network') || lower.includes('fetch')) {
     return 'Could not reach the sign-in service. Check your internet connection and try again.';
   }
-  return message;
+  return toPlainServiceError({ message }, 'auth');
 }
 
 function normalizePublicRole(value: unknown): PublicUserRole {
@@ -117,28 +128,55 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<UserProfileRecord | null>(null);
   const [consent, setConsent] = useState<UserConsentRecord | null>(null);
   const [isConsentLoading, setIsConsentLoading] = useState<boolean>(false);
+  const [consentLoadError, setConsentLoadError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(isSupabaseConfigured);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+  const voluntarySignOutRef = useRef(false);
+  const hadSessionRef = useRef(false);
 
-  const fetchConsent = useCallback(async (userId: string): Promise<UserConsentRecord | null> => {
-    if (!supabase) return null;
-    const { data, error } = await supabase
-      .from('user_consents')
-      .select(
-        'user_id, consent_version, accepted_storage_and_sharing, accepted_ai_processing, consented_at',
-      )
-      .eq('user_id', userId)
-      .maybeSingle();
-
-    if (error || !data) {
-      return null;
-    }
-
-    const row = data as UserConsentRecord;
-    if (!row.accepted_storage_and_sharing || !row.accepted_ai_processing) {
-      return null;
-    }
-    return row;
+  const dismissSessionNotice = useCallback(() => {
+    setSessionNotice(null);
   }, []);
+
+  const fetchConsent = useCallback(
+    async (
+      userId: string,
+    ): Promise<{ record: UserConsentRecord | null; error: string | null }> => {
+      if (!supabase) return { record: null, error: null };
+      try {
+        const { data, error } = await withTimeout(
+          supabase
+            .from('user_consents')
+            .select(
+              'user_id, consent_version, accepted_storage_and_sharing, accepted_ai_processing, consented_at',
+            )
+            .eq('user_id', userId)
+            .maybeSingle(),
+          10000,
+        );
+
+        if (error) {
+          const plain = toPlainServiceError(error, 'database');
+          if (isSessionExpiredError(error)) {
+            setSessionNotice('Your sign-in session expired. Please sign in again.');
+          }
+          return { record: null, error: plain };
+        }
+        if (!data) return { record: null, error: null };
+
+        const row = data as UserConsentRecord;
+        if (!row.accepted_storage_and_sharing || !row.accepted_ai_processing) {
+          return { record: null, error: null };
+        }
+        return { record: row, error: null };
+      } catch (err) {
+        const plain = toPlainServiceError(err, 'database');
+        setSessionNotice(plain);
+        return { record: null, error: plain };
+      }
+    },
+    [],
+  );
 
   const fetchProfile = useCallback(async (user: User): Promise<UserProfileRecord> => {
     const fallback: UserProfileRecord = {
@@ -152,23 +190,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     if (!supabase) return fallback;
 
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('id, role, full_name')
-      .eq('id', user.id)
-      .maybeSingle();
+    try {
+      const { data, error } = await withTimeout(
+        supabase.from('profiles').select('id, role, full_name').eq('id', user.id).maybeSingle(),
+        10000,
+      );
 
-    if (error || !data) {
+      if (error || !data) {
+        if (error && isSessionExpiredError(error)) {
+          setSessionNotice('Your sign-in session expired. Please sign in again.');
+        }
+        return fallback;
+      }
+
+      // Preserve a blank full_name (e.g. after "Delete my data" keeps a blank profile row)
+      // so deleted metadata is never resurrected on the next sign-in.
+      return {
+        id: data.id as string,
+        role: normalizeDbRole(data.role),
+        full_name: typeof data.full_name === 'string' ? data.full_name.trim() : '',
+      };
+    } catch (err) {
+      setSessionNotice(toPlainServiceError(err, 'database'));
       return fallback;
     }
-
-    // Preserve a blank full_name (e.g. after "Delete my data" keeps a blank profile row)
-    // so deleted metadata is never resurrected on the next sign-in.
-    return {
-      id: data.id as string,
-      role: normalizeDbRole(data.role),
-      full_name: typeof data.full_name === 'string' ? data.full_name.trim() : '',
-    };
   }, []);
 
   useEffect(() => {
@@ -179,47 +224,82 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     let mounted = true;
 
-    void supabase.auth.getSession().then(async ({ data }) => {
-      if (!mounted) return;
-      setSession(data.session ?? null);
-      if (data.session?.user) {
-        setIsConsentLoading(true);
-        const [loaded, loadedConsent] = await Promise.all([
-          fetchProfile(data.session.user),
-          fetchConsent(data.session.user.id),
-        ]);
-        if (mounted) {
-          setProfile(loaded);
-          setConsent(loadedConsent);
+    void withTimeout(supabase.auth.getSession(), 10000)
+      .then(async ({ data, error }) => {
+        if (!mounted) return;
+        if (error) {
+          setSessionNotice(toPlainServiceError(error, 'auth'));
+          setSession(null);
+          setProfile(null);
+          setConsent(null);
+          setIsConsentLoading(false);
+          setIsLoading(false);
+          return;
+        }
+        setSession(data.session ?? null);
+        hadSessionRef.current = Boolean(data.session?.user);
+        if (data.session?.user) {
+          setIsConsentLoading(true);
+          const [loaded, consentRes] = await Promise.all([
+            fetchProfile(data.session.user),
+            fetchConsent(data.session.user.id),
+          ]);
+          if (mounted) {
+            setProfile(loaded);
+            setConsent(consentRes.record);
+            setConsentLoadError(consentRes.error);
+            setIsConsentLoading(false);
+          }
+        } else {
+          setProfile(null);
+          setConsent(null);
+          setConsentLoadError(null);
           setIsConsentLoading(false);
         }
-      } else {
+        if (mounted) setIsLoading(false);
+      })
+      .catch((err) => {
+        if (!mounted) return;
+        setSessionNotice(toPlainServiceError(err, 'database'));
+        setSession(null);
         setProfile(null);
         setConsent(null);
         setIsConsentLoading(false);
-      }
-      if (mounted) setIsLoading(false);
-    });
+        setIsLoading(false);
+      });
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    } = supabase.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession ?? null);
       if (nextSession?.user) {
+        hadSessionRef.current = true;
+        voluntarySignOutRef.current = false;
         setIsConsentLoading(true);
         void Promise.all([
           fetchProfile(nextSession.user),
           fetchConsent(nextSession.user.id),
-        ]).then(([loaded, loadedConsent]) => {
+        ]).then(([loaded, consentRes]) => {
           if (mounted) {
             setProfile(loaded);
-            setConsent(loadedConsent);
+            setConsent(consentRes.record);
+            setConsentLoadError(consentRes.error);
             setIsConsentLoading(false);
           }
         });
       } else {
+        if (
+          event === 'SIGNED_OUT' &&
+          hadSessionRef.current &&
+          !voluntarySignOutRef.current
+        ) {
+          setSessionNotice('Your sign-in session expired. Please sign in again to continue.');
+        }
+        hadSessionRef.current = false;
+        voluntarySignOutRef.current = false;
         setProfile(null);
         setConsent(null);
+        setConsentLoadError(null);
         setIsConsentLoading(false);
       }
     });
@@ -230,6 +310,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [fetchProfile, fetchConsent]);
 
+  const retryConsentCheck = useCallback(async () => {
+    const activeUser = session?.user;
+    if (!activeUser) return;
+    setIsConsentLoading(true);
+    setConsentLoadError(null);
+    const [loadedProfile, consentRes] = await Promise.all([
+      fetchProfile(activeUser),
+      fetchConsent(activeUser.id),
+    ]);
+    setProfile(loadedProfile);
+    setConsent(consentRes.record);
+    setConsentLoadError(consentRes.error);
+    setIsConsentLoading(false);
+  }, [session, fetchProfile, fetchConsent]);
+
   const saveConsent = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
     const activeUser = session?.user;
     if (!supabase || !activeUser) {
@@ -237,29 +332,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     const nowIso = new Date().toISOString();
-    const { data, error } = await supabase
-      .from('user_consents')
-      .upsert(
-        {
-          user_id: activeUser.id,
-          consent_version: 'v1',
-          accepted_storage_and_sharing: true,
-          accepted_ai_processing: true,
-          consented_at: nowIso,
-        },
-        { onConflict: 'user_id' },
-      )
-      .select(
-        'user_id, consent_version, accepted_storage_and_sharing, accepted_ai_processing, consented_at',
-      )
-      .single();
+    try {
+      const { data, error } = await withTimeout(
+        supabase
+          .from('user_consents')
+          .upsert(
+            {
+              user_id: activeUser.id,
+              consent_version: 'v1',
+              accepted_storage_and_sharing: true,
+              accepted_ai_processing: true,
+              consented_at: nowIso,
+            },
+            { onConflict: 'user_id' },
+          )
+          .select(
+            'user_id, consent_version, accepted_storage_and_sharing, accepted_ai_processing, consented_at',
+          )
+          .single(),
+        12000,
+      );
 
-    if (error) {
-      return { ok: false, error: error.message };
+      if (error) {
+        return { ok: false, error: toPlainServiceError(error, 'database') };
+      }
+
+      setConsent(data as UserConsentRecord);
+      setConsentLoadError(null);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: toPlainServiceError(err, 'database') };
     }
-
-    setConsent(data as UserConsentRecord);
-    return { ok: true };
   }, [session]);
 
   const signUp = useCallback(
@@ -319,23 +422,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      const { data, error } = await supabase.auth.signUp({
-        email: email.trim(),
-        password,
-        options: { data: metadata },
-      });
+      try {
+        const { data, error } = await withTimeout(
+          supabase.auth.signUp({
+            email: email.trim(),
+            password,
+            options: { data: metadata },
+          }),
+          15000,
+        );
 
-      if (error) {
-        return { ok: false, error: toPlainAuthError(error.message) };
+        if (error) {
+          return { ok: false, error: toPlainAuthError(error.message) };
+        }
+
+        setSessionNotice(null);
+        if (data.session?.user) {
+          const loaded = await fetchProfile(data.session.user);
+          setProfile(loaded);
+          return { ok: true, role: loaded.role };
+        }
+
+        return { ok: true, needsEmailConfirm: true, role: safeRole };
+      } catch (err) {
+        return { ok: false, error: toPlainServiceError(err, 'auth') };
       }
-
-      if (data.session?.user) {
-        const loaded = await fetchProfile(data.session.user);
-        setProfile(loaded);
-        return { ok: true, role: loaded.role };
-      }
-
-      return { ok: true, needsEmailConfirm: true, role: safeRole };
     },
     [fetchProfile],
   );
@@ -356,37 +467,66 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         };
       }
 
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password,
-      });
+      try {
+        const { data, error } = await withTimeout(
+          supabase.auth.signInWithPassword({
+            email: email.trim(),
+            password,
+          }),
+          15000,
+        );
 
-      if (error) {
-        return { ok: false, error: toPlainAuthError(error.message) };
+        if (error) {
+          return { ok: false, error: toPlainAuthError(error.message) };
+        }
+
+        setSessionNotice(null);
+        if (data.user) {
+          const loaded = await fetchProfile(data.user);
+          setProfile(loaded);
+          return { ok: true, role: loaded.role };
+        }
+
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: toPlainServiceError(err, 'auth') };
       }
-
-      if (data.user) {
-        const loaded = await fetchProfile(data.user);
-        setProfile(loaded);
-        return { ok: true, role: loaded.role };
-      }
-
-      return { ok: true };
     },
     [fetchProfile],
   );
 
   const signOut = useCallback(async () => {
+    voluntarySignOutRef.current = true;
     clearOfflineSnapshot();
     try {
       if (supabase) {
-        await supabase.auth.signOut();
+        await withTimeout(supabase.auth.signOut(), 8000);
       }
+    } catch {
+      // Clear local session state even if network is down
     } finally {
       setSession(null);
       setProfile(null);
       setConsent(null);
       setIsConsentLoading(false);
+    }
+  }, []);
+
+  const handleSessionExpired = useCallback(async () => {
+    voluntarySignOutRef.current = true;
+    clearOfflineSnapshot();
+    try {
+      if (supabase) {
+        await withTimeout(supabase.auth.signOut(), 6000);
+      }
+    } catch {
+      // Ignore network errors while clearing expired local session
+    } finally {
+      setSession(null);
+      setProfile(null);
+      setConsent(null);
+      setIsConsentLoading(false);
+      setSessionNotice('Your sign-in session expired. Please sign in again to continue.');
     }
   }, []);
 
@@ -400,6 +540,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       role: profile?.role ?? null,
       consent,
       isConsentLoading,
+      consentLoadError,
+      retryConsentCheck,
+      sessionNotice,
+      dismissSessionNotice,
+      handleSessionExpired,
       saveConsent,
       signUp,
       signIn,
@@ -411,6 +556,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       profile,
       consent,
       isConsentLoading,
+      consentLoadError,
+      retryConsentCheck,
+      sessionNotice,
+      dismissSessionNotice,
+      handleSessionExpired,
       saveConsent,
       signUp,
       signIn,

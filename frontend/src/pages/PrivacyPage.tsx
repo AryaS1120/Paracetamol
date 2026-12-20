@@ -4,6 +4,11 @@ import { Download, Eye, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { clearOfflineSnapshot } from '../lib/remindersAndOffline';
+import {
+  isSessionExpiredError,
+  toPlainServiceError,
+  withTimeout,
+} from '../lib/plainErrors';
 
 interface DoctorAccessLogRow {
   log_id: string;
@@ -15,7 +20,7 @@ interface DoctorAccessLogRow {
 
 export function PrivacyPage() {
   const navigate = useNavigate();
-  const { user, consent, signOut } = useAuth();
+  const { user, consent, signOut, handleSessionExpired } = useAuth();
 
   const [accessLogs, setAccessLogs] = useState<DoctorAccessLogRow[]>([]);
   const [loadingLogs, setLoadingLogs] = useState(false);
@@ -33,15 +38,25 @@ export function PrivacyPage() {
     setLoadingLogs(true);
     setErrorMsg(null);
 
-    const { data, error } = await supabase.rpc('get_my_doctor_access_log');
-    if (error) {
-      setErrorMsg(error.message);
+    try {
+      const { data, error } = await withTimeout(
+        supabase.rpc('get_my_doctor_access_log'),
+        12000,
+      );
+      if (error) {
+        if (isSessionExpiredError(error)) void handleSessionExpired();
+        setErrorMsg(toPlainServiceError(error, 'database'));
+        setAccessLogs([]);
+      } else {
+        setAccessLogs((data ?? []) as DoctorAccessLogRow[]);
+      }
+    } catch (err) {
+      setErrorMsg(toPlainServiceError(err, 'database'));
       setAccessLogs([]);
-    } else {
-      setAccessLogs((data ?? []) as DoctorAccessLogRow[]);
+    } finally {
+      setLoadingLogs(false);
     }
-    setLoadingLogs(false);
-  }, [user]);
+  }, [user, handleSessionExpired]);
 
   useEffect(() => {
     void loadAccessLogs();
@@ -53,28 +68,34 @@ export function PrivacyPage() {
     setErrorMsg(null);
     setStatusMsg(null);
 
-    const { data, error } = await supabase.rpc('export_my_data');
-    setExporting(false);
+    try {
+      const { data, error } = await withTimeout(supabase.rpc('export_my_data'), 15000);
 
-    if (error) {
-      setErrorMsg(error.message);
-      return;
+      if (error) {
+        if (isSessionExpiredError(error)) void handleSessionExpired();
+        setErrorMsg(toPlainServiceError(error, 'database'));
+        return;
+      }
+
+      const blob = new Blob([JSON.stringify(data, null, 2)], {
+        type: 'application/json;charset=utf-8',
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      link.href = url;
+      link.download = `paracetamol-my-data-${dateStamp}.json`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+
+      setStatusMsg('Your JSON data export has been downloaded.');
+    } catch (err) {
+      setErrorMsg(toPlainServiceError(err, 'database'));
+    } finally {
+      setExporting(false);
     }
-
-    const blob = new Blob([JSON.stringify(data, null, 2)], {
-      type: 'application/json;charset=utf-8',
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    const dateStamp = new Date().toISOString().slice(0, 10);
-    link.href = url;
-    link.download = `paracetamol-my-data-${dateStamp}.json`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-
-    setStatusMsg('Your JSON data export has been downloaded.');
   };
 
   const handleDeleteMyData = async (event: FormEvent) => {
@@ -89,23 +110,32 @@ export function PrivacyPage() {
     setErrorMsg(null);
     setStatusMsg(null);
 
-    const { error } = await supabase.rpc('delete_my_data', {
-      p_confirmation: 'DELETE',
-    });
-
-    if (error) {
-      setDeleting(false);
-      setErrorMsg(error.message);
-      return;
-    }
-
-    clearOfflineSnapshot();
-    setDeleteConfirmText('');
     try {
-      await signOut();
-    } finally {
+      const { error } = await withTimeout(
+        supabase.rpc('delete_my_data', {
+          p_confirmation: 'DELETE',
+        }),
+        15000,
+      );
+
+      if (error) {
+        if (isSessionExpiredError(error)) void handleSessionExpired();
+        setDeleting(false);
+        setErrorMsg(toPlainServiceError(error, 'database'));
+        return;
+      }
+
+      clearOfflineSnapshot();
+      setDeleteConfirmText('');
+      try {
+        await signOut();
+      } finally {
+        setDeleting(false);
+        navigate('/', { replace: true });
+      }
+    } catch (err) {
       setDeleting(false);
-      navigate('/', { replace: true });
+      setErrorMsg(toPlainServiceError(err, 'database'));
     }
   };
 

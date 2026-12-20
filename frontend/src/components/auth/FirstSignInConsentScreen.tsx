@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { UtilityBar } from '../layout/UtilityBar';
 import { UtilitySheets } from '../layout/UtilitySheets';
+import { SessionStatusBanner } from '../layout/SessionStatusBanner';
 import { useAuth } from '../../context/AuthContext';
 import { useAppSettings } from '../../context/AppSettingsContext';
 
@@ -48,7 +49,8 @@ export function FirstSignInConsentScreen() {
 
       <UtilityBar showBrand />
 
-      <main id="main-content" tabIndex={-1} className="mx-auto max-w-2xl px-4 py-10 sm:px-6">
+      <main id="main-content" tabIndex={-1} className="mx-auto max-w-2xl px-4 py-10 sm:px-6 space-y-6">
+        <SessionStatusBanner />
         <div className="space-y-6 rounded-[28px] border border-border-subtle bg-card p-6 sm:p-8">
           <div className="space-y-2">
             <p className="type-caption font-bold text-primary">First sign-in consent</p>

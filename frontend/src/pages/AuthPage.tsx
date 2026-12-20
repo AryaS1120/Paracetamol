@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { UtilityBar } from '../components/layout/UtilityBar';
 import { UtilitySheets } from '../components/layout/UtilitySheets';
+import { SessionStatusBanner } from '../components/layout/SessionStatusBanner';
 import { ClinicLocationPicker } from '../components/auth/ClinicLocationPicker';
 import {
   homePathForRole,
@@ -153,7 +154,8 @@ export function AuthPage() {
 
       <UtilityBar showBrand />
 
-      <main id="main-content" tabIndex={-1} className="mx-auto max-w-xl px-4 py-10 sm:px-6">
+      <main id="main-content" tabIndex={-1} className="mx-auto max-w-xl px-4 py-10 sm:px-6 space-y-6">
+        <SessionStatusBanner />
         <div className="space-y-6 rounded-[28px] border border-border-subtle bg-card p-6 sm:p-8">
           <div className="space-y-2">
             <h1 className="type-display text-ink">

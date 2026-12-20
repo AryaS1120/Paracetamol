@@ -3,9 +3,15 @@ import { useNavigate } from 'react-router-dom';
 import { Check, RefreshCw, X } from 'lucide-react';
 import { UtilityBar } from '../components/layout/UtilityBar';
 import { UtilitySheets } from '../components/layout/UtilitySheets';
+import { SessionStatusBanner } from '../components/layout/SessionStatusBanner';
 import { useAuth } from '../context/AuthContext';
 import { useAppSettings } from '../context/AppSettingsContext';
 import { supabase } from '../lib/supabase';
+import {
+  isSessionExpiredError,
+  toPlainServiceError,
+  withTimeout,
+} from '../lib/plainErrors';
 
 interface DoctorReviewRow {
   user_id: string;
@@ -21,7 +27,7 @@ interface DoctorReviewRow {
 
 export function AdminPage() {
   const navigate = useNavigate();
-  const { user, profile, signOut } = useAuth();
+  const { user, profile, signOut, handleSessionExpired } = useAuth();
   const { announcement } = useAppSettings();
 
   const [doctors, setDoctors] = useState<DoctorReviewRow[]>([]);
@@ -37,15 +43,26 @@ export function AdminPage() {
     setLoading(true);
     setErrorMsg(null);
 
-    const { data, error } = await supabase.rpc('admin_list_doctors');
+    try {
+      const { data, error } = await withTimeout(
+        supabase.rpc('admin_list_doctors'),
+        12000,
+      );
 
-    if (error) {
-      setErrorMsg(error.message);
-    } else {
-      setDoctors((data ?? []) as DoctorReviewRow[]);
+      if (error) {
+        if (isSessionExpiredError(error)) {
+          void handleSessionExpired();
+        }
+        setErrorMsg(toPlainServiceError(error, 'database'));
+      } else {
+        setDoctors((data ?? []) as DoctorReviewRow[]);
+      }
+    } catch (err) {
+      setErrorMsg(toPlainServiceError(err, 'database'));
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
-  }, []);
+  }, [handleSessionExpired]);
 
   useEffect(() => {
     void loadDoctors();
@@ -56,23 +73,37 @@ export function AdminPage() {
     setErrorMsg(null);
     setStatusMsg(null);
 
-    const { error } = await supabase
-      .from('doctor_profiles')
-      .update({
-        status: decision,
-        reviewed_by: user.id,
-        reviewed_at: new Date().toISOString(),
-      })
-      .eq('user_id', doctorUserId)
-      .select('user_id,status');
+    try {
+      const { error } = await withTimeout(
+        supabase
+          .from('doctor_profiles')
+          .update({
+            status: decision,
+            reviewed_by: user.id,
+            reviewed_at: new Date().toISOString(),
+          })
+          .eq('user_id', doctorUserId)
+          .select('user_id,status'),
+        12000,
+      );
 
-    if (error) {
-      setErrorMsg(error.message);
-      return;
+      if (error) {
+        if (isSessionExpiredError(error)) {
+          void handleSessionExpired();
+        }
+        setErrorMsg(toPlainServiceError(error, 'database'));
+        return;
+      }
+
+      setStatusMsg(
+        decision === 'approved'
+          ? 'Doctor approved and visible to patients.'
+          : 'Doctor rejected and hidden from patients.',
+      );
+      await loadDoctors();
+    } catch (err) {
+      setErrorMsg(toPlainServiceError(err, 'database'));
     }
-
-    setStatusMsg(decision === 'approved' ? 'Doctor approved and visible to patients.' : 'Doctor rejected and hidden from patients.');
-    await loadDoctors();
   };
 
   const pendingDoctors = doctors.filter((d) => d.status === 'pending');
@@ -94,6 +125,7 @@ export function AdminPage() {
         tabIndex={-1}
         className="mx-auto max-w-5xl px-4 py-10 sm:px-6 space-y-8"
       >
+        <SessionStatusBanner />
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <span className="inline-flex rounded-full bg-danger-bg px-3.5 py-1 type-caption font-bold text-danger-fg">

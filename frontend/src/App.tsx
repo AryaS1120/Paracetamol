@@ -5,6 +5,7 @@ import { DemoFamilyProvider } from './context/DemoFamilyContext';
 import { SafetyCheckProvider } from './context/SafetyCheckContext';
 import { DoseLogProvider } from './context/DoseLogContext';
 import { AppShell } from './components/layout/AppShell';
+import { AppErrorBoundary } from './components/layout/AppErrorBoundary';
 import {
   AdminGuard,
   DoctorGuard,
@@ -30,12 +31,13 @@ import { TestingPage } from './pages/TestingPage';
 
 export function App() {
   return (
-    <AppSettingsProvider>
-      <AuthProvider>
-        <DemoFamilyProvider>
-          <SafetyCheckProvider>
-            <DoseLogProvider>
-              <BrowserRouter>
+    <AppErrorBoundary>
+      <AppSettingsProvider>
+        <AuthProvider>
+          <DemoFamilyProvider>
+            <SafetyCheckProvider>
+              <DoseLogProvider>
+                <BrowserRouter>
                 <Routes>
                   <Route path="/" element={<LandingPage />} />
                   <Route path="/auth" element={<AuthPage />} />
@@ -80,11 +82,12 @@ export function App() {
                   <Route path="/all" element={<Navigate to="/app/all" replace />} />
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Routes>
-              </BrowserRouter>
-            </DoseLogProvider>
-          </SafetyCheckProvider>
-        </DemoFamilyProvider>
-      </AuthProvider>
-    </AppSettingsProvider>
+                </BrowserRouter>
+              </DoseLogProvider>
+            </SafetyCheckProvider>
+          </DemoFamilyProvider>
+        </AuthProvider>
+      </AppSettingsProvider>
+    </AppErrorBoundary>
   );
 }

@@ -323,8 +323,30 @@ export function formatBookingError(rawMessage: string | null | undefined): strin
   if (lower.includes('only accepts online')) {
     return 'This doctor only offers online video visits. Switch the visit type to Online video.';
   }
+  if (lower.includes('jwt expired') || lower.includes('invalid jwt') || lower.includes('pgrst301')) {
+    return 'Your sign-in session expired. Please sign in again to continue.';
+  }
   if (lower.includes('permission denied') || lower.includes('must be signed in')) {
     return 'Please sign in with your patient or caregiver account to book an appointment.';
+  }
+  if (
+    lower.includes('failed to fetch') ||
+    lower.includes('networkerror') ||
+    lower.includes('load failed') ||
+    lower.includes('timed out') ||
+    lower.includes('timeout')
+  ) {
+    return 'We could not reach the booking service right now. Check your internet connection and try again.';
+  }
+  if (
+    lower.includes('row-level security') ||
+    lower.includes('syntax error') ||
+    lower.includes('does not exist') ||
+    lower.includes('violates ') ||
+    lower.includes('traceback') ||
+    lower.includes('pgrst')
+  ) {
+    return 'We could not update this appointment right now. Please try again in a moment.';
   }
 
   return msg;
