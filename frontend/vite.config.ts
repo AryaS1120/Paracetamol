@@ -63,8 +63,8 @@ export default defineConfig({
             handler: 'NetworkOnly',
           },
           {
-            // Never cache localhost FastAPI backend responses
-            urlPattern: /^https?:\/\/(localhost|127\.0\.0\.1):8000\/.*/i,
+            // Never cache localhost or Render FastAPI backend responses
+            urlPattern: /^https?:\/\/((localhost|127\.0\.0\.1):8000|.*\.onrender\.com)\/.*/i,
             handler: 'NetworkOnly',
           },
         ],

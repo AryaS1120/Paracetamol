@@ -1,3 +1,4 @@
+import { API_BASE_URL } from './apiConfig';
 import type { SafetyCheckResponse } from './safetyApi';
 import type { ChatLanguage, WarningMatch } from './warningSigns';
 
@@ -50,10 +51,6 @@ export interface ChatStreamCallbacks {
   onDone: (finalReply: string, meta: ChatMetaEvent) => void;
   onError: (message: string) => void;
 }
-
-const API_BASE_URL =
-  (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ||
-  'http://localhost:8000';
 
 const DEFAULT_ERROR_BY_LANG: Record<ChatLanguage, string> = {
   en: 'We could not get an answer right now. Please try again later or ask a doctor or pharmacist.',

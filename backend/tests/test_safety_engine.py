@@ -156,3 +156,64 @@ def test_evaluation_endpoint_runs_cases_csv_with_zero_false_greens():
     assert body["red_recall"] == 1.0
     assert body["unknown_grey_passed"] == body["unknown_grey_total"]
     assert len(body["cases"]) == body["total_cases"]
+
+
+def test_cors_reads_allowed_origins_from_env_and_rejects_wildcard_and_unlisted():
+    from fastapi import FastAPI
+    from app.main import configure_cors, parse_cors_settings
+
+    origins, regex = parse_cors_settings(
+        {
+            "CORS_ALLOWED_ORIGINS": "https://paracetamol.vercel.app/, *, http://localhost:5173",
+        }
+    )
+    assert origins == ["https://paracetamol.vercel.app", "http://localhost:5173"]
+    assert regex is None
+
+    test_app = FastAPI()
+    configure_cors(
+        test_app,
+        {"CORS_ALLOWED_ORIGINS": "https://paracetamol.vercel.app"},
+    )
+
+    @test_app.get("/health")
+    def _health():
+        return {"status": "ok"}
+
+    env_client = TestClient(test_app)
+
+    allowed = env_client.options(
+        "/health",
+        headers={
+            "Origin": "https://paracetamol.vercel.app",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+    assert allowed.status_code == 200
+    assert allowed.headers.get("access-control-allow-origin") == "https://paracetamol.vercel.app"
+
+    blocked = env_client.options(
+        "/health",
+        headers={
+            "Origin": "https://evil.example.com",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+    assert blocked.headers.get("access-control-allow-origin") is None
+
+
+def test_frontend_reads_api_url_from_env_and_contains_no_secrets():
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parents[2]
+    frontend_src = repo_root / "frontend" / "src"
+
+    api_cfg = (frontend_src / "lib" / "apiConfig.ts").read_text(encoding="utf-8")
+    assert "VITE_API_BASE_URL" in api_cfg
+
+    for file_path in frontend_src.rglob("*.ts*"):
+        text = file_path.read_text(encoding="utf-8")
+        assert "GEMINI_API_KEY" not in text
+        assert "SUPABASE_SERVICE_ROLE_KEY" not in text
+        if file_path.name != "apiConfig.ts":
+            assert "http://localhost:8000" not in text

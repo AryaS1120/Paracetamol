@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Check, HelpCircle, RefreshCw, X } from 'lucide-react';
+import { API_BASE_URL } from '../lib/apiConfig';
 import type { SafetyStatus } from '../lib/safetyApi';
 
 interface EvaluationCase {
@@ -25,10 +26,6 @@ interface EvaluationReport {
   avg_response_ms: number;
   cases: EvaluationCase[];
 }
-
-const API_BASE_URL =
-  (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ||
-  'http://localhost:8000';
 
 function StatusChip({ status }: { status: SafetyStatus }) {
   const styles =

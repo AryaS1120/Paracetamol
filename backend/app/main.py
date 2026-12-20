@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import asdict
 import os
 from typing import Literal, Union
@@ -134,6 +135,54 @@ medicine_info_rate_limiter = SlidingWindowRateLimiter(
     window_seconds=int(os.environ.get("MEDICINE_INFO_RATE_LIMIT_WINDOW_SECONDS", "60")),
 )
 
+DEFAULT_LOCALHOST_ORIGIN_REGEX = r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
+
+
+def parse_cors_settings(
+    env: Mapping[str, str] | None = None,
+) -> tuple[list[str], str | None]:
+    """Read allowed CORS origins from CORS_ALLOWED_ORIGINS (comma-separated)
+    and optional CORS_ALLOW_ORIGIN_REGEX.
+
+    Rejects wildcard '*' because credentials are enabled. Falls back to
+    localhost-only regex when neither variable is set (local development).
+    """
+    source = os.environ if env is None else env
+    raw_origins = (source.get("CORS_ALLOWED_ORIGINS") or "").strip()
+    raw_regex = (source.get("CORS_ALLOW_ORIGIN_REGEX") or "").strip()
+
+    origins: list[str] = []
+    if raw_origins:
+        for item in raw_origins.split(","):
+            cleaned = item.strip().rstrip("/")
+            if not cleaned or cleaned == "*":
+                continue
+            if cleaned.startswith("http://") or cleaned.startswith("https://"):
+                origins.append(cleaned)
+
+    origin_regex: str | None = raw_regex or None
+    if not origins and not origin_regex:
+        origin_regex = DEFAULT_LOCALHOST_ORIGIN_REGEX
+
+    return origins, origin_regex
+
+
+def configure_cors(
+    target_app: FastAPI,
+    env: Mapping[str, str] | None = None,
+) -> tuple[list[str], str | None]:
+    origins, origin_regex = parse_cors_settings(env)
+    target_app.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins,
+        allow_origin_regex=origin_regex,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    return origins, origin_regex
+
+
 app = FastAPI(
     title="Paracetamol Safety Engine",
     version="0.1.0",
@@ -144,13 +193,7 @@ app.state.chat_responder = None
 app.state.doctor_search_fn = None
 app.state.medicine_info_responder = None
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+configure_cors(app)
 
 
 @app.get("/health")

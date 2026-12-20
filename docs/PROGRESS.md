@@ -365,3 +365,11 @@
 - Required doctor `speciality`, `city`, and `registration_number` with zero invented defaults (`AuthPage.tsx`, `AuthContext.tsx`) and wrote numbered migration `supabase/migrations/011_doctor_signup_no_defaults.sql` (not run against Supabase) updating `handle_new_user()` and `enforce_doctor_profile_integrity()` to reject blank doctor fields instead of falling back to `'General Physician'`, `'Pune'`, or `'PENDING'`.
 - Added booking-limit and `010`/`011` tests in `backend/tests/test_appointments_migration.py` and `frontend/scripts/test-appointments.mjs`.
 - Verified with `pytest` (**60 / 60 passed**), `npm run test:appointments` (**6 / 6 passed**), `npm run test:reports` (**4 / 4 passed**), `npm run test:offline` (**4 / 4 passed**), and `npm run build` (`tsc -b && vite build`, **0 errors**).
+
+
+## Deployment Prep (Vercel + Render + Supabase) (Done)
+- Centralized the frontend API base URL in `frontend/src/lib/apiConfig.ts`, reading `VITE_API_BASE_URL` (trailing slashes stripped, local fallback `http://localhost:8000`) and wired `safetyApi.ts`, `chatApi.ts`, and `TestingPage.tsx` to use it with zero duplicated hardcoded URLs and zero secrets in frontend code.
+- Updated `frontend/.env.example` with `VITE_API_BASE_URL`, added `frontend/vercel.json` for Vite React Router SPA rewrites on Vercel, and updated `frontend/vite.config.ts` so Render (`*.onrender.com`) API calls are strictly `NetworkOnly` in the PWA service worker.
+- Updated backend CORS in `backend/app/main.py` (`parse_cors_settings`, `configure_cors`) to read `CORS_ALLOWED_ORIGINS` (comma-separated, trailing slashes stripped, wildcard `*` rejected) and optional `CORS_ALLOW_ORIGIN_REGEX`, keeping localhost regex as the default when unset.
+- Wrote step-by-step deployment guide in `docs/DEPLOY.md` covering Render (FastAPI backend, `/health` check, secrets), Vercel (Vite frontend, public `VITE_*` vars), Supabase Auth redirect URLs, full environment variable reference tables, and post-deploy verification.
+- Verified live `GET /health` via uvicorn (`HTTP 200 {'status': 'ok'}`), `pytest` (**62 / 62 passed** including CORS env-var and no-secrets tests), `npm run test:appointments` (**6 / 6**), `npm run test:reports` (**4 / 4**), `npm run test:offline` (**4 / 4**), and `npm run build` (**0 errors**).

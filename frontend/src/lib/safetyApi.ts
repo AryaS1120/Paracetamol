@@ -1,3 +1,5 @@
+import { API_BASE_URL } from './apiConfig';
+
 export type SafetyStatus = 'red' | 'yellow' | 'green' | 'grey';
 export type ReasonSeverity = 'red' | 'yellow' | 'grey';
 export type ReasonType =
@@ -71,10 +73,6 @@ export interface SafetyCheckResponse {
   generic_alternatives: GenericAlternativeNote[];
   backendReachable: boolean;
 }
-
-const API_BASE_URL =
-  (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ||
-  'http://localhost:8000';
 
 /**
  * Extract clean allergen names (e.g. "Penicillin (causes rash)" -> "Penicillin")
