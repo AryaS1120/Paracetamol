@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Calendar, Check, Clock, Video, X } from 'lucide-react';
+import { Calendar, Check, Clock, Plus, Trash2, Video, X } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import {
   DAY_OF_WEEK_LABELS,
+  findOverlappingAvailabilityWindows,
+  formatBookingError,
+  formatIstDateTime,
+  formatIstTimeOnly,
   SLOT_LENGTH_OPTIONS,
   VISIT_TYPE_LABELS,
   type AppointmentStatus,
@@ -25,19 +29,27 @@ interface DoctorAppointmentRow {
   jitsi_meeting_url: string | null;
 }
 
+interface TimeWindowDraft {
+  id: string;
+  start_time: string;
+  end_time: string;
+}
+
 interface DayDraft {
   day_of_week: number;
   is_active: boolean;
-  start_time: string;
-  end_time: string;
+  windows: TimeWindowDraft[];
+}
+
+function makeWindowId(dow: number, idx: number): string {
+  return `w-${dow}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
 function buildDefaultSchedule(): DayDraft[] {
   return DAY_OF_WEEK_LABELS.map((_, dow) => ({
     day_of_week: dow,
     is_active: dow >= 1 && dow <= 6, // Mon-Sat by default
-    start_time: '10:00',
-    end_time: '17:00',
+    windows: [{ id: makeWindowId(dow, 0), start_time: '10:00', end_time: '13:00' }],
   }));
 }
 
@@ -61,10 +73,14 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Suggest another time modal/inline state
+  // Suggest another time inline state
   const [suggestingId, setSuggestingId] = useState<string | null>(null);
   const [suggestStartLocal, setSuggestStartLocal] = useState('');
   const [suggestNote, setSuggestNote] = useState('');
+
+  // Doctor cancel accepted appointment with reason inline state
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
 
   const loadData = useCallback(async () => {
     if (!supabase) return;
@@ -74,7 +90,8 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
         .from('doctor_availability')
         .select('day_of_week, start_time, end_time, slot_length_minutes, is_active')
         .eq('doctor_user_id', doctorUserId)
-        .order('day_of_week', { ascending: true }),
+        .order('day_of_week', { ascending: true })
+        .order('start_time', { ascending: true }),
       supabase
         .from('appointments')
         .select('*')
@@ -85,23 +102,43 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
     const rules = (availRows ?? []) as WeeklyAvailabilityRule[];
     if (rules.length > 0) {
       setSlotLength(rules[0].slot_length_minutes || 30);
-      const map = new Map(rules.map((r) => [r.day_of_week, r]));
+      const grouped = new Map<number, WeeklyAvailabilityRule[]>();
+      for (const rule of rules) {
+        const list = grouped.get(rule.day_of_week) ?? [];
+        list.push(rule);
+        grouped.set(rule.day_of_week, list);
+      }
+
       setSchedule(
         DAY_OF_WEEK_LABELS.map((_, dow) => {
-          const existing = map.get(dow);
-          if (existing) {
+          const dayRules = grouped.get(dow) ?? [];
+          const activeRules = dayRules.filter((r) => r.is_active);
+          if (activeRules.length > 0) {
             return {
               day_of_week: dow,
-              is_active: existing.is_active,
-              start_time: trimSeconds(existing.start_time),
-              end_time: trimSeconds(existing.end_time),
+              is_active: true,
+              windows: activeRules.map((r, idx) => ({
+                id: makeWindowId(dow, idx),
+                start_time: trimSeconds(r.start_time),
+                end_time: trimSeconds(r.end_time),
+              })),
+            };
+          }
+          if (dayRules.length > 0) {
+            return {
+              day_of_week: dow,
+              is_active: false,
+              windows: dayRules.map((r, idx) => ({
+                id: makeWindowId(dow, idx),
+                start_time: trimSeconds(r.start_time),
+                end_time: trimSeconds(r.end_time),
+              })),
             };
           }
           return {
             day_of_week: dow,
             is_active: false,
-            start_time: '10:00',
-            end_time: '17:00',
+            windows: [{ id: makeWindowId(dow, 0), start_time: '10:00', end_time: '13:00' }],
           };
         }),
       );
@@ -132,42 +169,104 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
     void loadData();
   }, [loadData]);
 
+  const handleAddWindow = (dow: number) => {
+    setSchedule((prev) =>
+      prev.map((day) => {
+        if (day.day_of_week !== dow) return day;
+        if (day.windows.length >= 6) return day;
+        const lastEnd = day.windows[day.windows.length - 1]?.end_time || '13:00';
+        const suggestedStart = lastEnd < '16:00' ? '16:00' : '18:00';
+        const suggestedEnd = suggestedStart === '16:00' ? '19:00' : '20:00';
+        return {
+          ...day,
+          is_active: true,
+          windows: [
+            ...day.windows,
+            {
+              id: makeWindowId(dow, day.windows.length),
+              start_time: suggestedStart,
+              end_time: suggestedEnd,
+            },
+          ],
+        };
+      }),
+    );
+  };
+
+  const handleRemoveWindow = (dow: number, windowId: string) => {
+    setSchedule((prev) =>
+      prev.map((day) => {
+        if (day.day_of_week !== dow) return day;
+        const remaining = day.windows.filter((w) => w.id !== windowId);
+        if (remaining.length === 0) {
+          return {
+            ...day,
+            is_active: false,
+            windows: [{ id: makeWindowId(dow, 0), start_time: '10:00', end_time: '13:00' }],
+          };
+        }
+        return { ...day, windows: remaining };
+      }),
+    );
+  };
+
+  const handleUpdateWindow = (
+    dow: number,
+    windowId: string,
+    field: 'start_time' | 'end_time',
+    value: string,
+  ) => {
+    setSchedule((prev) =>
+      prev.map((day) => {
+        if (day.day_of_week !== dow) return day;
+        return {
+          ...day,
+          windows: day.windows.map((w) =>
+            w.id === windowId ? { ...w, [field]: value } : w,
+          ),
+        };
+      }),
+    );
+  };
+
   const handleSaveAvailability = async (event: FormEvent) => {
     event.preventDefault();
     if (!supabase) return;
     setErrorMsg(null);
     setStatusMsg(null);
 
+    const payloadWindows: WeeklyAvailabilityRule[] = [];
     for (const day of schedule) {
-      if (day.is_active && day.end_time <= day.start_time) {
-        setErrorMsg(
-          `On ${DAY_OF_WEEK_LABELS[day.day_of_week]}, end time must be after start time.`,
-        );
-        return;
+      if (!day.is_active) continue;
+      for (const win of day.windows) {
+        payloadWindows.push({
+          day_of_week: day.day_of_week,
+          start_time: `${win.start_time}:00`,
+          end_time: `${win.end_time}:00`,
+          slot_length_minutes: slotLength,
+          is_active: true,
+        });
       }
     }
 
-    setSavingSchedule(true);
-    const rows = schedule.map((day) => ({
-      doctor_user_id: doctorUserId,
-      day_of_week: day.day_of_week,
-      start_time: `${day.start_time}:00`,
-      end_time: `${day.end_time}:00`,
-      slot_length_minutes: slotLength,
-      is_active: day.is_active,
-    }));
-
-    const { error } = await supabase
-      .from('doctor_availability')
-      .upsert(rows, { onConflict: 'doctor_user_id,day_of_week' });
-
-    setSavingSchedule(false);
-    if (error) {
-      setErrorMsg(error.message);
+    const overlapError = findOverlappingAvailabilityWindows(payloadWindows);
+    if (overlapError) {
+      setErrorMsg(overlapError);
       return;
     }
 
-    setStatusMsg('Weekly availability and slot length saved.');
+    setSavingSchedule(true);
+    const { error } = await supabase.rpc('save_my_doctor_availability', {
+      p_windows: payloadWindows,
+    });
+
+    setSavingSchedule(false);
+    if (error) {
+      setErrorMsg(formatBookingError(error.message));
+      return;
+    }
+
+    setStatusMsg('Weekly availability windows and slot length saved.');
     await loadData();
   };
 
@@ -188,7 +287,7 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
     });
 
     if (error) {
-      setErrorMsg(error.message);
+      setErrorMsg(formatBookingError(error.message));
       return;
     }
 
@@ -197,6 +296,7 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
   };
 
   const handleOpenSuggest = (appt: DoctorAppointmentRow) => {
+    setCancellingId(null);
     setSuggestingId(appt.id);
     setSuggestStartLocal(toDatetimeLocalValue(appt.slot_start));
     setSuggestNote(appt.doctor_note || '');
@@ -229,13 +329,46 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
     });
 
     if (error) {
-      setErrorMsg(error.message);
+      setErrorMsg(formatBookingError(error.message));
       return;
     }
 
     setSuggestingId(null);
     setSuggestNote('');
     setStatusMsg('Suggested a new appointment time to the patient.');
+    await loadData();
+  };
+
+  const handleOpenDoctorCancel = (appt: DoctorAppointmentRow) => {
+    setSuggestingId(null);
+    setCancellingId(appt.id);
+    setCancelReason('');
+  };
+
+  const handleSubmitDoctorCancel = async (event: FormEvent, apptId: string) => {
+    event.preventDefault();
+    if (!supabase) return;
+    const trimmed = cancelReason.trim();
+    if (!trimmed) {
+      setErrorMsg('Please write a short reason so the patient knows why the visit was cancelled.');
+      return;
+    }
+    setErrorMsg(null);
+    setStatusMsg(null);
+
+    const { error } = await supabase.rpc('doctor_cancel_appointment', {
+      p_appointment_id: apptId,
+      p_reason: trimmed,
+    });
+
+    if (error) {
+      setErrorMsg(formatBookingError(error.message));
+      return;
+    }
+
+    setCancellingId(null);
+    setCancelReason('');
+    setStatusMsg('Appointment cancelled. The patient can now see your cancellation note.');
     await loadData();
   };
 
@@ -258,7 +391,7 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
         </div>
       )}
 
-      {/* Weekly availability editor */}
+      {/* Weekly availability editor (supports multiple non-overlapping windows per day in India time) */}
       <section
         aria-labelledby="weekly-availability-heading"
         className="rounded-[28px] border border-border-subtle bg-card p-6 sm:p-8 space-y-5"
@@ -266,11 +399,11 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h2 id="weekly-availability-heading" className="type-heading text-ink">
-              Weekly availability and slot length
+              Weekly availability and slot length (India time)
             </h2>
             <p className="mt-1 max-w-[60ch] type-caption text-muted">
-              Patients book open slots directly from these hours. Double-booking is blocked at the
-              database level.
+              Add one or more non-overlapping hours per day (for example 10:00–13:00 and
+              16:00–19:00). Patients can only book slots inside these windows.
             </p>
           </div>
 
@@ -298,7 +431,7 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
             {schedule.map((day) => (
               <div
                 key={day.day_of_week}
-                className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between"
               >
                 <label className="flex min-w-[140px] min-h-[44px] items-center gap-2.5 type-body font-bold text-ink">
                   <input
@@ -319,41 +452,55 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
                 </label>
 
                 {day.is_active ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      type="time"
-                      aria-label={`${DAY_OF_WEEK_LABELS[day.day_of_week]} start time`}
-                      value={day.start_time}
-                      onChange={(e) =>
-                        setSchedule((prev) =>
-                          prev.map((item) =>
-                            item.day_of_week === day.day_of_week
-                              ? { ...item, start_time: e.target.value }
-                              : item,
-                          ),
-                        )
-                      }
-                      className="min-h-[44px] rounded-[12px] border border-border-subtle bg-card px-3 type-caption text-ink"
-                    />
-                    <span className="type-caption text-muted">to</span>
-                    <input
-                      type="time"
-                      aria-label={`${DAY_OF_WEEK_LABELS[day.day_of_week]} end time`}
-                      value={day.end_time}
-                      onChange={(e) =>
-                        setSchedule((prev) =>
-                          prev.map((item) =>
-                            item.day_of_week === day.day_of_week
-                              ? { ...item, end_time: e.target.value }
-                              : item,
-                          ),
-                        )
-                      }
-                      className="min-h-[44px] rounded-[12px] border border-border-subtle bg-card px-3 type-caption text-ink"
-                    />
+                  <div className="flex flex-1 flex-col gap-2 sm:items-end">
+                    {day.windows.map((win, idx) => (
+                      <div key={win.id} className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="time"
+                          aria-label={`${DAY_OF_WEEK_LABELS[day.day_of_week]} window ${idx + 1} start time`}
+                          value={win.start_time}
+                          onChange={(e) =>
+                            handleUpdateWindow(day.day_of_week, win.id, 'start_time', e.target.value)
+                          }
+                          className="min-h-[44px] rounded-[12px] border border-border-subtle bg-card px-3 type-caption text-ink"
+                        />
+                        <span className="type-caption text-muted">to</span>
+                        <input
+                          type="time"
+                          aria-label={`${DAY_OF_WEEK_LABELS[day.day_of_week]} window ${idx + 1} end time`}
+                          value={win.end_time}
+                          onChange={(e) =>
+                            handleUpdateWindow(day.day_of_week, win.id, 'end_time', e.target.value)
+                          }
+                          className="min-h-[44px] rounded-[12px] border border-border-subtle bg-card px-3 type-caption text-ink"
+                        />
+                        {day.windows.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveWindow(day.day_of_week, win.id)}
+                            aria-label={`Remove window ${idx + 1} on ${DAY_OF_WEEK_LABELS[day.day_of_week]}`}
+                            className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-border-subtle bg-card px-3 text-[13px] font-bold text-muted hover:text-ink"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Remove</span>
+                          </button>
+                        )}
+                      </div>
+                    ))}
+
+                    {day.windows.length < 6 && (
+                      <button
+                        type="button"
+                        onClick={() => handleAddWindow(day.day_of_week)}
+                        className="inline-flex min-h-[40px] items-center gap-1 rounded-full border border-border-subtle bg-card px-3.5 text-[13px] font-bold text-primary hover:bg-subtle"
+                      >
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Add time window</span>
+                      </button>
+                    )}
                   </div>
                 ) : (
-                  <span className="type-caption text-muted">Day off</span>
+                  <span className="type-caption text-muted sm:pt-2.5">Day off</span>
                 )}
               </div>
             ))}
@@ -390,6 +537,7 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
             {appointments.map((appt) => {
               const canRespond =
                 appt.status === 'pending' || appt.status === 'reschedule_suggested';
+              const canCancelAccepted = appt.status === 'accepted';
               const badgeTone =
                 appt.status === 'accepted'
                   ? 'bg-safe-bg text-safe-fg'
@@ -417,20 +565,22 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
                       </div>
 
                       <p className="type-body text-ink">
-                        {new Date(appt.slot_start).toLocaleString()} –{' '}
-                        {new Date(appt.slot_end).toLocaleTimeString([], {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
+                        {formatIstDateTime(appt.slot_start)} – {formatIstTimeOnly(appt.slot_end)}
                       </p>
 
                       {appt.patient_note && (
                         <p className="type-caption text-muted">Patient note: {appt.patient_note}</p>
                       )}
 
+                      {appt.status === 'cancelled' && appt.doctor_note && (
+                        <p className="type-caption font-bold text-danger-fg">
+                          Cancellation reason: {appt.doctor_note}
+                        </p>
+                      )}
+
                       {appt.suggested_start && appt.suggested_end && (
                         <p className="type-caption font-bold text-primary">
-                          Suggested new time: {new Date(appt.suggested_start).toLocaleString()}
+                          Suggested new time: {formatIstDateTime(appt.suggested_start)}
                         </p>
                       )}
 
@@ -450,35 +600,92 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
                         )}
                     </div>
 
-                    {canRespond && (
-                      <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap gap-2">
+                      {canRespond && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => void handleAppointmentAction(appt.id, 'accept')}
+                            className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full bg-primary px-4 type-caption font-bold text-on-primary hover:bg-primary-hover"
+                          >
+                            <Check className="h-4 w-4" aria-hidden="true" />
+                            <span>Accept</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenSuggest(appt)}
+                            className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-4 type-caption font-bold text-ink hover:bg-subtle"
+                          >
+                            <Clock className="h-4 w-4 text-primary" aria-hidden="true" />
+                            <span>Suggest time</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleAppointmentAction(appt.id, 'decline')}
+                            className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-danger-fg/30 bg-danger-bg px-4 type-caption font-bold text-danger-fg"
+                          >
+                            <X className="h-4 w-4" aria-hidden="true" />
+                            <span>Decline</span>
+                          </button>
+                        </>
+                      )}
+
+                      {canCancelAccepted && (
                         <button
                           type="button"
-                          onClick={() => void handleAppointmentAction(appt.id, 'accept')}
-                          className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full bg-primary px-4 type-caption font-bold text-on-primary hover:bg-primary-hover"
-                        >
-                          <Check className="h-4 w-4" aria-hidden="true" />
-                          <span>Accept</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenSuggest(appt)}
-                          className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-4 type-caption font-bold text-ink hover:bg-subtle"
-                        >
-                          <Clock className="h-4 w-4 text-primary" aria-hidden="true" />
-                          <span>Suggest time</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleAppointmentAction(appt.id, 'decline')}
+                          onClick={() => handleOpenDoctorCancel(appt)}
                           className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-danger-fg/30 bg-danger-bg px-4 type-caption font-bold text-danger-fg"
                         >
                           <X className="h-4 w-4" aria-hidden="true" />
-                          <span>Decline</span>
+                          <span>Cancel with note</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {cancellingId === appt.id && (
+                    <form
+                      onSubmit={(e) => void handleSubmitDoctorCancel(e, appt.id)}
+                      className="space-y-3 rounded-[20px] border border-danger-fg/30 bg-danger-bg p-4"
+                    >
+                      <p className="type-caption font-bold text-danger-fg">
+                        Cancel accepted appointment with {appt.patientName}
+                      </p>
+                      <div>
+                        <label
+                          htmlFor={`cancel-reason-${appt.id}`}
+                          className="block type-caption font-bold text-ink"
+                        >
+                          Reason shown to patient (required)
+                        </label>
+                        <input
+                          id={`cancel-reason-${appt.id}`}
+                          type="text"
+                          required
+                          maxLength={500}
+                          value={cancelReason}
+                          onChange={(e) => setCancelReason(e.target.value)}
+                          placeholder="Emergency surgery came up; please rebook for tomorrow evening."
+                          className="mt-1 min-h-[48px] w-full rounded-[12px] border border-border-subtle bg-card px-3 type-caption text-ink"
+                        />
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="submit"
+                          className="inline-flex min-h-[48px] items-center justify-center rounded-full bg-danger-fg px-5 type-caption font-bold text-card"
+                        >
+                          Confirm cancellation
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCancellingId(null)}
+                          className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-border-subtle bg-card px-4 type-caption font-bold text-ink"
+                        >
+                          Keep appointment
                         </button>
                       </div>
-                    )}
-                  </div>
+                    </form>
+                  )}
 
                   {suggestingId === appt.id && (
                     <form

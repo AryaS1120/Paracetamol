@@ -336,7 +336,9 @@ export function DoctorsPage() {
         .from('doctor_availability')
         .select('day_of_week, start_time, end_time, slot_length_minutes, is_active')
         .eq('doctor_user_id', doc.doctor_user_id)
-        .eq('is_active', true),
+        .eq('is_active', true)
+        .order('day_of_week', { ascending: true })
+        .order('start_time', { ascending: true }),
       supabase.rpc('get_doctor_booked_slots', {
         p_doctor_user_id: doc.doctor_user_id,
         p_from: fromIso,
@@ -621,13 +623,29 @@ export function DoctorsPage() {
   const reachedBookingLimit = upcomingCount >= MAX_UPCOMING_APPOINTMENTS;
 
   const activeDaySummary = useMemo(() => {
-    return bookingRules
-      .filter((r) => r.is_active)
-      .sort((a, b) => a.day_of_week - b.day_of_week)
-      .map((r) => {
-        const s = parseTimeToMinutes(r.start_time);
-        const e = parseTimeToMinutes(r.end_time);
-        return `${DAY_OF_WEEK_LABELS[r.day_of_week].slice(0, 3)} ${formatClockLabel(s)}–${formatClockLabel(e)} (${r.slot_length_minutes}m)`;
+    const grouped = new Map<number, WeeklyAvailabilityRule[]>();
+    for (const r of bookingRules) {
+      if (!r.is_active) continue;
+      const list = grouped.get(r.day_of_week) ?? [];
+      list.push(r);
+      grouped.set(r.day_of_week, list);
+    }
+
+    return Array.from(grouped.entries())
+      .sort(([a], [b]) => a - b)
+      .map(([dow, wins]) => {
+        const sorted = [...wins].sort(
+          (a, b) => parseTimeToMinutes(a.start_time) - parseTimeToMinutes(b.start_time),
+        );
+        const ranges = sorted
+          .map(
+            (r) =>
+              `${formatClockLabel(parseTimeToMinutes(r.start_time))}–${formatClockLabel(
+                parseTimeToMinutes(r.end_time),
+              )}`,
+          )
+          .join(', ');
+        return `${DAY_OF_WEEK_LABELS[dow].slice(0, 3)} ${ranges} (${sorted[0].slot_length_minutes}m)`;
       });
   }, [bookingRules]);
 
@@ -1285,7 +1303,17 @@ export function DoctorsPage() {
                           {formatIstDateTime(appt.slot_start)} – {formatIstTimeOnly(appt.slot_end)}
                         </p>
                         {appt.doctor_note && (
-                          <p className="type-caption text-muted">Doctor note: {appt.doctor_note}</p>
+                          <p
+                            className={
+                              appt.status === 'cancelled'
+                                ? 'type-caption font-bold text-danger-fg'
+                                : 'type-caption text-muted'
+                            }
+                          >
+                            {appt.status === 'cancelled'
+                              ? `Cancellation reason: ${appt.doctor_note}`
+                              : `Doctor note: ${appt.doctor_note}`}
+                          </p>
                         )}
                         {appt.status === 'reschedule_suggested' && appt.suggested_start && (
                           <p className="type-caption font-bold text-primary">

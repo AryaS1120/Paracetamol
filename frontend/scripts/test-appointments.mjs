@@ -226,3 +226,85 @@ test('Empty profile after delete and required doctor signup fields without defau
   // Doctor dashboard gracefully handles missing/deleted doctor profile
   assert.match(docDash, /Your doctor profile is empty or was deleted/);
 });
+
+
+test('multiple availability windows per day generate slots in every window and reject overlaps', async () => {
+  const mod = await loadTsModule('src/lib/appointmentsExport.ts');
+
+  // Morning 10:00-13:00 and Evening 16:00-19:00 on Monday (dow = 1), 60-min slots
+  const twoWindows = [
+    {
+      day_of_week: 1,
+      start_time: '10:00:00',
+      end_time: '13:00:00',
+      slot_length_minutes: 60,
+      is_active: true,
+    },
+    {
+      day_of_week: 1,
+      start_time: '16:00:00',
+      end_time: '19:00:00',
+      slot_length_minutes: 60,
+      is_active: true,
+    },
+  ];
+
+  // Valid non-overlapping windows return null
+  assert.equal(mod.findOverlappingAvailabilityWindows(twoWindows), null);
+
+  // Adjacent windows (10:00-13:00 and 13:00-16:00) do NOT overlap
+  assert.equal(
+    mod.findOverlappingAvailabilityWindows([
+      twoWindows[0],
+      { ...twoWindows[1], start_time: '13:00:00', end_time: '16:00:00' },
+    ]),
+    null,
+  );
+
+  // Overlapping windows (10:00-13:00 and 12:30-15:00) MUST return an error message
+  const overlapErr = mod.findOverlappingAvailabilityWindows([
+    twoWindows[0],
+    { ...twoWindows[1], start_time: '12:30:00', end_time: '15:00:00' },
+  ]);
+  assert.ok(overlapErr && /overlaps/i.test(overlapErr));
+
+  // Book 17:00-18:00 IST (11:30Z-12:30Z) in evening window
+  const morningBeforeOpenMs = Date.parse('2026-12-21T02:30:00.000Z');
+  const slots = mod.generateBookableSlots({
+    dateKey: '2026-12-21',
+    rules: twoWindows,
+    bookedSlots: [
+      {
+        slot_start: '2026-12-21T11:30:00.000Z',
+        slot_end: '2026-12-21T12:30:00.000Z',
+      },
+    ],
+    isDemo: false,
+    nowMs: morningBeforeOpenMs,
+  });
+
+  // 3 morning slots (10-11, 11-12, 12-13) + 2 remaining evening slots (16-17, 18-19) = 5 slots
+  assert.equal(slots.length, 5);
+  assert.match(slots[0].label, /10:00 AM – 11:00 AM IST/);
+  assert.match(slots[3].label, /4:00 PM – 5:00 PM IST/);
+  assert.match(slots[4].label, /6:00 PM – 7:00 PM IST/);
+  // Gap 13:00-16:00 must have NO slots starting during 1 PM, 2 PM, or 3 PM
+  assert.ok(slots.every((s) => !/^(1:00 PM|2:00 PM|3:00 PM)/.test(s.label)));
+});
+
+test('doctor cancel with note and multi-window save RPCs are wired in UI and reason is shown to patient', () => {
+  const docSection = readFileSync(
+    path.join(FRONTEND_ROOT, 'src/components/doctors/DoctorAppointmentsSection.tsx'),
+    'utf-8',
+  );
+  const patientPage = readFileSync(
+    path.join(FRONTEND_ROOT, 'src/pages/DoctorsPage.tsx'),
+    'utf-8',
+  );
+
+  assert.match(docSection, /doctor_cancel_appointment/);
+  assert.match(docSection, /save_my_doctor_availability/);
+  assert.match(docSection, /Add time window/);
+  assert.match(docSection, /Cancel with note/);
+  assert.match(patientPage, /Cancellation reason:/);
+});

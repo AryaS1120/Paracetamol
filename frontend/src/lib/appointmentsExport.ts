@@ -157,9 +157,40 @@ export function formatIstTimeOnly(iso: string): string {
 }
 
 /**
+ * Check whether any two active availability windows on the same day overlap.
+ * Returns a plain-language error describing the first conflict, or null if valid.
+ */
+export function findOverlappingAvailabilityWindows(
+  windows: WeeklyAvailabilityRule[],
+): string | null {
+  const byDay = new Map<number, { startMin: number; endMin: number }[]>();
+
+  for (const win of windows) {
+    if (!win.is_active) continue;
+    const startMin = parseTimeToMinutes(win.start_time);
+    const endMin = parseTimeToMinutes(win.end_time);
+    const dayLabel = DAY_OF_WEEK_LABELS[win.day_of_week] ?? `Day ${win.day_of_week}`;
+    if (startMin < 0 || endMin <= startMin) {
+      return `On ${dayLabel}, end time must be after start time.`;
+    }
+    const list = byDay.get(win.day_of_week) ?? [];
+    for (const existing of list) {
+      if (rangesOverlap(startMin, endMin, existing.startMin, existing.endMin)) {
+        return `On ${dayLabel}, ${formatClockLabel(startMin)}–${formatClockLabel(endMin)} overlaps with ${formatClockLabel(existing.startMin)}–${formatClockLabel(existing.endMin)}.`;
+      }
+    }
+    list.push({ startMin, endMin });
+    byDay.set(win.day_of_week, list);
+  }
+
+  return null;
+}
+
+/**
  * Deterministically generate bookable slots in India time (Asia/Kolkata) for a given
- * IST dateKey (YYYY-MM-DD), strictly matching the doctor's weekly hours, slot length,
- * 60-day booking horizon, and excluding past or overlapping booked slots.
+ * IST dateKey (YYYY-MM-DD), across ALL active availability windows on that weekday,
+ * strictly matching weekly hours, slot length, 60-day booking horizon, and excluding
+ * past or overlapping booked slots.
  * Always returns [] for demo doctors (demo doctors cannot receive bookings).
  */
 export function generateBookableSlots(params: {
@@ -175,20 +206,10 @@ export function generateBookableSlots(params: {
   const dow = getIstDayOfWeek(dateKey);
   if (dow < 0) return [];
 
-  const matchingRule = rules.find((r) => r.is_active && r.day_of_week === dow);
-  if (!matchingRule) return [];
-
-  const startMin = parseTimeToMinutes(matchingRule.start_time);
-  const endMin = parseTimeToMinutes(matchingRule.end_time);
-  const step = Number(matchingRule.slot_length_minutes);
-  if (
-    startMin < 0 ||
-    endMin <= startMin ||
-    !Number.isFinite(step) ||
-    !(SLOT_LENGTH_OPTIONS as readonly number[]).includes(step)
-  ) {
-    return [];
-  }
+  const matchingRules = rules
+    .filter((r) => r.is_active && r.day_of_week === dow)
+    .sort((a, b) => parseTimeToMinutes(a.start_time) - parseTimeToMinutes(b.start_time));
+  if (matchingRules.length === 0) return [];
 
   const maxHorizonMs = nowMs + MAX_BOOKING_HORIZON_DAYS * 24 * 60 * 60 * 1000;
 
@@ -200,24 +221,38 @@ export function generateBookableSlots(params: {
     .filter((b) => Number.isFinite(b.startMs) && Number.isFinite(b.endMs) && b.endMs > b.startMs);
 
   const slots: BookableSlot[] = [];
-  for (let cur = startMin; cur + step <= endMin; cur += step) {
-    const sMs = istDateTimeToUtcMs(dateKey, cur);
-    const eMs = istDateTimeToUtcMs(dateKey, cur + step);
-    if (!Number.isFinite(sMs) || !Number.isFinite(eMs)) continue;
+  for (const matchingRule of matchingRules) {
+    const startMin = parseTimeToMinutes(matchingRule.start_time);
+    const endMin = parseTimeToMinutes(matchingRule.end_time);
+    const step = Number(matchingRule.slot_length_minutes);
+    if (
+      startMin < 0 ||
+      endMin <= startMin ||
+      !Number.isFinite(step) ||
+      !(SLOT_LENGTH_OPTIONS as readonly number[]).includes(step)
+    ) {
+      continue;
+    }
 
-    // Must be strictly in the future and within the 60-day booking horizon (matching 010 SQL)
-    if (sMs <= nowMs) continue;
-    if (sMs > maxHorizonMs) continue;
+    for (let cur = startMin; cur + step <= endMin; cur += step) {
+      const sMs = istDateTimeToUtcMs(dateKey, cur);
+      const eMs = istDateTimeToUtcMs(dateKey, cur + step);
+      if (!Number.isFinite(sMs) || !Number.isFinite(eMs)) continue;
 
-    const conflicts = parsedBooked.some((b) => rangesOverlap(sMs, eMs, b.startMs, b.endMs));
-    if (conflicts) continue;
+      // Must be strictly in the future and within the 60-day booking horizon (matching 010/012 SQL)
+      if (sMs <= nowMs) continue;
+      if (sMs > maxHorizonMs) continue;
 
-    slots.push({
-      startIso: new Date(sMs).toISOString(),
-      endIso: new Date(eMs).toISOString(),
-      label: `${formatClockLabel(cur)} – ${formatClockLabel(cur + step)} IST`,
-      dateKey,
-    });
+      const conflicts = parsedBooked.some((b) => rangesOverlap(sMs, eMs, b.startMs, b.endMs));
+      if (conflicts) continue;
+
+      slots.push({
+        startIso: new Date(sMs).toISOString(),
+        endIso: new Date(eMs).toISOString(),
+        label: `${formatClockLabel(cur)} – ${formatClockLabel(cur + step)} IST`,
+        dateKey,
+      });
+    }
   }
 
   return slots;
@@ -261,7 +296,19 @@ export function formatBookingError(rawMessage: string | null | undefined): strin
   if (lower.includes('start and end on the same day')) {
     return 'An appointment must start and end on the same day in India time. Please choose one of the listed slots.';
   }
-  if (lower.includes('already booked') || lower.includes('exclusion') || lower.includes('unique')) {
+  if (lower.includes('already booked') || lower.includes('appointments_no_overlapping')) {
+    return 'Someone just booked that slot. Please pick another open time.';
+  }
+  if (
+    lower.includes('cannot overlap') ||
+    lower.includes('doctor_availability_no_overlapping_windows')
+  ) {
+    return 'Two availability windows on the same day cannot overlap. Adjust the times and try again.';
+  }
+  if (lower.includes('short reason')) {
+    return 'Please include a short note so the patient knows why the appointment was cancelled.';
+  }
+  if (lower.includes('exclusion') || lower.includes('unique')) {
     return 'Someone just booked that slot. Please pick another open time.';
   }
   if (lower.includes('demo doctors cannot receive bookings')) {

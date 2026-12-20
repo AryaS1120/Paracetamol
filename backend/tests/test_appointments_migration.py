@@ -228,3 +228,129 @@ def test_011_handle_new_user_requires_doctor_city_and_speciality_without_default
     assert "raise exception 'doctor speciality is required.'" in lower
     assert "raise exception 'doctor city is required.'" in lower
     assert "raise exception 'doctor registration number is required.'" in lower
+
+
+MIGRATION_012 = REPO_ROOT / "supabase" / "migrations" / "012_booking_hardening.sql"
+
+
+def _sql_012() -> str:
+    assert MIGRATION_012.exists(), f"Missing 012 migration: {MIGRATION_012}"
+    return MIGRATION_012.read_text(encoding="utf-8")
+
+
+def test_012_auto_cancels_pending_older_than_48h_inside_book_and_volatile_booked_slots():
+    sql = _sql_012()
+    sql_no_comments = re.sub(r"--[^\n]*", "", sql)
+    lower = sql_no_comments.lower()
+
+    # Never GRANT ALL and no pg_cron usage
+    assert not re.search(r"\bgrant\s+all\b", lower)
+    assert "cron.schedule" not in lower
+
+    # book_appointment runs 48h stale pending cleanup before checking limit or inserting
+    book_fn = _extract_function_body(sql, "book_appointment").lower()
+    cleanup_pos = book_fn.find("interval '48 hours'")
+    limit_pos = book_fn.find("if v_active >= 5 then")
+    insert_pos = book_fn.find("insert into public.appointments")
+    assert cleanup_pos > 0
+    assert cleanup_pos < limit_pos < insert_pos
+    assert "where a.status = 'pending'" in book_fn
+
+    # get_doctor_booked_slots is VOLATILE (not STABLE), cleans 48h stale pending rows,
+    # and returns ONLY (slot_start, slot_end) with zero patient fields
+    slots_fn = _extract_function_body(sql, "get_doctor_booked_slots")
+    slots_lower = slots_fn.lower()
+    assert re.search(r"\bvolatile\b", slots_lower)
+    assert not re.search(r"\bstable\b", slots_lower)
+    assert "interval '48 hours'" in slots_lower
+    assert "status = 'cancelled'" in slots_lower
+
+    returns_match = re.search(
+        r"returns\s+table\s*\((.*?)\)", slots_fn, re.IGNORECASE | re.DOTALL
+    )
+    assert returns_match is not None
+    ret_cols = returns_match.group(1).lower()
+    assert "slot_start" in ret_cols and "slot_end" in ret_cols
+    assert "patient_user_id" not in ret_cols
+
+    assert re.search(
+        r"revoke\s+execute\s+on\s+function\s+public\.get_doctor_booked_slots\([^)]*\)\s+from\s+public,\s*anon;",
+        lower,
+    )
+    assert re.search(
+        r"grant\s+execute\s+on\s+function\s+public\.get_doctor_booked_slots\([^)]*\)\s+to\s+authenticated;",
+        lower,
+    )
+
+
+def test_012_doctor_cancel_accepted_appointment_with_required_note():
+    sql = _sql_012()
+    lower = re.sub(r"--[^\n]*", "", sql).lower()
+    fn = _extract_function_body(sql, "doctor_cancel_appointment").lower()
+
+    assert "security definer" in fn
+    assert "if v_reason = '' then" in fn
+    assert "and a.doctor_user_id = v_uid" in fn
+    assert "if v_existing.status <> 'accepted' then" in fn
+    assert "status = 'cancelled'" in fn
+    assert "doctor_note = v_reason" in fn
+
+    assert re.search(
+        r"revoke\s+execute\s+on\s+function\s+public\.doctor_cancel_appointment\(uuid,\s*text\)\s+from\s+public,\s*anon;",
+        lower,
+    )
+    assert re.search(
+        r"grant\s+execute\s+on\s+function\s+public\.doctor_cancel_appointment\(uuid,\s*text\)\s+to\s+authenticated;",
+        lower,
+    )
+
+
+def test_012_trigger_relaxes_for_cancel_only_so_rejected_doctor_appointments_can_be_cancelled():
+    sql = _sql_012()
+    trigger_fn = _extract_function_body(sql, "enforce_appointment_rules").lower()
+
+    # Cancel shortcut appears BEFORE the approved-doctor check
+    cancel_pos = trigger_fn.find("and new.status = 'cancelled'")
+    approved_check_pos = trigger_fn.find("if v_doc_status <> 'approved' then")
+    assert cancel_pos > 0 and approved_check_pos > 0
+    assert cancel_pos < approved_check_pos
+
+    # Shortcut ONLY applies to open statuses transitioning to cancelled without altering slot/visit_type
+    assert "old.status in ('pending', 'accepted', 'reschedule_suggested')" in trigger_fn
+    assert "and new.slot_start = old.slot_start" in trigger_fn
+    assert "and new.slot_end = old.slot_end" in trigger_fn
+    assert "and new.visit_type = old.visit_type" in trigger_fn
+
+    # Non-cancel writes still reject demo and non-approved doctors
+    assert "if v_doc_is_demo = true then" in trigger_fn
+    assert "if v_doc_status <> 'approved' then" in trigger_fn
+
+
+def test_012_multiple_availability_windows_per_day_no_overlap_and_booking_accepts_any_window():
+    sql = _sql_012()
+    lower = re.sub(r"--[^\n]*", "", sql).lower()
+
+    # Drops old 1-window-per-day constraint and adds GiST no-overlap exclusion constraint
+    assert "drop constraint if exists doctor_availability_unique_day;" in lower
+    assert "add constraint doctor_availability_no_overlapping_windows" in lower
+    assert "exclude using gist" in lower
+    assert "int4range(public.time_to_seconds(start_time), public.time_to_seconds(end_time), '[)') with &&" in lower
+    assert "where (is_active = true)" in lower
+
+    # Atomic save RPC is security definer, authenticated-only, and handles exclusion_violation
+    save_fn = _extract_function_body(sql, "save_my_doctor_availability").lower()
+    assert "security definer" in save_fn
+    assert "when exclusion_violation then" in save_fn
+    assert re.search(
+        r"revoke\s+execute\s+on\s+function\s+public\.save_my_doctor_availability\(jsonb\)\s+from\s+public,\s*anon;",
+        lower,
+    )
+    assert re.search(
+        r"grant\s+execute\s+on\s+function\s+public\.save_my_doctor_availability\(jsonb\)\s+to\s+authenticated;",
+        lower,
+    )
+
+    # book_appointment matches any active window containing the requested slot on that IST weekday
+    book_fn = _extract_function_body(sql, "book_appointment").lower()
+    assert "and v_ist_start::time >= da.start_time" in book_fn
+    assert "and v_ist_end::time <= da.end_time" in book_fn
