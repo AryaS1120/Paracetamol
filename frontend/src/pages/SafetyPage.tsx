@@ -249,6 +249,11 @@ export function SafetyPage() {
                           )
                         }
                         aria-pressed={isReadingThis}
+                        aria-label={
+                          isReadingThis
+                            ? `Stop reading warning ${localized.title}`
+                            : `Listen to warning ${localized.title}`
+                        }
                         className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-current/30 bg-card px-4 type-caption font-bold text-ink hover:bg-canvas"
                       >
                         {isReadingThis ? (

@@ -260,23 +260,42 @@ export function PrescriptionScanPage() {
     setIsSavingAndChecking(true);
     setScanError(null);
 
-    const confirmedEntries = reviewItems.map((item) => {
-      const name = item.fields.medicine_name.value.trim();
+    // Strictly use ONLY explicitly confirmed rows and their confirmed medicine names.
+    const fullyConfirmedRows = reviewItems.filter((item) =>
+      FIELD_META.every((meta) => item.fields[meta.key].confirmed),
+    );
+    if (fullyConfirmedRows.length !== reviewItems.length) {
+      setIsSavingAndChecking(false);
+      return;
+    }
+
+    const confirmedEntries = fullyConfirmedRows.map((item) => {
+      const confirmedName = item.fields.medicine_name.value.trim();
       const parts = [
         item.fields.strength.value.trim(),
         item.fields.timing.value.trim(),
         item.fields.food_instruction.value.trim(),
       ].filter(Boolean);
       return {
-        name,
+        name: confirmedName,
         scheduleNote: parts.length > 0 ? parts.join(' · ') : 'Added from confirmed scan',
       };
     });
 
-    // Run deterministic POST /check with existing profile medicines + newly confirmed medicines
+    // Run deterministic POST /check with existing profile medicines + confirmed names ONLY
     const existingNames = activeProfile.medicines.map((m) => m.name);
     const allMedicineNames = [...existingNames, ...confirmedEntries.map((e) => e.name)];
-    const checkResponse = await checkMedicinesSafety(allMedicineNames, activeProfile.allergies);
+    const checkResponse = await checkMedicinesSafety(
+      allMedicineNames,
+      activeProfile.allergies,
+      undefined,
+      {
+        age: activeProfile.age > 0 ? activeProfile.age : null,
+        kidney_notes: activeProfile.kidneyNotes,
+        liver_notes: activeProfile.liverNotes,
+        conditions: activeProfile.conditions,
+      },
+    );
 
     const resolvedMap = new Map<string, string | null>();
     for (const resolved of checkResponse.resolved_medicines) {
@@ -456,13 +475,43 @@ export function PrescriptionScanPage() {
               </div>
 
               <div className="space-y-5">
-                {reviewItems.map((item, idx) => (
+                {reviewItems.map((item, idx) => {
+                  const hasLowConfidence = FIELD_META.some(
+                    (meta) => item.fields[meta.key].lowConfidence,
+                  );
+                  const allFieldsConfirmed = FIELD_META.every(
+                    (meta) => item.fields[meta.key].confirmed,
+                  );
+
+                  return (
                   <article
                     key={item.id}
-                    className="rounded-[24px] border border-border-subtle bg-card p-5 sm:p-6 space-y-4"
+                    className={[
+                      'rounded-[24px] border p-5 sm:p-6 space-y-4',
+                      hasLowConfidence && !allFieldsConfirmed
+                        ? 'border-caution-fg/55 bg-caution-bg/35'
+                        : allFieldsConfirmed
+                          ? 'border-safe-fg/40 bg-card'
+                          : 'border-border-subtle bg-card',
+                    ].join(' ')}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="type-heading text-ink">Medicine {idx + 1}</h3>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="type-heading text-ink">Medicine {idx + 1}</h3>
+                        {allFieldsConfirmed ? (
+                          <span className="rounded-full border border-safe-fg/35 bg-safe-bg px-3 py-0.5 text-[13px] font-bold text-safe-fg">
+                            Confirmed
+                          </span>
+                        ) : hasLowConfidence ? (
+                          <span className="rounded-full border border-caution-fg/40 bg-caution-bg px-3 py-0.5 text-[13px] font-bold text-caution-fg">
+                            Low confidence · check carefully
+                          </span>
+                        ) : (
+                          <span className="rounded-full border border-border-subtle bg-subtle px-3 py-0.5 text-[13px] font-bold text-ink">
+                            Review required
+                          </span>
+                        )}
+                      </div>
                       <button
                         type="button"
                         onClick={() => removeReviewItem(item.id)}
@@ -544,7 +593,8 @@ export function PrescriptionScanPage() {
                       })}
                     </div>
                   </article>
-                ))}
+                  );
+                })}
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-4 border-t border-border-subtle pt-4">

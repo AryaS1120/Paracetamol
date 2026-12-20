@@ -21,6 +21,7 @@ export interface WarningMatch {
   banner_title: string;
   banner_message: string;
   helplines: HelplineLink[];
+  translation_needs_review?: boolean;
 }
 
 // Synchronized with backend/app/warning_signs.py
@@ -481,7 +482,12 @@ export function detectChatLanguageHint(text: string, preferred: ChatLanguage): C
 function buildEmergencyBannerCopy(
   category: WarningCategory,
   language: ChatLanguage,
-): { title: string; message: string; helplines: HelplineLink[] } {
+): {
+  title: string;
+  message: string;
+  helplines: HelplineLink[];
+  translation_needs_review: boolean;
+} {
   if (category === 'self_harm') {
     const helplines: HelplineLink[] = [
       { label: 'Tele-MANAS', number: '14416' },
@@ -491,23 +497,26 @@ function buildEmergencyBannerCopy(
       return {
         title: 'आप अकेले नहीं हैं — अभी मदद उपलब्ध है',
         message:
-          'अगर आप खुद को नुकसान पहुंचाने के बारे में सोच रहे हैं या बहुत भारी महसूस कर रहे हैं, तो कृपया अभी किसी प्रशिक्षित काउंसलर से बात करें। Tele-MANAS 14416 (24x7, निःशुल्क) पर कॉल करें, या तुरंत खतरे में हों तो 112 पर कॉल करें। अपने पास मौजूद किसी भरोसेमंद व्यक्ति को भी बताएं।',
+          'मुझे बहुत दुख है कि आप इस समय इतने कठिन दौर से गुजर रहे हैं। अगर आप खुद को नुकसान पहुंचाने के बारे में सोच रहे हैं या बहुत भारी महसूस कर रहे हैं, तो कृपया किसी प्रशिक्षित काउंसलर से बात करें। Tele-MANAS 14416 (24x7, निःशुल्क) पर कॉल करें, या तुरंत खतरे में हों तो 112 पर कॉल करें। अपने पास मौजूद किसी भरोसेमंद व्यक्ति को भी बताएं। (Draft translation — needs review / मसौदा अनुवाद, समीक्षा बाकी)',
         helplines,
+        translation_needs_review: true,
       };
     }
     if (language === 'mr') {
       return {
         title: 'तुम्ही एकटे नाही — आत्ता मदत उपलब्ध आहे',
         message:
-          'जर तुम्हाला स्वतःला इजा करण्याचे विचार येत असतील किंवा खूप त्रास होत असेल, तर कृपया आत्ताच प्रशिक्षित समुपदेशकांशी बोला. Tele-MANAS 14416 (24x7, मोफत) वर कॉल करा, किंवा तात्काळ धोका असल्यास 112 वर कॉल करा. जवळच्या विश्वासू व्यक्तीलाही नक्की सांगा.',
+          'तुम्ही सध्या इतक्या कठीण प्रसंगातून जात आहात हे ऐकून खूप वाईट वाटले. जर तुम्हाला स्वतःला इजा करण्याचे विचार येत असतील किंवा खूप त्रास होत असेल, तर कृपया प्रशिक्षित समुपदेशकांशी बोला. Tele-MANAS 14416 (24x7, मोफत) वर कॉल करा, किंवा तात्काळ धोका असल्यास 112 वर कॉल करा. जवळच्या विश्वासू व्यक्तीलाही नक्की सांगा. (Draft translation — needs review / कच्चे भाषांतर, तपासणी बाकी)',
         helplines,
+        translation_needs_review: true,
       };
     }
     return {
       title: 'You do not have to carry this alone — help is available right now',
       message:
-        'If you are thinking of hurting yourself or feeling overwhelmed, please talk to a trained counsellor right away. Call Tele-MANAS on 14416 (free, 24/7 across India). If you are in immediate physical danger, call 112 or ask someone near you to stay with you.',
+        'I am really sorry you are going through such a hard time right now. If you are thinking of hurting yourself or feeling overwhelmed, please talk to a trained counsellor. Call Tele-MANAS on 14416 (free, 24/7 across India). If you are in immediate physical danger, call 112 or ask someone near you to stay with you.',
       helplines,
+      translation_needs_review: false,
     };
   }
 
@@ -521,6 +530,7 @@ function buildEmergencyBannerCopy(
       message:
         'ये गंभीर चेतावनी के लक्षण हो सकते हैं। कृपया चैट के जवाब का इंतजार न करें। अभी 112 या एम्बुलेंस के लिए 108 पर कॉल करें, या तुरंत नजदीकी अस्पताल के आपातकालीन विभाग में जाएं।',
       helplines,
+      translation_needs_review: true,
     };
   }
   if (language === 'mr') {
@@ -529,6 +539,7 @@ function buildEmergencyBannerCopy(
       message:
         'ही गंभीर धोक्याची लक्षणे असू शकतात. कृपया चॅटच्या उत्तराची वाट पाहू नका. आत्ताच 112 किंवा रुग्णवाहिकेसाठी 108 वर कॉल करा, किंवा तात्काळ जवळच्या रुग्णालयाच्या आपत्कालीन विभागात जा.',
       helplines,
+      translation_needs_review: true,
     };
   }
   return {
@@ -536,6 +547,7 @@ function buildEmergencyBannerCopy(
     message:
       'These symptoms can be a medical emergency. Do not wait for a chat reply. Call 112 or 108 for an ambulance right now, or go to the nearest emergency room.',
     helplines,
+    translation_needs_review: false,
   };
 }
 
@@ -565,6 +577,7 @@ export function checkWarningSignsClient(
           banner_title: copy.title,
           banner_message: copy.message,
           helplines: copy.helplines,
+          translation_needs_review: copy.translation_needs_review,
         };
       }
     }

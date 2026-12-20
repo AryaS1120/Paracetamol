@@ -31,7 +31,7 @@
   --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
   --font-sans: 'Atkinson Hyperlegible', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
   --text-base: 18px;
-  --type-display: clamp(2rem, 4.2vw, 3rem);
+  --type-display: clamp(1.65rem, 4.2vw, 3rem);
   --type-heading: 1.375rem;
   --type-body: 1rem;
   --type-caption: 0.8125rem;

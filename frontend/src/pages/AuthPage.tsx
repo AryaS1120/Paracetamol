@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { UtilityBar } from '../components/layout/UtilityBar';
 import { UtilitySheets } from '../components/layout/UtilitySheets';
 import { SessionStatusBanner } from '../components/layout/SessionStatusBanner';
+import { SiteFooter } from '../components/layout/SiteFooter';
 import { ClinicLocationPicker } from '../components/auth/ClinicLocationPicker';
 import {
   homePathForRole,
@@ -495,6 +496,7 @@ export function AuthPage() {
         </div>
       </main>
 
+      <SiteFooter />
       <UtilitySheets />
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {announcement}

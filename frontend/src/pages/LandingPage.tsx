@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { UtilityBar } from '../components/layout/UtilityBar';
 import { UtilitySheets } from '../components/layout/UtilitySheets';
+import { SiteFooter } from '../components/layout/SiteFooter';
 import { HeroIllustration } from '../components/landing/HeroIllustration';
 import { HealthChatbotSection } from '../components/landing/HealthChatbotSection';
 import {
@@ -382,6 +383,7 @@ export function LandingPage() {
         </section>
       </main>
 
+      <SiteFooter />
       <UtilitySheets />
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {announcement}

@@ -34,7 +34,7 @@ const GROUPS: { id: FeatureGroupId; title: string; subtitle: string }[] = [
   {
     id: 'about',
     title: 'About and Testing',
-    subtitle: 'Accuracy results, data privacy, sources, and offline access.',
+    subtitle: 'Test results, data privacy, sources, limitations, and offline access.',
   },
 ];
 

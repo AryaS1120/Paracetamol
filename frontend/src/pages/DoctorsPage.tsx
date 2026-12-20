@@ -164,6 +164,9 @@ export function DoctorsPage() {
       setDoctors([]);
       setRequests([]);
       setAppointments([]);
+      setErrorMsg(
+        'Doctor directory could not connect because Supabase environment variables are missing in frontend/.env.local.',
+      );
       setLoading(false);
       return;
     }
@@ -234,6 +237,8 @@ export function DoctorsPage() {
         );
 
         if (fallbackErr) {
+          const status = (fallbackErr as { status?: number }).status ?? 'unknown';
+          console.warn('doctor_search_rpc_failed', { status });
           setErrorMsg(toPlainServiceError(fallbackErr, 'database'));
           setDoctors([]);
         } else {
@@ -626,6 +631,10 @@ export function DoctorsPage() {
   const handleSendRequest = async (event: FormEvent) => {
     event.preventDefault();
     if (!supabase || !user || !selectedDoctorForShare) return;
+    if (selectedDoctorForShare.is_demo) {
+      setErrorMsg('Demo doctor, cannot receive requests.');
+      return;
+    }
     if (!shareProfile && !shareMedicines && !shareDoses) {
       setErrorMsg('Select at least one category to share with this doctor.');
       return;
@@ -1108,7 +1117,7 @@ export function DoctorsPage() {
       )}
 
       {/* Send sharing request form */}
-      {selectedDoctorForShare && user && (
+      {selectedDoctorForShare && user && !selectedDoctorForShare.is_demo && (
         <section
           aria-labelledby="share-doctor-heading"
           className="rounded-[28px] border-2 border-primary bg-subtle p-6 space-y-5"
@@ -1261,12 +1270,12 @@ export function DoctorsPage() {
                     </p>
                   </div>
 
-                  {user &&
-                    (doc.is_demo ? (
-                      <span className="inline-flex min-h-[44px] items-center rounded-full border border-border-subtle bg-canvas px-4 type-caption font-bold text-muted">
-                        Demo doctor — bookings disabled
-                      </span>
-                    ) : (
+                  {doc.is_demo ? (
+                    <span className="inline-flex min-h-[44px] items-center rounded-full border border-border-subtle bg-canvas px-4 type-caption font-bold text-muted">
+                      Demo doctor, cannot receive requests
+                    </span>
+                  ) : (
+                    user && (
                       <div className="flex flex-wrap gap-2">
                         {doc.doctor_user_id && (
                           <button
@@ -1288,7 +1297,8 @@ export function DoctorsPage() {
                           Share records
                         </button>
                       </div>
-                    ))}
+                    )
+                  )}
                 </li>
               );
             })}

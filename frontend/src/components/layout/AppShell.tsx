@@ -6,6 +6,7 @@ import { UtilitySheets } from './UtilitySheets';
 import { ProfileSwitcherBar } from './ProfileSwitcherBar';
 import { OfflineBanner } from './OfflineBanner';
 import { SessionStatusBanner } from './SessionStatusBanner';
+import { SiteFooter } from './SiteFooter';
 import { useAppSettings } from '../../context/AppSettingsContext';
 
 export function AppShell() {
@@ -35,10 +36,12 @@ export function AppShell() {
         <main
           id="main-content"
           tabIndex={-1}
-          className="mx-auto w-full max-w-4xl flex-1 px-4 pb-28 pt-5 sm:px-6 md:pb-12 md:pt-8 print:max-w-none print:p-0"
+          className="mx-auto w-full max-w-4xl flex-1 px-4 pb-10 pt-5 sm:px-6 md:pb-12 md:pt-8 print:max-w-none print:p-0"
         >
           <Outlet />
         </main>
+
+        <SiteFooter hasMobileTabBar />
       </div>
 
       <div className="print:hidden">

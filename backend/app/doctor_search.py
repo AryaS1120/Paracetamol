@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import logging
 import os
 from typing import Any, Callable
+from urllib.parse import urlsplit
 
 import httpx
 from pydantic import BaseModel, Field
 
 from app.prescription_scanner import load_backend_env
+
+logger = logging.getLogger("paracetamol.doctor_search")
 
 
 class PublicDoctorCard(BaseModel):
@@ -102,15 +106,30 @@ def sanitize_public_doctor_rows(raw_rows: list[dict[str, Any]]) -> list[PublicDo
     return cards
 
 
+def normalize_supabase_project_url(raw_url: str) -> str:
+    """Normalize SUPABASE_URL to the project origin (scheme://host[:port]).
+
+    Strips accidental trailing paths such as '/rest/v1/' or '/auth/v1' so
+    appending '/rest/v1/rpc/search_approved_doctors' never doubles '/rest/v1'.
+    """
+    cleaned = (raw_url or "").strip().strip('"').strip("'").rstrip("/")
+    if not cleaned:
+        return ""
+    parsed = urlsplit(cleaned)
+    if parsed.scheme in ("http", "https") and parsed.netloc:
+        return f"{parsed.scheme}://{parsed.netloc}"
+    return cleaned
+
+
 def call_supabase_search_approved_doctors(
     params: DoctorSearchParams,
     timeout_seconds: float = 10.0,
 ) -> list[dict[str, Any]]:
     """Call public.search_approved_doctors via Supabase REST RPC using the publishable key only."""
     load_backend_env()
-    supabase_url = (
+    supabase_url = normalize_supabase_project_url(
         os.environ.get("SUPABASE_URL") or os.environ.get("VITE_SUPABASE_URL") or ""
-    ).strip().rstrip("/")
+    )
     publishable_key = (
         os.environ.get("SUPABASE_PUBLISHABLE_KEY")
         or os.environ.get("VITE_SUPABASE_PUBLISHABLE_KEY")
@@ -118,6 +137,7 @@ def call_supabase_search_approved_doctors(
     ).strip()
 
     if not supabase_url or not publishable_key:
+        logger.warning("doctor_search_unconfigured")
         return []
 
     url = f"{supabase_url}/rest/v1/rpc/search_approved_doctors"
@@ -150,7 +170,11 @@ def run_find_doctors(
     params: DoctorSearchParams,
     search_fn: DoctorSearchFn | None = None,
 ) -> tuple[list[PublicDoctorCard], str | None]:
-    """Execute doctor lookup and return strictly sanitized public cards."""
+    """Execute doctor lookup and return strictly sanitized public cards.
+
+    Never hides errors silently: keeps the plain fallback message for users,
+    and logs ONLY the HTTP status code (or exception type) with no secrets or bodies.
+    """
     try:
         raw_rows = (
             search_fn(params)
@@ -158,5 +182,9 @@ def run_find_doctors(
             else call_supabase_search_approved_doctors(params)
         )
         return sanitize_public_doctor_rows(raw_rows), None
-    except Exception:
+    except httpx.HTTPStatusError as exc:
+        logger.warning("doctor_search_http_error status=%s", exc.response.status_code)
+        return [], "Could not search the doctor directory right now."
+    except Exception as exc:
+        logger.warning("doctor_search_failed exc_type=%s", type(exc).__name__)
         return [], "Could not search the doctor directory right now."

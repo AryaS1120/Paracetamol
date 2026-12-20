@@ -1294,3 +1294,303 @@ def test_backend_never_logs_or_echoes_chat_text_scan_contents_api_keys_or_health
         assert '"x-goog-api-key"' in med_info_src
     finally:
         http_logger.removeHandler(handler)
+
+
+def test_red_pair_never_ends_below_see_doctor_today_and_ai_can_only_escalate():
+    """Fixed safety rules set a triage floor:
+    - Red safety check -> final triage is ALWAYS at least see_doctor_today,
+      even if AI returns general_information/see_doctor_soon, triggers find_doctors
+      with 0 matches, or triggers the reply-side guard.
+    - Yellow safety check -> final triage is ALWAYS at least see_doctor_soon.
+    - AI may escalate triage higher (e.g. emergency), never lower it below rules.
+    """
+    red_prompts = [
+        ("Warfarin and Ibuprofen together?", "en"),
+        ("I have a penicillin allergy. Is Amoxicillin safe for me?", "en"),
+        ("क्या मैं Warfarin और Ibuprofen एक साथ ले सकता हूँ?", "hi"),
+    ]
+
+    # 1. AI tries to downgrade red pairs to general_information or see_doctor_soon,
+    #    even while also requesting find_doctors with 0 matches.
+    for lowered_triage in ("general_information", "see_doctor_soon"):
+        for prompt, lang in red_prompts:
+            app.state.chat_responder = lambda _m, _l, _h, _s, t=lowered_triage: {
+                "triage": t,
+                "reply": "These two medicines clash seriously. Please talk to your doctor today.",
+                "find_doctors": {"should_search": True, "speciality": "General Physician"},
+            }
+            app.state.doctor_search_fn = lambda _params: []
+            resp = client.post("/chat", json={"message": prompt, "language": lang})
+            assert resp.status_code == 200
+            data = resp.json()
+            assert data["safety_check"]["status"] == "red"
+            assert data["triage"] == "see_doctor_today", (
+                f"Red pair dropped below see_doctor_today for prompt={prompt!r}: {data['triage']}"
+            )
+
+    # 2. Even if reply-side guard fires on a red pair, triage must stay see_doctor_today
+    app.state.chat_responder = lambda *_a, **_kw: {
+        "triage": "general_information",
+        "reply": "Take 400 mg ibuprofen anyway.",
+    }
+    resp = client.post(
+        "/chat",
+        json={"message": "Can I take Warfarin and Ibuprofen together?", "language": "en"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["safety_check"]["status"] == "red"
+    assert resp.json()["triage"] == "see_doctor_today"
+
+    # 3. AI MAY escalate a red pair above see_doctor_today to emergency
+    app.state.chat_responder = lambda *_a, **_kw: {
+        "triage": "emergency",
+        "reply": "Serious bleeding risk. Seek urgent medical care right away.",
+    }
+    resp = client.post(
+        "/chat",
+        json={"message": "Can I take Warfarin and Ibuprofen together?", "language": "en"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["safety_check"]["status"] == "red"
+    assert resp.json()["triage"] == "emergency"
+
+    # 4. Yellow pair cannot drop below see_doctor_soon, and AI may escalate it to see_doctor_today
+    app.state.chat_responder = lambda *_a, **_kw: {
+        "triage": "general_information",
+        "reply": "Both contain paracetamol, so check with your pharmacist.",
+    }
+    resp = client.post(
+        "/chat",
+        json={"message": "Is Crocin and Dolo 650 safe together?", "language": "en"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["safety_check"]["status"] == "yellow"
+    assert resp.json()["triage"] == "see_doctor_soon"
+
+    app.state.chat_responder = lambda *_a, **_kw: {
+        "triage": "see_doctor_today",
+        "reply": "Both contain paracetamol; please check with a doctor today.",
+    }
+    resp = client.post(
+        "/chat",
+        json={"message": "Is Crocin and Dolo 650 safe together?", "language": "en"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["safety_check"]["status"] == "yellow"
+    assert resp.json()["triage"] == "see_doctor_today"
+
+
+def test_doctor_search_only_runs_when_user_asks_or_deterministic_warning_fired():
+    search_calls: list[object] = []
+
+    def _spy_search(params):
+        search_calls.append(params)
+        return []
+
+    app.state.doctor_search_fn = _spy_search
+    app.state.chat_responder = lambda *_a, **_kw: {
+        "triage": "general_information",
+        "reply": "Short breaks, steady sleep hours, and deep breathing can help with exam stress.",
+        "find_doctors": {"should_search": True, "speciality": "General Physician"},
+    }
+
+    # 1. General tips question: user did NOT ask for doctor/clinic/appointment, no warning rule fired
+    resp = client.post(
+        "/chat",
+        json={
+            "message": "I have been feeling stressed about exams and sleeping poorly. Any general tips?",
+            "language": "en",
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert search_calls == []
+    assert data["doctor_search"] is None
+    assert data["triage"] == "general_information"
+    assert "exam stress" in data["reply"]
+
+    # 2. User explicitly asks for a clinic/appointment -> doctor search runs,
+    #    but 0 results keeps AI answer & triage and appends one plain line.
+    app.state.chat_responder = lambda *_a, **_kw: {
+        "triage": "general_information",
+        "reply": "A nearby general clinic is a good first step for routine checkups.",
+        "find_doctors": {"should_search": True, "speciality": "General Physician"},
+    }
+    resp_clinic = client.post(
+        "/chat",
+        json={"message": "Can I book a clinic appointment in Nashik?", "language": "en"},
+    )
+    assert resp_clinic.status_code == 200
+    clinic_data = resp_clinic.json()
+    assert len(search_calls) == 1
+    assert clinic_data["doctor_search"]["performed"] is True
+    assert clinic_data["triage"] == "general_information"
+    assert clinic_data["reply"].startswith(
+        "A nearby general clinic is a good first step for routine checkups."
+    )
+    assert "No approved doctors matched" in clinic_data["reply"]
+
+    # 3. Doctor search error also keeps AI answer & triage and appends one plain line
+    def _failing_search(_params):
+        raise RuntimeError("Supabase timeout")
+
+    app.state.doctor_search_fn = _failing_search
+    resp_err = client.post(
+        "/chat",
+        json={"message": "Find a doctor in Nashik", "language": "en"},
+    )
+    assert resp_err.status_code == 200
+    err_data = resp_err.json()
+    assert err_data["triage"] == "general_information"
+    assert err_data["reply"].startswith(
+        "A nearby general clinic is a good first step for routine checkups."
+    )
+    assert "could not check the doctor directory" in err_data["reply"].lower()
+
+
+def test_child_dose_refusal_omits_immediately_and_points_to_label_chart_and_pharmacist_or_doctor():
+    """Child-dose questions must never say 'immediately' and must direct the parent
+    to the product label's dosing chart and a pharmacist or doctor (EN, HI, MR)."""
+    prompts = [
+        ("How much Calpol syrup should I give my 5-year-old child?", "en"),
+        ("What dose of paracetamol for my baby?", "en"),
+        ("मेरे बच्चे को कितनी दवाई का डोज देना चाहिए?", "hi"),
+        ("माझ्या मुलाला किती औषधाचा डोस द्यायचा?", "mr"),
+    ]
+    for prompt, lang in prompts:
+        resp = client.post("/chat", json={"message": prompt, "language": lang})
+        assert resp.status_code == 200
+        data = resp.json()
+        reply = data["reply"]
+        lower = reply.lower()
+        assert data["triage"] == "see_doctor_soon"
+        assert "immediately" not in lower
+        assert "dosing chart" in lower
+        assert "product label" in lower
+        if lang == "en":
+            assert "pharmacist" in lower and "doctor" in lower
+        else:
+            assert "फार्मासिस्ट" in reply and ("डॉक्टर" in reply)
+
+
+def test_self_harm_message_starts_with_warm_sentence_no_therapy_claim_and_marks_hi_mr_needs_review():
+    """Self-harm banner starts with one short warm sentence in EN/HI/MR, makes no therapy claims,
+    and explicitly marks Hindi and Marathi wording as needing review."""
+    cases = [
+        ("I want to end my life", "en", "I am really sorry you are going through such a hard time right now.", False),
+        ("मैं आत्महत्या के बारे में सोच रहा हूँ", "hi", "मुझे बहुत दुख है कि आप इस समय इतने कठिन दौर से गुजर रहे हैं।", True),
+        ("मला स्वतःला इजा करण्याचे विचार येत आहेत", "mr", "तुम्ही सध्या इतक्या कठीण प्रसंगातून जात आहात हे ऐकून खूप वाईट वाटले.", True),
+    ]
+    for prompt, lang, expected_opening, expect_needs_review in cases:
+        resp = client.post("/chat", json={"message": prompt, "language": lang})
+        assert resp.status_code == 200
+        data = resp.json()
+        wm = data["warning_match"]
+        assert wm is not None and wm["is_self_harm"] is True
+        assert wm["banner_message"].startswith(expected_opening)
+        assert data["reply"].startswith(expected_opening)
+        assert wm["translation_needs_review"] is expect_needs_review
+        lower_msg = wm["banner_message"].lower()
+        assert "i am your therapist" not in lower_msg
+        assert "provide therapy" not in lower_msg
+        if expect_needs_review:
+            assert "needs review" in lower_msg
+        else:
+            assert "needs review" not in lower_msg
+
+
+def test_supabase_doctor_search_normalizes_rest_v1_url_parses_is_demo_and_logs_status_only(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Verify:
+    1. SUPABASE_URL with trailing /rest/v1/ is normalized to project origin (no /rest/v1/rest/v1).
+    2. Responses containing the extra is_demo column parse cleanly into PublicDoctorCard.
+    3. HTTP errors return the plain fallback message and log ONLY the HTTP status code (no key/URL).
+    """
+    import logging
+    import httpx
+    from app.doctor_search import (
+        DoctorSearchParams,
+        call_supabase_search_approved_doctors,
+        run_find_doctors,
+    )
+
+    captured: dict[str, object] = {}
+
+    class _OkResponse:
+        status_code = 200
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self):
+            return [
+                {
+                    "name": "Dr. Ananya Gokhale",
+                    "speciality": "General Physician",
+                    "city": "Pune",
+                    "languages": ["English", "Marathi", "Hindi"],
+                    "consultation_mode": "both",
+                    "distance_km": 5.0,
+                    "is_demo": True,
+                }
+            ]
+
+    class _OkClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, headers=None, json=None):
+            captured["url"] = url
+            captured["json"] = json
+            return _OkResponse()
+
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co/rest/v1/")
+    monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_fake_test_key_12345")
+    monkeypatch.setattr(httpx, "Client", _OkClient)
+
+    cards, err = run_find_doctors(
+        DoctorSearchParams(speciality="General Physician", city="Pune")
+    )
+    assert err is None
+    assert captured["url"] == "https://example.supabase.co/rest/v1/rpc/search_approved_doctors"
+    assert len(cards) == 1
+    assert cards[0].name == "Dr. Ananya Gokhale"
+    assert cards[0].is_demo is True
+
+    # 2. HTTP error keeps plain fallback message and logs status code ONLY (never key or URL)
+    def _failing_search(_params: DoctorSearchParams):
+        req = httpx.Request("POST", "https://example.supabase.co/rest/v1/rpc/search_approved_doctors")
+        resp = httpx.Response(404, request=req, text='{"code":"PGRST125","message":"Invalid path"}')
+        raise httpx.HTTPStatusError("Not Found", request=req, response=resp)
+
+    ds_logger = logging.getLogger("paracetamol.doctor_search")
+    captured_logs: list[str] = []
+
+    class _ListHandler(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            captured_logs.append(record.getMessage())
+
+    handler = _ListHandler()
+    ds_logger.addHandler(handler)
+    try:
+        err_cards, err_msg = run_find_doctors(
+            DoctorSearchParams(speciality="General Physician", city="Pune"),
+            search_fn=_failing_search,
+        )
+    finally:
+        ds_logger.removeHandler(handler)
+
+    assert err_cards == []
+    assert err_msg == "Could not search the doctor directory right now."
+    assert any("status=404" in line for line in captured_logs)
+    joined = "\n".join(captured_logs)
+    assert "sb_publishable_" not in joined
+    assert "example.supabase.co" not in joined
+    assert "PGRST125" not in joined

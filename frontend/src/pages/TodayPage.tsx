@@ -341,6 +341,11 @@ export function TodayPage() {
                     )
                   }
                   aria-pressed={speakingId === 'today-warning'}
+                  aria-label={
+                    speakingId === 'today-warning'
+                      ? 'Stop reading top safety warning'
+                      : 'Listen to top safety warning'
+                  }
                   className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-current/30 bg-card px-4 type-caption font-bold text-ink hover:bg-canvas"
                 >
                   {speakingId === 'today-warning' ? (
@@ -384,6 +389,11 @@ export function TodayPage() {
               )
             }
             aria-pressed={speakingId === 'next-dose-card'}
+            aria-label={
+              speakingId === 'next-dose-card'
+                ? 'Stop reading next dose'
+                : 'Listen to next dose'
+            }
             className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-border-subtle bg-card px-4 type-caption font-bold text-ink hover:bg-canvas"
           >
             {speakingId === 'next-dose-card' ? (
@@ -531,6 +541,11 @@ export function TodayPage() {
                                     )
                                   }
                                   aria-pressed={isReadingThisDose}
+                                  aria-label={
+                                    isReadingThisDose
+                                      ? `Stop reading ${dose.medicineName}`
+                                      : `Listen to ${dose.medicineName}`
+                                  }
                                   className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-3.5 type-caption font-bold text-ink hover:bg-subtle"
                                 >
                                   {isReadingThisDose ? (

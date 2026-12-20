@@ -4,6 +4,7 @@ import { Check, Eye, RefreshCw, X } from 'lucide-react';
 import { UtilityBar } from '../components/layout/UtilityBar';
 import { UtilitySheets } from '../components/layout/UtilitySheets';
 import { SessionStatusBanner } from '../components/layout/SessionStatusBanner';
+import { SiteFooter } from '../components/layout/SiteFooter';
 import { DoctorAppointmentsSection } from '../components/doctors/DoctorAppointmentsSection';
 import { useAuth } from '../context/AuthContext';
 import { useAppSettings } from '../context/AppSettingsContext';
@@ -582,6 +583,7 @@ export function DoctorDashboardPage() {
         )}
       </main>
 
+      <SiteFooter />
       <UtilitySheets />
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {announcement}

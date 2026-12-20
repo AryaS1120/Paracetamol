@@ -12,7 +12,8 @@
     "test:reports": "node --test scripts/test-reports-export.mjs",
     "test:offline": "node --test scripts/test-reminders-offline.mjs",
     "test:appointments": "node --test scripts/test-appointments.mjs",
-    "test:security": "node --test scripts/test-security-hardening.mjs"
+    "test:security": "node --test scripts/test-security-hardening.mjs",
+    "test:a11y": "node --test scripts/test-accessibility-limits.mjs"
   },
   "dependencies": {
     "@fontsource/atkinson-hyperlegible": "^5.2.5",

@@ -103,6 +103,7 @@ export function UtilityBar({ showBrand = false, variant = 'app' }: UtilityBarPro
             type="button"
             onClick={handleTopBarListen}
             aria-pressed={isReading}
+            aria-label={isReading ? 'Stop reading next dose and warning' : 'Listen to next dose and warning'}
             className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-border-subtle bg-card px-3.5 type-caption font-bold text-ink hover:bg-subtle"
           >
             {isReading ? (

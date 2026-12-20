@@ -25,6 +25,7 @@ class WarningMatch:
     banner_title: str
     banner_message: str
     helplines: list[dict[str, str]]
+    translation_needs_review: bool = False
 
 
 # Fixed multilingual warning-sign phrases covering English, Hindi, Marathi,
@@ -511,7 +512,7 @@ def detect_language_hint(text: str, preferred: ChatLanguage = "en") -> ChatLangu
 
 def _build_emergency_copy(
     category: WarningCategory, language: ChatLanguage
-) -> tuple[str, str, list[dict[str, str]]]:
+) -> tuple[str, str, list[dict[str, str]], bool]:
     if category == "self_harm":
         helplines = [
             {"label": "Tele-MANAS", "number": "14416"},
@@ -521,32 +522,40 @@ def _build_emergency_copy(
             return (
                 "आप अकेले नहीं हैं — अभी मदद उपलब्ध है",
                 (
+                    "मुझे बहुत दुख है कि आप इस समय इतने कठिन दौर से गुजर रहे हैं। "
                     "अगर आप खुद को नुकसान पहुंचाने के बारे में सोच रहे हैं या बहुत भारी महसूस कर रहे हैं, "
-                    "तो कृपया अभी किसी प्रशिक्षित काउंसलर से बात करें। "
+                    "तो कृपया किसी प्रशिक्षित काउंसलर से बात करें। "
                     "Tele-MANAS 14416 (24x7, निःशुल्क) पर कॉल करें, या तुरंत खतरे में हों तो 112 पर कॉल करें। "
-                    "अपने पास मौजूद किसी भरोसेमंद व्यक्ति को भी बताएं।"
+                    "अपने पास मौजूद किसी भरोसेमंद व्यक्ति को भी बताएं। "
+                    "(Draft translation — needs review / मसौदा अनुवाद, समीक्षा बाकी)"
                 ),
                 helplines,
+                True,
             )
         if language == "mr":
             return (
                 "तुम्ही एकटे नाही — आत्ता मदत उपलब्ध आहे",
                 (
+                    "तुम्ही सध्या इतक्या कठीण प्रसंगातून जात आहात हे ऐकून खूप वाईट वाटले. "
                     "जर तुम्हाला स्वतःला इजा करण्याचे विचार येत असतील किंवा खूप त्रास होत असेल, "
-                    "तर कृपया आत्ताच प्रशिक्षित समुपदेशकांशी बोला. "
+                    "तर कृपया प्रशिक्षित समुपदेशकांशी बोला. "
                     "Tele-MANAS 14416 (24x7, मोफत) वर कॉल करा, किंवा तात्काळ धोका असल्यास 112 वर कॉल करा. "
-                    "जवळच्या विश्वासू व्यक्तीलाही नक्की सांगा."
+                    "जवळच्या विश्वासू व्यक्तीलाही नक्की सांगा. "
+                    "(Draft translation — needs review / कच्चे भाषांतर, तपासणी बाकी)"
                 ),
                 helplines,
+                True,
             )
         return (
             "You do not have to carry this alone — help is available right now",
             (
+                "I am really sorry you are going through such a hard time right now. "
                 "If you are thinking of hurting yourself or feeling overwhelmed, please talk to a "
-                "trained counsellor right away. Call Tele-MANAS on 14416 (free, 24/7 across India). "
+                "trained counsellor. Call Tele-MANAS on 14416 (free, 24/7 across India). "
                 "If you are in immediate physical danger, call 112 or ask someone near you to stay with you."
             ),
             helplines,
+            False,
         )
 
     helplines = [
@@ -561,6 +570,7 @@ def _build_emergency_copy(
                 "अभी 112 या एम्बुलेंस के लिए 108 पर कॉल करें, या तुरंत नजदीकी अस्पताल के आपातकालीन विभाग में जाएं।"
             ),
             helplines,
+            True,
         )
     if language == "mr":
         return (
@@ -570,6 +580,7 @@ def _build_emergency_copy(
                 "आत्ताच 112 किंवा रुग्णवाहिकेसाठी 108 वर कॉल करा, किंवा तात्काळ जवळच्या रुग्णालयाच्या आपत्कालीन विभागात जा."
             ),
             helplines,
+            True,
         )
     return (
         "Get emergency medical help right now",
@@ -578,6 +589,7 @@ def _build_emergency_copy(
             "Call 112 or 108 for an ambulance right now, or go to the nearest emergency room."
         ),
         helplines,
+        False,
     )
 
 
@@ -593,7 +605,9 @@ def check_warning_signs(text: str, language: ChatLanguage = "en") -> WarningMatc
     for category, phrases in WARNING_PATTERNS:
         for phrase in phrases:
             if phrase.lower() in normalized:
-                title, message, helplines = _build_emergency_copy(category, effective_lang)
+                title, message, helplines, needs_review = _build_emergency_copy(
+                    category, effective_lang
+                )
                 return WarningMatch(
                     category=category,
                     is_self_harm=(category == "self_harm"),
@@ -601,5 +615,6 @@ def check_warning_signs(text: str, language: ChatLanguage = "en") -> WarningMatc
                     banner_title=title,
                     banner_message=message,
                     helplines=helplines,
+                    translation_needs_review=needs_review,
                 )
     return None

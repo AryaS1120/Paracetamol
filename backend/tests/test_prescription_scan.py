@@ -185,3 +185,67 @@ def test_confirmed_scanned_medicine_goes_through_safety_check_red_and_grey():
     )
     assert grey_resp.status_code == 200
     assert grey_resp.json()["status"] == "grey"
+
+
+def test_misread_scanned_name_regorfen_flagged_low_confidence_and_checks_as_grey():
+    """A misread blurry medicine name such as 'Regorfen' must be flagged low-confidence
+    on scan and MUST return GREY (never green) when checked against the safety engine."""
+    app.state.scan_extractor = lambda _bytes, _mime: {
+        "unreadable": False,
+        "medicines": [
+            {
+                "medicine_name": {"value": "Crocin", "confidence": 0.9},
+                "strength": {"value": "650 mg", "confidence": 0.95},
+                "timing": {"value": "Morning and night", "confidence": 0.85},
+                "food_instruction": {"value": "after food", "confidence": 0.9},
+            },
+            {
+                "medicine_name": {"value": "Regorfen", "confidence": 0.7},
+                "strength": {"value": "400 mg", "confidence": 0.9},
+                "timing": {"value": "Once at night", "confidence": 0.75},
+                "food_instruction": {"value": "after dinner", "confidence": 0.85},
+            },
+        ],
+    }
+
+    scan_resp = client.post(
+        "/scan-prescription",
+        files={"file": ("sample_prescription_blurry.png", MINIMAL_PNG, "image/png")},
+    )
+    assert scan_resp.status_code == 200
+    scan_data = scan_resp.json()
+    assert scan_data["ok"] is True
+    assert len(scan_data["items"]) == 2
+    regorfen_item = scan_data["items"][1]
+    assert regorfen_item["medicine_name"]["value"] == "Regorfen"
+    assert regorfen_item["medicine_name"]["low_confidence"] is True
+    assert regorfen_item["needs_review"] is True
+
+    # If the user confirms the misread name "Regorfen" alongside "Crocin",
+    # the safety check MUST return GREY (unknown medicine, never green).
+    check_resp = client.post(
+        "/check",
+        json={
+            "medicines": [
+                {"name": "Crocin", "confirmed": True},
+                {"name": "Regorfen", "confirmed": True},
+            ],
+            "allergies": [],
+        },
+    )
+    assert check_resp.status_code == 200
+    check_data = check_resp.json()
+    assert check_data["status"] == "grey"
+    resolved_by_name = {m["input_name"]: m for m in check_data["resolved_medicines"]}
+    assert resolved_by_name["Regorfen"]["known"] is False
+
+    # Unconfirmed misread name also returns GREY
+    unconfirmed_resp = client.post(
+        "/check",
+        json={
+            "medicines": [{"name": "Regorfen", "confirmed": False}],
+            "allergies": [],
+        },
+    )
+    assert unconfirmed_resp.status_code == 200
+    assert unconfirmed_resp.json()["status"] == "grey"

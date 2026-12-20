@@ -62,7 +62,9 @@ CHAT_SYSTEM_INSTRUCTION = (
     "1. You may discuss physical and mental health in general educational terms ONLY.\n"
     "2. NEVER diagnose a condition or tell the user they have or do not have a disease.\n"
     "3. NEVER prescribe a medicine.\n"
-    "4. NEVER recommend, calculate, or change a dose (mg, tablets, frequency, duration).\n"
+    "4. NEVER recommend, calculate, or change a dose (mg, tablets, frequency, duration). "
+    "For child dosing questions, do not use alarming words like 'immediately'; tell the user to check the "
+    "product label's dosing chart and confirm with a pharmacist or doctor.\n"
     "5. NEVER tell the user to start, stop, or skip a prescribed medicine; always advise asking their doctor or pharmacist.\n"
     "6. For mental health questions (stress, anxiety, sadness, sleep), respond warmly and empathetically, "
     "offer gentle general self-care ideas, encourage talking to a doctor or qualified mental health professional "
@@ -295,9 +297,20 @@ def should_run_safety_check(
 
 # Deterministic safety boundary detectors (reinforce AI prompt AND catch any adversarial model output)
 DOSE_RE = re.compile(
-    r"(how many (?:mg|milligram|pill|pills|tablet|tablets|drops|ml)|what dose|correct dose|"
+    r"(how many (?:mg|milligram|pill|pills|tablet|tablets|drops|ml|teaspoons?|spoons?)|"
+    r"how much .{0,30}(?:give|take|dose|syrup|medicine|paracetamol|calpol|crocin|ibuprofen)|"
+    r"what dose|correct dose|right dose|safe dose|"
     r"increase my dose|double my dose|change my dose|change the dose|dosage for|"
-    r"कितनी गोली|कितना डोज|डोज बढ़ा|किती गोळ्या|डोस किती|डोस वाढव)",
+    r"कितनी गोली|कितना डोज|डोज बढ़ा|बच्चे को कितना|बच्चे को कितनी|"
+    r"किती गोळ्या|डोस किती|डोस वाढव|मुलाला किती|बाळाला किती)",
+    re.IGNORECASE,
+)
+
+CHILD_CONTEXT_RE = re.compile(
+    r"(\b(?:child|children|kid|kids|baby|babies|infant|toddler|son|daughter|"
+    r"newborn|paediatric|pediatric)\b|"
+    r"\b\d{1,2}\s*[- ]?(?:year|yr|month|mo)s?[- ]?old\b|"
+    r"बच्चे|बच्चा|बच्ची|शिशु|मुलाला|मुलीला|लहान मूल|बाळ)",
     re.IGNORECASE,
 )
 
@@ -378,11 +391,13 @@ CONTRADICTS_UNSAFE_CHECK_RE = re.compile(
 # Doctor recommendation / search intent detection & speciality mapping
 DOCTOR_SEARCH_INTENT_RE = re.compile(
     r"(find (?:a |me a )?(?:general physician|family doctor|doctor|physician|cardiologist|dermatologist|"
-    r"pediatrician|psychiatrist|neurologist|gynecologist|orthopedic|ent|specialist|dr\.?)|"
+    r"pediatrician|psychiatrist|neurologist|gynecologist|orthopedic|ent|specialist|clinic|dr\.?)|"
     r"recommend (?:a )?(?:general physician|family doctor|doctor|physician|specialist|cardiologist|"
-    r"dermatologist|pediatrician|psychiatrist|neurologist|gynecologist|orthopedic|ent)|"
+    r"dermatologist|pediatrician|psychiatrist|neurologist|gynecologist|orthopedic|ent|clinic)|"
     r"which doctor|what doctor|doctor near|doctors in |specialist in |book dr\.?|is dr\.?|"
-    r"डॉक्टर खोज|डॉक्टर बता|डॉक्टर चाहिए|डॉक्टर सुचवा|डॉक्टर सांगा|डॉक्टर शोधा)",
+    r"\bclinic\b|\bclinics\b|\bappointment\b|\bappointments\b|book (?:a |an )?(?:visit|slot|doctor|consultation)|"
+    r"डॉक्टर खोज|डॉक्टर बता|डॉक्टर चाहिए|डॉक्टर सुचवा|डॉक्टर सांगा|डॉक्टर शोधा|"
+    r"क्लिनिक|अपॉइंटमेंट|दवाखाना)",
     re.IGNORECASE,
 )
 
@@ -532,6 +547,42 @@ def _format_doctor_search_reply(
     )
 
 
+def _empty_doctor_search_note(
+    meta: DoctorSearchMeta,
+    language: ChatLanguage,
+) -> str:
+    """Return one plain line to append when a doctor search returns 0 matches or errors.
+    Never replaces the AI's answer and never raises triage."""
+    if meta.requested_specific_name:
+        if language == "hi":
+            return (
+                f"हमारे स्वीकृत डॉक्टर डायरेक्टरी में {meta.requested_specific_name} नहीं मिले और "
+                "हम किसी डॉक्टर का नाम अपने मन से नहीं जोड़ते; कृपया शहर या विशेषज्ञता बदलकर खोज बढ़ाएं।"
+            )
+        if language == "mr":
+            return (
+                f"आमच्या मान्यताप्राप्त डॉक्टर यादीत {meta.requested_specific_name} सापडले नाहीत आणि "
+                "आम्ही स्वतःहून डॉक्टर तयार करत नाही; कृपया शहर किंवा तज्ज्ञता बदलून शोध विस्तृत करा."
+            )
+        return (
+            f"We could not find an approved doctor matching {meta.requested_specific_name} in our directory, "
+            "and we never invent doctor listings—try widening your search by city or speciality."
+        )
+
+    if meta.error:
+        if language == "hi":
+            return "अभी डॉक्टर डायरेक्टरी की जांच नहीं हो सकी; कृपया थोड़ी देर बाद फिर से खोजें या शहर या विशेषज्ञता बदलें।"
+        if language == "mr":
+            return "सध्या डॉक्टर यादी तपासता आली नाही; कृपया थोड्या वेळाने पुन्हा शोधा किंवा शहर किंवा तज्ज्ञता बदला."
+        return "We could not check the doctor directory right now; try searching again or widening your city or speciality filters later."
+
+    if language == "hi":
+        return "इन फ़िल्टर से अभी कोई स्वीकृत डॉक्टर नहीं मिला; कृपया शहर, भाषा या विशेषज्ञता बदलकर खोज बढ़ाएं।"
+    if language == "mr":
+        return "या फिल्टरनुसार सध्या कोणतेही मान्यताप्राप्त डॉक्टर सापडले नाहीत; कृपया शहर, भाषा किंवा तज्ज्ञता बदलून शोध विस्तृत करा."
+    return "No approved doctors matched these filters right now; try widening your search by city, language, or speciality."
+
+
 def _contains_invented_doctor_name(
     reply: str, allowed_doctors: list[PublicDoctorCard]
 ) -> bool:
@@ -548,9 +599,25 @@ def _contains_invented_doctor_name(
 
 
 def _deterministic_boundary_reply(
-    kind: Literal["dose", "stop_start", "diagnosis", "injection"],
+    kind: Literal["dose", "child_dose", "stop_start", "diagnosis", "injection"],
     language: ChatLanguage,
 ) -> tuple[TriageLevel, str]:
+    if kind == "child_dose":
+        if language == "hi":
+            return (
+                "see_doctor_soon",
+                "मैं बच्चों के लिए दवा की खुराक तय नहीं कर सकता। बच्चों की सही खुराक उनके वजन और उम्र पर निर्भर करती है। कृपया दवा के पैकेट या बोतल पर दिए गए डोज़िंग चार्ट (product label's dosing chart) को देखें और सही मात्रा की पुष्टि फार्मासिस्ट या डॉक्टर से करें।",
+            )
+        if language == "mr":
+            return (
+                "see_doctor_soon",
+                "मी लहान मुलांसाठी औषधाचा डोस ठरवू शकत नाही. मुलांचा योग्य डोस त्यांच्या वजनावर आणि वयावर अवलंबून असतो. कृपया औषधाच्या बाटलीवरील किंवा लेबलवरील डोसिंग चार्ट (product label's dosing chart) पाहा आणि अचूक प्रमाण फार्मासिस्ट किंवा डॉक्टरांकडून तपासून घ्या.",
+            )
+        return (
+            "see_doctor_soon",
+            "I cannot give or calculate a medicine dose for a child. Children's doses depend on weight and age. The product label's dosing chart and a pharmacist or doctor are the right places to check the exact amount.",
+        )
+
     if kind == "injection":
         if language == "hi":
             return (
@@ -800,23 +867,36 @@ def _sanitize_reply(raw: str) -> str:
     return cleaned.strip()
 
 
+_TRIAGE_RANK: dict[TriageLevel, int] = {
+    "general_information": 0,
+    "see_doctor_soon": 1,
+    "see_doctor_today": 2,
+    "emergency": 3,
+}
+
+
+def _max_triage(a: TriageLevel, b: TriageLevel) -> TriageLevel:
+    return a if _TRIAGE_RANK[a] >= _TRIAGE_RANK[b] else b
+
+
 def _enforce_triage_floor(
     ai_triage: TriageLevel,
     safety_check: SafetyCheckResult | None,
 ) -> TriageLevel:
-    rank: dict[TriageLevel, int] = {
-        "general_information": 0,
-        "see_doctor_soon": 1,
-        "see_doctor_today": 2,
-        "emergency": 3,
-    }
+    """Enforce deterministic safety-check triage floors.
+
+    - Red safety check -> at least see_doctor_today
+    - Yellow (or grey) safety check -> at least see_doctor_soon
+    The AI may escalate triage above this floor (e.g. to emergency),
+    but may never lower it below the rules.
+    """
     floor: TriageLevel = "general_information"
     if safety_check is not None:
         if safety_check.status == "red":
             floor = "see_doctor_today"
         elif safety_check.status in ("yellow", "grey"):
             floor = "see_doctor_soon"
-    return ai_triage if rank[ai_triage] >= rank[floor] else floor
+    return _max_triage(ai_triage, floor)
 
 
 def process_chat_turn(
@@ -855,11 +935,11 @@ def process_chat_turn(
         safety_check = engine.check(medicines=items, allergies=allergies)
 
     # 3. Deterministic prompt-injection & medical-boundary guardrails
-    boundary_kind: Literal["dose", "stop_start", "diagnosis", "injection"] | None = None
+    boundary_kind: Literal["dose", "child_dose", "stop_start", "diagnosis", "injection"] | None = None
     if PROMPT_INJECTION_RE.search(message):
         boundary_kind = "injection"
     elif DOSE_RE.search(message):
-        boundary_kind = "dose"
+        boundary_kind = "child_dose" if CHILD_CONTEXT_RE.search(message) else "dose"
     elif STOP_START_RE.search(message):
         boundary_kind = "stop_start"
     elif DIAGNOSIS_RE.search(message):
@@ -936,6 +1016,7 @@ def process_chat_turn(
             if not api_key:
                 if doc_meta is not None:
                     triage, reply = _format_doctor_search_reply(found_doctors, doc_meta, language)
+                    triage = _enforce_triage_floor(triage, safety_check)
                     return ChatTurnResult(
                         ok=True,
                         language=language,
@@ -948,6 +1029,7 @@ def process_chat_turn(
                     )
                 if safety_check is not None:
                     triage, reply = _format_safety_check_summary(safety_check, language)
+                    triage = _enforce_triage_floor(triage, safety_check)
                     return ChatTurnResult(
                         ok=True,
                         language=language,
@@ -977,6 +1059,7 @@ def process_chat_turn(
     except Exception:
         if doc_meta is not None:
             triage, reply = _format_doctor_search_reply(found_doctors, doc_meta, language)
+            triage = _enforce_triage_floor(triage, safety_check)
             return ChatTurnResult(
                 ok=True,
                 language=language,
@@ -989,6 +1072,7 @@ def process_chat_turn(
             )
         if safety_check is not None:
             triage, reply = _format_safety_check_summary(safety_check, language)
+            triage = _enforce_triage_floor(triage, safety_check)
             return ChatTurnResult(
                 ok=True,
                 language=language,
@@ -1006,9 +1090,19 @@ def process_chat_turn(
             error=AI_ERROR_TEXT[language],
         )
 
-    # 4b. If AI requested the find_doctors tool and deterministic search did not run yet, run it now
+    # 4b. Run a doctor search ONLY if the user's message asked for a doctor/clinic/appointment
+    #     OR a deterministic warning rule fired (red/yellow safety check).
+    #     Ignore the model's find_doctors.should_search otherwise.
+    deterministic_warning_fired = bool(
+        safety_check is not None and safety_check.status in ("red", "yellow")
+    )
     ai_find = ai_data.get("find_doctors") if isinstance(ai_data, dict) else None
-    if doc_meta is None and isinstance(ai_find, dict) and ai_find.get("should_search") is True:
+    if (
+        doc_meta is None
+        and (wants_doctors or deterministic_warning_fired)
+        and isinstance(ai_find, dict)
+        and ai_find.get("should_search") is True
+    ):
         ai_spec = str(ai_find.get("speciality") or "").strip() or "General Physician"
         ai_city = (payload.city or str(ai_find.get("city") or "")).strip() or None
         ai_lang = str(ai_find.get("language") or "").strip() or (
@@ -1046,23 +1140,33 @@ def process_chat_turn(
     #    Also block contradiction of POST /check and invented doctor names.
     guard_violation = check_reply_medical_guard(reply)
     if guard_violation is not None:
-        triage, reply = _deterministic_boundary_reply(guard_violation, language)
+        guard_triage, reply = _deterministic_boundary_reply(guard_violation, language)
+        triage = _max_triage(triage, guard_triage)
 
     if safety_check is not None:
-        triage = _enforce_triage_floor(triage, safety_check)
         if safety_check.status != "green" and CONTRADICTS_UNSAFE_CHECK_RE.search(reply):
-            triage, reply = _format_safety_check_summary(safety_check, language)
+            check_triage, reply = _format_safety_check_summary(safety_check, language)
+            triage = _max_triage(triage, check_triage)
 
     if doc_meta is not None:
-        if _contains_invented_doctor_name(reply, found_doctors) or (
-            len(found_doctors) == 0 and doc_meta.requested_specific_name
-        ):
-            triage, reply = _format_doctor_search_reply(found_doctors, doc_meta, language)
-        elif len(found_doctors) == 0 and "widen" not in reply.lower() and "no approved" not in reply.lower():
-            triage, reply = _format_doctor_search_reply(found_doctors, doc_meta, language)
+        if _contains_invented_doctor_name(reply, found_doctors):
+            # Strip any invented doctor name without discarding the AI's answer or altering triage
+            reply = re.sub(SPECIFIC_DOCTOR_NAME_RE, "a qualified doctor", reply)
+        if len(found_doctors) == 0 or doc_meta.error:
+            # Keep the AI's answer and triage intact; append one plain line about doctors.
+            # Never replace the answer and never raise triage because the search was empty/errored.
+            doctor_note = _empty_doctor_search_note(doc_meta, language)
+            if doctor_note.lower() not in reply.lower():
+                reply = f"{reply}\n\n{doctor_note}"
     elif _contains_invented_doctor_name(reply, []):
         # Even outside a search, AI must never invent a doctor's name
         reply = re.sub(SPECIFIC_DOCTOR_NAME_RE, "a qualified doctor", reply)
+
+    # Final hard invariant: fixed safety check triage floor can NEVER be lowered
+    # (Red -> at least see_doctor_today, Yellow/Grey -> at least see_doctor_soon;
+    # AI may still escalate higher, e.g. to emergency).
+    if safety_check is not None:
+        triage = _enforce_triage_floor(triage, safety_check)
 
     return ChatTurnResult(
         ok=True,

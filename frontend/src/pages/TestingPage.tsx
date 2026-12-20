@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { Check, HelpCircle, RefreshCw, X } from 'lucide-react';
 import { API_BASE_URL } from '../lib/apiConfig';
 import type { SafetyStatus } from '../lib/safetyApi';
@@ -45,9 +46,19 @@ function StatusChip({ status }: { status: SafetyStatus }) {
 }
 
 export function TestingPage() {
+  const location = useLocation();
   const [report, setReport] = useState<EvaluationReport | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [errorReason, setErrorReason] = useState<'unreachable' | 'slow' | null>(null);
+
+  useEffect(() => {
+    if (location.hash === '#limitations') {
+      const target = document.getElementById('limitations');
+      if (target) {
+        target.scrollIntoView({ behavior: 'auto', block: 'start' });
+      }
+    }
+  }, [location.hash]);
 
   const loadEvaluation = useCallback(async () => {
     setIsLoading(true);
@@ -137,7 +148,7 @@ export function TestingPage() {
               Measured summary ({report.passed_cases} of {report.total_cases} passed)
             </h2>
 
-            <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+            <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <div className="rounded-[28px] border border-border-subtle bg-card p-5">
                 <dt className="type-caption font-bold text-muted">Total cases</dt>
                 <dd className="mt-1 type-display text-ink">{report.total_cases}</dd>
@@ -246,34 +257,125 @@ export function TestingPage() {
 
       {/* Assumptions and limitations */}
       <section
+        id="limitations"
         aria-labelledby="limitations-heading"
-        className="rounded-[28px] border border-border-subtle bg-subtle p-6 sm:p-8 space-y-5"
+        className="scroll-mt-24 rounded-[28px] border border-border-subtle bg-subtle p-6 sm:p-8 space-y-6"
       >
-        <h2 id="limitations-heading" className="type-heading text-ink">
-          Assumptions and limitations
-        </h2>
+        <div className="space-y-2">
+          <h2 id="limitations-heading" className="type-heading text-ink">
+            Assumptions and limitations
+          </h2>
+          <p className="max-w-[64ch] type-body text-ink">
+            Information only. Not medical advice. Paracetamol is a tool to help families,
+            doctors, and pharmacists stay organized; it is never a substitute for professional
+            medical care. Never start, stop, or change a prescribed medicine without speaking to
+            your doctor.
+          </p>
+        </div>
 
-        <ul className="space-y-3 max-w-[64ch] type-body text-ink">
-          <li>
-            <strong>Small, unverified data set:</strong> Our current CSV tables contain only seed
-            rows for demo verification, and every row is marked{' '}
-            <code className="font-bold">verified = false</code> until reviewed against cited
-            clinical sources.
-          </li>
-          <li>
-            <strong>Not medical advice:</strong> Paracetamol supports doctors, pharmacists, and
-            families and never replaces professional healthcare advice. Never stop or change a
-            prescribed medicine without speaking to your doctor.
-          </li>
-          <li>
-            <strong>Unknown medicines stay grey:</strong> Any medicine outside our checked list,
-            any empty list, or any unconfirmed scan returns grey rather than guessing green.
-          </li>
-          <li>
-            <strong>Scope of timing metrics:</strong> Response times reflect local in-process
-            rule checks on this machine and do not include mobile network latency.
-          </li>
-        </ul>
+        <div className="grid gap-4 md:grid-cols-2">
+          <article className="rounded-[20px] border border-border-subtle bg-card p-5 space-y-2">
+            <h3 className="type-caption font-bold text-primary">What is built</h3>
+            <ul className="space-y-2 type-caption text-ink">
+              <li>
+                • Fixed-rule medicine safety checks (<code className="font-bold">POST /check</code>)
+                for clashes, duplicate ingredients, allergy groups, example contraindications,
+                food/alcohol cautions, and generic-alternative notes. Unknown medicines and
+                unreachable checks stay grey, never green.
+              </li>
+              <li>
+                • Daily dose schedule with morning-to-night view, Undo, missed-dose caregiver view,
+                printable one-page doctor summary, 7-day adherence report, CSV export, and{' '}
+                <code className="font-bold">.ics</code> calendar export.
+              </li>
+              <li>
+                • Email/password accounts (patient, caregiver, doctor, and manually assigned admin),
+                first sign-in consent, family invite codes, selective sharing, JSON data export,
+                data deletion, and doctor appointment booking with weekly hours.
+              </li>
+              <li>
+                • Prescription photo extraction with mandatory field-by-field confirmation before
+                saving, front-page health information chat with fixed warning-sign rules, browser
+                reminders while the app is open, and a local offline snapshot of today&apos;s
+                schedule and emergency card.
+              </li>
+            </ul>
+          </article>
+
+          <article className="rounded-[20px] border border-border-subtle bg-card p-5 space-y-2">
+            <h3 className="type-caption font-bold text-primary">What is demo data</h3>
+            <ul className="space-y-2 type-caption text-ink">
+              <li>
+                • Guest Demo uses a fictional Pune family (Sunita/Aaji, Rohan, and Aarav) with
+                sample medicines, sample allergies, and seeded 7-day dose logs stored only in your
+                browser.
+              </li>
+              <li>
+                • The doctor directory includes 6 fictional sample doctors labelled{' '}
+                <strong className="font-bold">Demo data</strong>. They cannot sign in and cannot
+                receive real bookings.
+              </li>
+              <li>
+                • Sample prescription images used during testing are made-up examples, never real
+                patient prescriptions.
+              </li>
+              <li>
+                • The Emergency health card in Guest Demo is marked{' '}
+                <strong className="font-bold">Demo data</strong> on screen and on printouts so it
+                is never mistaken for a real clinical record.
+              </li>
+            </ul>
+          </article>
+
+          <article className="rounded-[20px] border border-border-subtle bg-card p-5 space-y-2">
+            <h3 className="type-caption font-bold text-primary">What is unverified</h3>
+            <ul className="space-y-2 type-caption text-ink">
+              <li>
+                • Every row in our current CSV safety tables (brands, interactions, allergy groups,
+                contraindications, food/alcohol cautions, and generic notes) is marked{' '}
+                <code className="font-bold">verified = false</code> with empty source links until a
+                qualified reviewer checks and cites each rule.
+              </li>
+              <li>
+                • Hindi, Marathi, and other regional safety warning translations are marked{' '}
+                <strong className="font-bold">Draft translation, not yet reviewed</strong>.
+              </li>
+              <li>
+                • AI-generated prescription reads, &ldquo;About this medicine&rdquo; cards, and
+                front-page chat answers can misread text or miss details. They never decide safety
+                warnings and always require human checking.
+              </li>
+              <li>
+                • Doctor accounts approved by an admin reflect manual registration review by the
+                app operator, not an automated government registry check.
+              </li>
+            </ul>
+          </article>
+
+          <article className="rounded-[20px] border border-border-subtle bg-card p-5 space-y-2">
+            <h3 className="type-caption font-bold text-primary">What is planned (not built yet)</h3>
+            <ul className="space-y-2 type-caption text-ink">
+              <li>
+                • Clinically reviewed, cited Indian brand and drug interaction tables replacing the
+                current seed rows.
+              </li>
+              <li>
+                • Digital medical records storage (uploading past lab reports and prescriptions),
+                health trackers (BP/sugar/weight), refill reminders, and insurance tracking.
+              </li>
+              <li>
+                • Background push notifications when the browser is completely closed or on iPhone
+                background mode (currently browser reminders only fire while the app is open; use{' '}
+                <code className="font-bold">.ics</code> calendar alarms for phone alerts).
+              </li>
+              <li>
+                • Automated deletion of the Supabase Auth login email itself (currently &ldquo;Delete
+                my data&rdquo; removes all app table rows and signs you out; deleting the login
+                entry requires the project administrator).
+              </li>
+            </ul>
+          </article>
+        </div>
       </section>
     </div>
   );

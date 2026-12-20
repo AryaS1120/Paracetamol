@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -237,6 +237,7 @@ export function HealthChatbotSection() {
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<ChatBubble[]>([]);
   const [activeWarning, setActiveWarning] = useState<WarningMatch | null>(null);
+  const [warningTriggerCount, setWarningTriggerCount] = useState(0);
   const [isStreaming, setIsStreaming] = useState(false);
 
   // Transient location state: never stored, and coordinates are never sent to the AI
@@ -246,6 +247,21 @@ export function HealthChatbotSection() {
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
+  const warningBannerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!activeWarning || !warningBannerRef.current) return;
+    const bannerEl = warningBannerRef.current;
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    bannerEl.scrollIntoView({
+      behavior: prefersReducedMotion ? 'auto' : 'smooth',
+      block: 'start',
+    });
+    bannerEl.focus({ preventScroll: true });
+  }, [activeWarning, warningTriggerCount]);
 
   const copy = UI_COPY[chatLang];
 
@@ -295,6 +311,7 @@ export function HealthChatbotSection() {
     const clientWarning = checkWarningSignsClient(trimmed, chatLang);
     if (clientWarning) {
       setActiveWarning(clientWarning);
+      setWarningTriggerCount((c) => c + 1);
       setMessages((prev) => [
         ...prev,
         { id: userMsgId, role: 'user', content: trimmed },
@@ -340,6 +357,7 @@ export function HealthChatbotSection() {
         onMeta: (meta) => {
           if (meta.warning_match) {
             setActiveWarning(meta.warning_match);
+            setWarningTriggerCount((c) => c + 1);
           }
           setMessages((prev) =>
             prev.map((m) =>
@@ -436,7 +454,7 @@ export function HealthChatbotSection() {
             <div
               role="group"
               aria-label="Chat language"
-              className="inline-flex rounded-full border border-ink/[0.1] bg-card p-1"
+              className="inline-flex max-w-full flex-wrap rounded-[24px] border border-ink/[0.1] bg-card p-1 sm:rounded-full"
             >
               {LANGUAGE_OPTIONS.map((opt) => {
                 const active = chatLang === opt.code;
@@ -447,7 +465,7 @@ export function HealthChatbotSection() {
                     onClick={() => setChatLang(opt.code)}
                     aria-pressed={active}
                     className={[
-                      'min-h-[44px] rounded-full px-4 type-caption font-bold transition-colors',
+                      'min-h-[48px] rounded-full px-3 type-caption font-bold transition-colors sm:px-4',
                       active
                         ? 'bg-primary text-on-primary'
                         : 'text-ink hover:bg-subtle',
@@ -568,13 +586,25 @@ export function HealthChatbotSection() {
         {/* Immediate fixed-rule Emergency Banner (never waits for AI) */}
         {activeWarning && (
           <div
+            ref={warningBannerRef}
+            tabIndex={-1}
             role="alert"
-            className="rounded-[24px] border-2 border-danger-fg/50 bg-danger-bg p-5 sm:p-6 space-y-4"
+            aria-labelledby="chat-emergency-banner-title"
+            className="scroll-mt-28 rounded-[24px] border-2 border-danger-fg/50 bg-danger-bg p-5 sm:p-6 space-y-4 focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/40"
           >
             <div className="flex items-start gap-3">
               <ShieldAlert className="mt-1 h-6 w-6 shrink-0 text-danger-fg" aria-hidden="true" />
               <div className="space-y-1.5">
-                <h3 className="type-heading text-danger-fg">{activeWarning.banner_title}</h3>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 id="chat-emergency-banner-title" className="type-heading text-danger-fg">
+                    {activeWarning.banner_title}
+                  </h3>
+                  {activeWarning.translation_needs_review && (
+                    <span className="inline-flex rounded-full border border-caution-fg/35 bg-caution-bg px-3 py-0.5 text-[13px] font-bold text-caution-fg">
+                      Draft translation — needs review
+                    </span>
+                  )}
+                </div>
                 <p className="max-w-[62ch] type-body text-ink">{activeWarning.banner_message}</p>
               </div>
             </div>
@@ -702,7 +732,7 @@ export function HealthChatbotSection() {
                       )}
                     </div>
                   )}
-                  {/* Verified approved doctor cards from search_approved_doctors() RPC */}
+                  {/* Admin-approved doctor cards from search_approved_doctors() RPC */}
                   {msg.doctorSearch?.performed && (
                     <div className="space-y-3 border-t border-ink/[0.08] pt-3">
                       <div className="flex items-center gap-2 type-caption font-bold text-primary">

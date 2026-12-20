@@ -198,7 +198,7 @@ test('DoctorsPage never calls search_bookable_doctors while signed out, never us
 
   assert.doesNotMatch(pageSource, /from\(['"]doctor_profiles['"]\)[\s\S]{0,80}select\(\s*['"]\*['"]\s*\)/);
   assert.match(pageSource, /if\s*\(user\)\s*\{[\s\S]{0,180}rpc\(\s*'search_bookable_doctors'/);
-  assert.match(pageSource, /Demo doctor — bookings disabled/);
+  assert.match(pageSource, /Demo doctor, cannot receive requests/);
   assert.match(pageSource, /book_appointment/);
   assert.match(pageSource, /get_doctor_booked_slots/);
 });
@@ -307,4 +307,37 @@ test('doctor cancel with note and multi-window save RPCs are wired in UI and rea
   assert.match(docSection, /Add time window/);
   assert.match(docSection, /Cancel with note/);
   assert.match(patientPage, /Cancellation reason:/);
+});
+
+test('Demo data pill is shown on every demo doctor in both the directory and chatbot suggestions, and Book/Send request buttons are hidden for demo doctors', () => {
+  const doctorsPage = readFileSync(
+    path.join(FRONTEND_ROOT, 'src/pages/DoctorsPage.tsx'),
+    'utf-8',
+  );
+  const chatbotSection = readFileSync(
+    path.join(FRONTEND_ROOT, 'src/components/landing/HealthChatbotSection.tsx'),
+    'utf-8',
+  );
+
+  assert.match(doctorsPage, /\{doc\.is_demo && \([\s\S]{0,220}Demo data/);
+  // Demo doctors hide both Book appointment and Share records/Send request buttons and show exact note
+  const demoBranchMatch = doctorsPage.match(
+    /\{doc\.is_demo \? \(([\s\S]*?)\) : \(([\s\S]*?)<\/li>/,
+  );
+  assert.ok(demoBranchMatch, 'DoctorsPage must branch on doc.is_demo');
+  assert.match(demoBranchMatch[1], /Demo doctor, cannot receive requests/);
+  assert.doesNotMatch(demoBranchMatch[1], /<button/i);
+  assert.match(demoBranchMatch[2], /Book appointment/);
+  assert.match(demoBranchMatch[2], /Share records/);
+  assert.match(doctorsPage, /if \(selectedDoctorForShare\.is_demo\)/);
+  assert.match(doctorsPage, /selectedDoctorForShare && user && !selectedDoctorForShare\.is_demo/);
+  assert.match(chatbotSection, /\{doc\.is_demo && \([\s\S]{0,220}Demo data/);
+
+  // supabase.ts normalizes trailing /rest/v1/ paths cleanly
+  const supabaseSrc = readFileSync(path.join(FRONTEND_ROOT, 'src/lib/supabase.ts'), 'utf-8');
+  assert.match(supabaseSrc, /export function normalizeSupabaseUrl/);
+  assert.match(supabaseSrc, /parsed\.origin/);
+  // DoctorsPage surfaces missing Supabase config and logs only RPC status on failure
+  assert.match(doctorsPage, /frontend\/\.env\.local/);
+  assert.match(doctorsPage, /doctor_search_rpc_failed/);
 });

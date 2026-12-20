@@ -392,3 +392,69 @@ def test_012_revisions_btree_gist_slot_bounds_advisory_lock_and_appointments_gra
         "authenticated has select only on appointments; all writes go through security-definer functions. do not grant insert or update."
         in lower
     )
+
+
+def test_013_demo_doctors_inserts_6_fictional_unbookable_unloginable_rows_without_widening_grants():
+    mig_013 = REPO_ROOT / "supabase" / "migrations" / "013_demo_doctors.sql"
+    assert mig_013.exists(), "013_demo_doctors.sql must exist"
+    sql = mig_013.read_text(encoding="utf-8")
+    sql_no_comments = re.sub(r"--[^\n]*", "", sql)
+    lower = sql_no_comments.lower()
+
+    # 1. Six fictional approved demo doctors with obviously fake registration numbers,
+    #    6 distinct specialities, Pune/Mumbai/Nashik, English/Hindi/Marathi, empty clinic_address, no phones
+    reg_numbers = re.findall(r"'DEMO-FAKE-000[1-6]'", sql)
+    assert len(set(reg_numbers)) == 6
+    for spec in (
+        "'General Physician'",
+        "'Cardiologist'",
+        "'Pediatrician'",
+        "'Dermatologist'",
+        "'Gynecologist'",
+        "'Psychiatrist'",
+    ):
+        assert spec in sql
+    for city in ("'Pune'", "'Mumbai'", "'Nashik'"):
+        assert city in sql
+    for lang in ("'English'", "'Hindi'", "'Marathi'"):
+        assert lang in sql
+
+    # No real phone numbers (10-digit Indian mobile pattern) and no real street addresses
+    assert not re.search(r"\b[6-9]\d{9}\b", sql_no_comments)
+    assert "shivajinagar" not in lower
+    assert "college road" not in lower
+    assert "bandra" not in lower
+
+    # 2. Cannot sign in (no auth.users or public.profiles inserts) and cannot receive bookings
+    assert "insert into auth.users" not in lower
+    assert "insert into public.profiles" not in lower
+    assert "delete from public.doctor_availability" in lower
+
+    # 3. Does not widen any grant: no GRANT ALL, no anon table grants, private columns never granted
+    assert not re.search(r"\bgrant\s+all\b", lower)
+    assert "revoke all on table public.doctor_profiles from public, anon, authenticated;" in lower
+    assert "revoke truncate, trigger, references on table public.doctor_profiles from anon, authenticated;" in lower
+    assert "alter table public.doctor_profiles enable row level security;" in lower
+    assert not re.search(
+        r"grant\s+[^;]*on\s+table\s+public\.doctor_profiles\s+to\s+[^;]*anon", lower
+    )
+
+    select_grant = re.search(
+        r"grant\s+select\s*\(([^)]+)\)\s+on\s+table\s+public\.doctor_profiles\s+to\s+authenticated;",
+        lower,
+    )
+    assert select_grant is not None
+    granted_cols = {c.strip() for c in select_grant.group(1).split(",")}
+    assert "is_demo" in granted_cols
+    assert "gender" in granted_cols
+    for private_col in ("registration_number", "clinic_address", "latitude", "longitude"):
+        assert private_col not in granted_cols
+
+    # 4. search_approved_doctors returns is_demo and hides private columns
+    search_fn = _extract_function_body(sql, "search_approved_doctors")
+    returns_match = re.search(r"returns\s+table\s*\((.*?)\)", search_fn, re.IGNORECASE | re.DOTALL)
+    assert returns_match is not None
+    ret_cols = returns_match.group(1).lower()
+    assert "is_demo" in ret_cols
+    for private_col in ("registration_number", "clinic_address", "latitude", "longitude"):
+        assert private_col not in ret_cols

@@ -4,6 +4,7 @@ import { Check, RefreshCw, X } from 'lucide-react';
 import { UtilityBar } from '../components/layout/UtilityBar';
 import { UtilitySheets } from '../components/layout/UtilitySheets';
 import { SessionStatusBanner } from '../components/layout/SessionStatusBanner';
+import { SiteFooter } from '../components/layout/SiteFooter';
 import { useAuth } from '../context/AuthContext';
 import { useAppSettings } from '../context/AppSettingsContext';
 import { supabase } from '../lib/supabase';
@@ -279,6 +280,7 @@ export function AdminPage() {
         </section>
       </main>
 
+      <SiteFooter />
       <UtilitySheets />
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {announcement}

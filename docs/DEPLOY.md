@@ -23,7 +23,7 @@ This guide covers deploying the **FastAPI safety backend on Render** and the **R
 | `CORS_ALLOWED_ORIGINS` | **Yes** (prod) | No | Localhost regex if unset | Comma-separated allowed frontend origins, no trailing slashes (e.g. `https://paracetamol.vercel.app,http://localhost:5173`). Wildcard `*` is ignored. |
 | `CORS_ALLOW_ORIGIN_REGEX` | Optional | No | *(none when `CORS_ALLOWED_ORIGINS` is set)* | Optional regex for preview deployments, e.g. `^https://paracetamol-[a-z0-9-]+\.vercel\.app$`. |
 | `GEMINI_API_KEY` | **Yes** (for AI features) | **Yes (Secret)** | *(none)* | Google Gemini API key used only on the server for `/scan-prescription`, `/chat`, `/chat/stream`, and `/medicine-info`. |
-| `GEMINI_MODEL` | Optional | No | `gemini-2.5-flash` | Gemini model ID used by the backend AI modules. |
+| `GEMINI_MODEL` | Optional | No | `gemini-3.1-flash-lite` | Gemini model ID used by the backend AI modules. |
 | `SUPABASE_URL` | **Yes** (for chatbot doctor search) | No | *(none)* | Supabase project URL for `search_approved_doctors` RPC. |
 | `SUPABASE_PUBLISHABLE_KEY` | **Yes** (for chatbot doctor search) | No | *(none)* | Supabase publishable (anon) key for `search_approved_doctors` RPC. Do **not** use `service_role`. |
 | `SCAN_RATE_LIMIT_MAX` | Optional | No | `10` | Max prescription scan requests per IP per window. |
@@ -75,7 +75,7 @@ This guide covers deploying the **FastAPI safety backend on Render** and the **R
    ```
 5. Under **Environment** → **Add Environment Variable**, add:
    - `GEMINI_API_KEY` = your Google Gemini API key (mark as secret / never share publicly)
-   - `GEMINI_MODEL` = `gemini-2.5-flash` *(optional)*
+   - `GEMINI_MODEL` = `gemini-3.1-flash-lite` *(optional)*
    - `SUPABASE_URL` = `https://<your-project-ref>.supabase.co`
    - `SUPABASE_PUBLISHABLE_KEY` = `sb_publishable_...`
    - `CORS_ALLOWED_ORIGINS` = `http://localhost:5173` *(temporary — you will update this with your Vercel URL in Step 5)*

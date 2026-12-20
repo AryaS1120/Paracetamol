@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { UtilityBar } from '../layout/UtilityBar';
 import { UtilitySheets } from '../layout/UtilitySheets';
 import { SessionStatusBanner } from '../layout/SessionStatusBanner';
+import { SiteFooter } from '../layout/SiteFooter';
 import { useAuth } from '../../context/AuthContext';
 import { useAppSettings } from '../../context/AppSettingsContext';
 
@@ -156,6 +157,7 @@ export function FirstSignInConsentScreen() {
         </div>
       </main>
 
+      <SiteFooter />
       <UtilitySheets />
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {announcement}
