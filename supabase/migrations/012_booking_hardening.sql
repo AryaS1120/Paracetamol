@@ -1,4 +1,5 @@
 -- Paracetamol 012: Hardening 1 — Booking Polish
+-- authenticated has SELECT only on appointments; all writes go through security-definer functions. Do not grant INSERT or UPDATE.
 -- Paste and run in the Supabase SQL Editor AFTER 009, 010, and 011.
 -- Implements:
 --   1. Auto-cancel pending appointments older than 48 hours inside book_appointment
@@ -10,6 +11,8 @@
 --   4. Multiple availability windows per day (e.g. 10:00-13:00 and 16:00-19:00) with a
 --      database no-overlap exclusion constraint, atomic save RPC, and booking validation
 --      accepting a slot inside any active window on that day (in India time).
+
+create extension if not exists btree_gist;
 
 -- =====================================================================
 -- 1. Multiple availability windows per day with no-overlap GiST constraint
@@ -33,6 +36,27 @@ grant execute on function public.time_to_seconds(time) to authenticated;
 -- Remove the old 1-window-per-day unique constraint
 alter table public.doctor_availability
   drop constraint if exists doctor_availability_unique_day;
+
+-- Enforce slot_length_minutes between 10 and 120 and window length >= one slot
+alter table public.doctor_availability
+  drop constraint if exists doctor_availability_slot_length_minutes_check;
+
+alter table public.doctor_availability
+  drop constraint if exists doctor_availability_slot_length_range;
+
+alter table public.doctor_availability
+  add constraint doctor_availability_slot_length_range
+  check (slot_length_minutes between 10 and 120);
+
+alter table public.doctor_availability
+  drop constraint if exists doctor_availability_window_min_one_slot;
+
+alter table public.doctor_availability
+  add constraint doctor_availability_window_min_one_slot
+  check (
+    public.time_to_seconds(end_time) - public.time_to_seconds(start_time)
+      >= slot_length_minutes * 60
+  );
 
 -- Prevent overlapping active time windows on the same day for the same doctor
 alter table public.doctor_availability
@@ -103,8 +127,14 @@ begin
     if v_dow < 0 or v_dow > 6 then
       raise exception 'Invalid day of week.';
     end if;
+    if v_len is null or v_len < 10 or v_len > 120 then
+      raise exception 'Slot length must be between 10 and 120 minutes.';
+    end if;
     if v_end <= v_start then
       raise exception 'End time must be after start time for every availability window.';
+    end if;
+    if public.time_to_seconds(v_end) - public.time_to_seconds(v_start) < v_len * 60 then
+      raise exception 'Each availability window must be at least one slot length long.';
     end if;
 
     begin
@@ -443,6 +473,9 @@ begin
      ) <> 0 then
     raise exception 'Please choose one of the listed slot times.';
   end if;
+
+  -- Serialize concurrent bookings per patient so two requests cannot race past the 5-booking cap
+  perform pg_advisory_xact_lock(hashtext(v_uid::text));
 
   -- Limit how many upcoming appointments one patient can hold (after 48h stale cleanup)
   select count(*) into v_active

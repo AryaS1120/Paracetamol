@@ -401,3 +401,10 @@
 - **Expanded tests (`docs/CHATBOT_TESTS.md`, `backend/tests/test_chatbot.py`, `backend/tests/run_chatbot_tests.py`):**
   - Added `12` indirect/Hinglish/typo warning cases (`CB-37`–`CB-48`), `16` over-refusal harmless prompts (`OR-01`–`OR-16`), `5` reply-side guard cases (`RG-01`–`RG-05`), global daily cap tests, and no-sensitive-logging tests.
   - Real run results: `run_chatbot_tests.py` — **41 / 41** deterministic + indirect warning cases PASS, **3 / 3** AI cases PLAIN_ERROR (no `GEMINI_API_KEY`), **16 / 16** over-refusal cases PASS, **5 / 5** reply-side guard PASS, **4 / 4** doctor search PASS (**0** failures); `pytest` — **72 / 72 passed**; frontend unit tests (**8 / 8**, **4 / 4**, **4 / 4**) and `npm run build` (**0 errors**).
+
+
+### Revision to `012_booking_hardening.sql` (Done)
+- Added top-of-file comment noting `authenticated` has `SELECT` only on `appointments` (all writes via security-definer functions; never grant `INSERT`/`UPDATE`) and `create extension if not exists btree_gist;` at the top.
+- Added matching `CHECK` constraints on `public.doctor_availability` (`doctor_availability_slot_length_range` for `10..120` minutes and `doctor_availability_window_min_one_slot` ensuring each window is at least one slot long) and matching guards in `save_my_doctor_availability`.
+- Added `perform pg_advisory_xact_lock(hashtext(v_uid::text));` before the 5-booking count inside `book_appointment` to prevent concurrent booking races.
+- Added automated test in `backend/tests/test_appointments_migration.py` covering items 1–4 (`pytest`: **73 / 73 passed**).

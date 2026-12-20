@@ -354,3 +354,41 @@ def test_012_multiple_availability_windows_per_day_no_overlap_and_booking_accept
     book_fn = _extract_function_body(sql, "book_appointment").lower()
     assert "and v_ist_start::time >= da.start_time" in book_fn
     assert "and v_ist_end::time <= da.end_time" in book_fn
+
+
+def test_012_revisions_btree_gist_slot_bounds_advisory_lock_and_appointments_grant_comment():
+    sql = _sql_012()
+    lower = sql.lower()
+
+    # (1) btree_gist enabled at the top of 012
+    assert "create extension if not exists btree_gist;" in lower
+    assert lower.index("create extension if not exists btree_gist;") < lower.index(
+        "exclude using gist"
+    )
+
+    # (2) save_my_doctor_availability and doctor_availability CHECK constraints enforce
+    #     slot_length_minutes in 10..120 and window length >= one slot
+    assert "add constraint doctor_availability_slot_length_range" in lower
+    assert "check (slot_length_minutes between 10 and 120)" in lower
+    assert "add constraint doctor_availability_window_min_one_slot" in lower
+    assert (
+        "public.time_to_seconds(end_time) - public.time_to_seconds(start_time)" in lower
+        and ">= slot_length_minutes * 60" in lower
+    )
+
+    save_fn = _extract_function_body(sql, "save_my_doctor_availability").lower()
+    assert "v_len < 10 or v_len > 120" in save_fn
+    assert "public.time_to_seconds(v_end) - public.time_to_seconds(v_start) < v_len * 60" in save_fn
+
+    # (3) book_appointment acquires per-patient advisory xact lock BEFORE counting the 5-booking cap
+    book_fn = _extract_function_body(sql, "book_appointment").lower()
+    lock_pos = book_fn.find("perform pg_advisory_xact_lock(hashtext(v_uid::text));")
+    count_pos = book_fn.find("select count(*) into v_active")
+    assert lock_pos > 0 and count_pos > 0
+    assert lock_pos < count_pos
+
+    # (4) Top-of-file security comment about SELECT-only grant on appointments
+    assert (
+        "authenticated has select only on appointments; all writes go through security-definer functions. do not grant insert or update."
+        in lower
+    )
