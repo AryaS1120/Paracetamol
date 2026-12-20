@@ -33,6 +33,8 @@ This guide covers deploying the **FastAPI safety backend on Render** and the **R
 | `CHAT_DAILY_LIMIT` | Optional | No | `50` | Max chatbot requests per IP per UTC day. |
 | `MEDICINE_INFO_RATE_LIMIT_MAX` | Optional | No | `20` | Max `/medicine-info` requests per IP per window. |
 | `MEDICINE_INFO_RATE_LIMIT_WINDOW_SECONDS` | Optional | No | `60` | Sliding window size (seconds) for `/medicine-info`. |
+| `TRUST_PROXY_HEADERS` | Optional | No | Auto `true` on Render (`RENDER=true`), `false` locally | Enables reading `True-Client-IP` / `CF-Connecting-IP` / `X-Forwarded-For` for per-IP rate limiting behind a reverse proxy. |
+| `TRUSTED_PROXY_HOPS` | Optional | No | `1` | Number of trusted reverse-proxy hops when falling back to `X-Forwarded-For` (reads from the right to resist spoofed headers). |
 
 ---
 
@@ -62,7 +64,7 @@ This guide covers deploying the **FastAPI safety backend on Render** and the **R
      ```
    - **Start Command:**
      ```bash
-     uvicorn app.main:app --host 0.0.0.0 --port $PORT
+     uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
      ```
 4. Under **Advanced** → **Health Check Path**, set:
    ```text

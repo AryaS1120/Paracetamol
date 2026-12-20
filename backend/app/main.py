@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import asdict
+import ipaddress
 import os
 from typing import Literal, Union
 
@@ -167,6 +168,68 @@ def parse_cors_settings(
     return origins, origin_regex
 
 
+def _is_truthy_env(value: str | None) -> bool:
+    return (value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _parse_valid_ip(raw: str | None) -> str | None:
+    candidate = (raw or "").strip()
+    if not candidate:
+        return None
+    try:
+        return str(ipaddress.ip_address(candidate))
+    except ValueError:
+        return None
+
+
+def get_client_ip(
+    request: Request,
+    env: Mapping[str, str] | None = None,
+) -> str:
+    """Resolve the real client IP for per-IP rate limiting behind Render's proxy.
+
+    When TRUST_PROXY_HEADERS is explicitly set, that controls proxy header trust.
+    Otherwise, proxy headers are trusted automatically when running on Render
+    (Render sets RENDER=true on all Web Services) and ignored in local/direct mode.
+
+    When trusted:
+      1. Prefer edge-overwritten single-IP headers (`True-Client-IP`, `CF-Connecting-IP`)
+         so client-supplied `X-Forwarded-For` values cannot spoof the rate-limit key.
+      2. Fall back to `X-Forwarded-For`, selecting the entry `TRUSTED_PROXY_HOPS`
+         from the right (default 1) so prepended spoofed IPs are ignored.
+    """
+    source = os.environ if env is None else env
+    raw_trust = source.get("TRUST_PROXY_HEADERS")
+    trust_proxy = (
+        _is_truthy_env(raw_trust)
+        if raw_trust is not None and raw_trust.strip() != ""
+        else _is_truthy_env(source.get("RENDER"))
+    )
+
+    if trust_proxy:
+        for header_name in ("true-client-ip", "cf-connecting-ip"):
+            edge_ip = _parse_valid_ip(request.headers.get(header_name))
+            if edge_ip:
+                return edge_ip
+
+        xff = request.headers.get("x-forwarded-for", "")
+        if xff:
+            valid_ips = [
+                ip for part in xff.split(",") if (ip := _parse_valid_ip(part)) is not None
+            ]
+            if valid_ips:
+                try:
+                    hops = max(1, int((source.get("TRUSTED_PROXY_HOPS") or "1").strip()))
+                except ValueError:
+                    hops = 1
+                idx = max(0, len(valid_ips) - hops)
+                return valid_ips[idx]
+
+    if request.client and request.client.host:
+        return request.client.host
+    return "unknown"
+
+
 def configure_cors(
     target_app: FastAPI,
     env: Mapping[str, str] | None = None,
@@ -264,7 +327,7 @@ def medicine_info(
     request: Request,
     payload: MedicineInfoRequest,
 ) -> MedicineInfoResponse:
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = get_client_ip(request)
     allowed, retry_after = medicine_info_rate_limiter.check(client_ip)
     if not allowed:
         raise HTTPException(
@@ -284,7 +347,7 @@ async def scan_prescription(
     request: Request,
     file: UploadFile = File(...),
 ) -> ScanPrescriptionResponse:
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = get_client_ip(request)
     allowed, retry_after = scan_rate_limiter.check(client_ip)
     if not allowed:
         raise HTTPException(
@@ -308,7 +371,7 @@ async def scan_prescription(
 
 
 def _enforce_chat_limits(request: Request) -> None:
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = get_client_ip(request)
     allowed, retry_after = chat_rate_limiter.check(client_ip)
     if not allowed:
         raise HTTPException(

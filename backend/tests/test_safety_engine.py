@@ -217,3 +217,98 @@ def test_frontend_reads_api_url_from_env_and_contains_no_secrets():
         assert "SUPABASE_SERVICE_ROLE_KEY" not in text
         if file_path.name != "apiConfig.ts":
             assert "http://localhost:8000" not in text
+
+
+def test_rate_limiter_client_ip_handles_render_proxy_and_resists_spoofing(monkeypatch):
+    from starlette.requests import Request
+    from app.main import get_client_ip, medicine_info_rate_limiter
+
+    def _make_request(headers: dict[str, str], client_host: str = "10.0.0.5") -> Request:
+        scope = {
+            "type": "http",
+            "method": "POST",
+            "path": "/medicine-info",
+            "headers": [(k.lower().encode("latin-1"), v.encode("latin-1")) for k, v in headers.items()],
+            "client": (client_host, 12345),
+        }
+        return Request(scope)
+
+    # 1. Local/direct mode (neither RENDER nor TRUST_PROXY_HEADERS set): ignore forwarded headers
+    req = _make_request(
+        {"True-Client-IP": "203.0.113.10", "X-Forwarded-For": "198.51.100.7"},
+        client_host="127.0.0.1",
+    )
+    assert get_client_ip(req, env={}) == "127.0.0.1"
+
+    # 2. Behind Render (RENDER=true): True-Client-IP / CF-Connecting-IP beats spoofed X-Forwarded-For
+    req_render = _make_request(
+        {"True-Client-IP": "203.0.113.10", "X-Forwarded-For": "1.2.3.4, 203.0.113.10"},
+        client_host="10.0.0.5",
+    )
+    assert get_client_ip(req_render, env={"RENDER": "true"}) == "203.0.113.10"
+
+    req_cf = _make_request(
+        {"CF-Connecting-IP": "203.0.113.22", "X-Forwarded-For": "1.2.3.4"},
+        client_host="10.0.0.5",
+    )
+    assert get_client_ip(req_cf, env={"TRUST_PROXY_HEADERS": "true"}) == "203.0.113.22"
+
+    # 3. X-Forwarded-For fallback picks from the right by TRUSTED_PROXY_HOPS (defeating spoofed leftmost IP)
+    req_xff = _make_request(
+        {"X-Forwarded-For": "1.1.1.1, 203.0.113.9"},
+        client_host="10.0.0.5",
+    )
+    assert get_client_ip(req_xff, env={"RENDER": "true"}) == "203.0.113.9"
+
+    req_xff_2hops = _make_request(
+        {"X-Forwarded-For": "1.1.1.1, 203.0.113.9, 10.20.0.1"},
+        client_host="10.0.0.5",
+    )
+    assert (
+        get_client_ip(req_xff_2hops, env={"RENDER": "true", "TRUSTED_PROXY_HOPS": "2"})
+        == "203.0.113.9"
+    )
+
+    # 4. Garbage header values fall back safely to request.client.host
+    req_bad = _make_request(
+        {"True-Client-IP": "not-an-ip", "X-Forwarded-For": "also-invalid"},
+        client_host="10.0.0.5",
+    )
+    assert get_client_ip(req_bad, env={"RENDER": "true"}) == "10.0.0.5"
+
+    # 5. End-to-end rate limiter isolates two users behind Render's proxy
+    monkeypatch.setenv("RENDER", "true")
+    old_max = medicine_info_rate_limiter.max_requests
+    medicine_info_rate_limiter.max_requests = 1
+    medicine_info_rate_limiter._hits.clear()
+    app.state.medicine_info_responder = lambda _p: {
+        "purpose": "Fever and pain relief.",
+        "common_side_effects": "Usually well tolerated.",
+        "food_timing": "With or without food.",
+    }
+    try:
+        # User A hits limit on 2nd request even if trying to spoof X-Forwarded-For
+        r1 = client.post(
+            "/medicine-info",
+            json={"medicine_name": "Dolo 650"},
+            headers={"True-Client-IP": "203.0.113.50", "X-Forwarded-For": "9.9.9.1"},
+        )
+        assert r1.status_code == 200
+        r2 = client.post(
+            "/medicine-info",
+            json={"medicine_name": "Dolo 650"},
+            headers={"True-Client-IP": "203.0.113.50", "X-Forwarded-For": "9.9.9.2"},
+        )
+        assert r2.status_code == 429
+
+        # User B (different real IP behind same proxy) is NOT blocked by User A
+        r3 = client.post(
+            "/medicine-info",
+            json={"medicine_name": "Dolo 650"},
+            headers={"True-Client-IP": "203.0.113.51"},
+        )
+        assert r3.status_code == 200
+    finally:
+        medicine_info_rate_limiter.max_requests = old_max
+        medicine_info_rate_limiter._hits.clear()
+        app.state.medicine_info_responder = None
