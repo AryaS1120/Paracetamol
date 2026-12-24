@@ -1,16 +1,46 @@
 @import "tailwindcss";
 @import "./styles/tokens.css";
 
+/* Self-hosted lining tabular numerals (digits 0-9 only, plain zeros with no slashes)
+   while keeping Atkinson Hyperlegible for all words. */
+@font-face {
+  font-family: 'ParacetamolNumerals';
+  font-style: normal;
+  font-weight: 300 400;
+  font-display: swap;
+  src: url('@fontsource/fraunces/files/fraunces-latin-400-normal.woff2') format('woff2');
+  unicode-range: U+0030-0039;
+}
+
+@font-face {
+  font-family: 'ParacetamolNumerals';
+  font-style: normal;
+  font-weight: 500 700;
+  font-display: swap;
+  src: url('@fontsource/fraunces/files/fraunces-latin-600-normal.woff2') format('woff2');
+  unicode-range: U+0030-0039;
+}
+
 @theme {
   --color-canvas: var(--bg-canvas);
   --color-card: var(--bg-card);
   --color-subtle: var(--bg-subtle);
+  --color-light-teal: var(--bg-light-teal);
+  --color-soft-blue-tint: var(--bg-soft-blue-tint);
+  --color-sea-green-tint: var(--bg-sea-green-tint);
+  --color-deep-teal: var(--bg-deep-teal);
   --color-border-subtle: var(--border-subtle);
   --color-ink: var(--text-ink);
   --color-muted: var(--text-muted);
   --color-primary: var(--brand-primary);
   --color-primary-hover: var(--brand-primary-hover);
   --color-on-primary: var(--brand-on-primary);
+  --color-accent: var(--accent-teal);
+  --color-accent-text: var(--accent-teal-text);
+  --color-accent-frost: var(--accent-teal-frost);
+  --color-accent-on-dark: var(--accent-teal-on-dark);
+  --color-sea-green: var(--accent-sea-green);
+  --color-soft-blue: var(--accent-soft-blue);
 
   --color-safe-fg: var(--status-safe-fg);
   --color-safe-bg: var(--status-safe-bg);
@@ -35,6 +65,9 @@
     background-color: var(--bg-canvas);
     color: var(--text-ink);
     font-family: var(--font-sans);
+    font-weight: 400;
+    font-variant-numeric: lining-nums tabular-nums;
+    font-feature-settings: "lnum" 1, "tnum" 1;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
@@ -45,6 +78,9 @@
     background-color: var(--bg-canvas);
     color: var(--text-ink);
     font-size: var(--type-body);
+    font-weight: 400;
+    font-variant-numeric: lining-nums tabular-nums;
+    font-feature-settings: "lnum" 1, "tnum" 1;
     line-height: 1.5;
     overflow-x: hidden;
   }
@@ -68,11 +104,68 @@
     font-family: var(--font-display);
     color: var(--text-ink);
     letter-spacing: -0.02em;
+    font-variant-numeric: lining-nums tabular-nums;
+  }
+
+  h1,
+  h2 {
+    text-wrap: balance;
+  }
+
+  a {
+    text-underline-offset: 0.18em;
+  }
+
+  input,
+  textarea {
+    caret-color: var(--brand-primary);
+  }
+
+  ::selection {
+    background-color: var(--bg-light-teal);
+    color: var(--text-ink);
+  }
+
+  :root[data-contrast='high'] ::selection {
+    background-color: #000000;
+    color: #ffffff;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-subtle) transparent;
+  }
+
+  :root[data-contrast='high'] * {
+    scrollbar-color: #111111 #f2f2f2;
   }
 
   :focus-visible {
     outline: 3px solid var(--brand-primary);
     outline-offset: 2px;
+  }
+
+  :root[data-contrast='high'] :focus-visible {
+    outline: 4px solid #000000;
+    outline-offset: 2px;
+  }
+
+  :root[data-contrast='high'] .border-border-subtle {
+    border-width: 2px;
+    border-color: #111111;
+  }
+
+  :root[data-contrast='high'] a {
+    text-decoration-thickness: 2px;
+  }
+
+  :root[data-contrast='high'] .landing-hero-title,
+  :root[data-contrast='high'] .landing-section-title {
+    color: #000000;
+  }
+
+  :root[data-contrast='high'] .landing-section-title-on-dark {
+    color: #ffffff;
   }
 }
 
@@ -80,9 +173,10 @@
   .type-display {
     font-family: var(--font-display);
     font-size: var(--type-display);
-    line-height: 1.05;
+    line-height: 1.02;
     letter-spacing: -0.025em;
-    font-weight: 600;
+    font-weight: 400;
+    font-variant-numeric: lining-nums tabular-nums;
   }
 
   .type-heading {
@@ -91,15 +185,18 @@
     line-height: 1.18;
     letter-spacing: -0.015em;
     font-weight: 600;
+    font-variant-numeric: lining-nums tabular-nums;
   }
 
   .type-body {
     font-size: var(--type-body);
+    font-weight: 400;
     line-height: 1.5;
   }
 
   .type-caption {
     font-size: var(--type-caption);
+    font-weight: 400;
     line-height: 1.4;
   }
 }
@@ -120,30 +217,40 @@
   animation: doseTickPop 240ms ease-out;
 }
 
-/* Landing-only typography & motion utilities (never used on /app/*) */
+/* Landing-only display typography (>= 28px uses Fraunces 300; never thin under 28px) */
 .landing-hero-title {
   font-family: var(--font-display);
-  font-size: clamp(1.75rem, 5.2vw, 4.375rem);
+  font-size: clamp(2.2rem, 5.65vw, 4rem); /* ~72px on 1280px+ desktop (18px root) */
   line-height: 0.96;
   letter-spacing: -0.03em;
-  font-weight: 400;
-  color: #2a2b2f;
+  font-weight: 300;
+  color: var(--text-ink);
 }
 
 .landing-section-title {
   font-family: var(--font-display);
-  font-size: clamp(1.6rem, 4.2vw, 3.5625rem);
-  line-height: 1.02;
+  font-size: clamp(1.75rem, 4.4vw, 3.112rem); /* ~56px on 1280px+ desktop (18px root) */
+  line-height: 0.98;
   letter-spacing: -0.025em;
-  font-weight: 400;
-  color: #2a2b2f;
+  font-weight: 300;
+  color: var(--text-ink);
 }
 
+.landing-section-title-on-dark {
+  font-family: var(--font-display);
+  font-size: clamp(1.75rem, 4.4vw, 3.112rem); /* ~56px on 1280px+ desktop (18px root) */
+  line-height: 0.98;
+  letter-spacing: -0.025em;
+  font-weight: 300;
+  color: #ffffff;
+}
+
+/* One-off scroll reveal: fade + 24px rise (zero continuous animations) */
 .landing-reveal {
   opacity: 0;
-  transform: translateY(14px);
-  transition: opacity 520ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform: translateY(24px);
+  transition: opacity 560ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 560ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .landing-reveal[data-visible='true'] {
@@ -151,23 +258,14 @@
   transform: translateY(0);
 }
 
-@keyframes slowNameDrift {
-  0% {
-    transform: translateX(0);
-  }
-  100% {
-    transform: translateX(-50%);
-  }
+/* Slow hover zoom on landing photos/visuals */
+.landing-img-zoom {
+  transition: transform 750ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.landing-name-drift {
-  display: flex;
-  width: max-content;
-  animation: slowNameDrift 36s linear infinite;
-}
-
-.landing-name-drift[data-paused='true'] {
-  animation-play-state: paused;
+.group:hover .landing-img-zoom,
+.landing-img-zoom:hover {
+  transform: scale(1.05);
 }
 
 @keyframes chartDrawOnce {
@@ -185,7 +283,661 @@
 }
 
 .landing-chart-line[data-drawn='true'] {
-  animation: chartDrawOnce 1150ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: chartDrawOnce 1200ms cubic-bezier(0.25, 1, 0.5, 1) forwards;
+}
+
+@keyframes landingChartDotPop {
+  from {
+    transform: scale(0);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.landing-chart-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(0);
+  opacity: 0;
+}
+
+.landing-chart-dot[data-drawn='true'] {
+  animation: landingChartDotPop 260ms cubic-bezier(0.25, 1, 0.5, 1) forwards;
+  animation-delay: var(--dot-delay, 0ms);
+}
+
+@keyframes landingPulseThree {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0;
+  }
+  35% {
+    transform: scale(1.8);
+    opacity: 0.34;
+  }
+  70% {
+    transform: scale(1);
+    opacity: 0.1;
+  }
+}
+
+.landing-chart-pulse-three {
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+}
+
+.landing-chart-pulse-three[data-drawn='true'] {
+  animation: landingPulseThree 1.4s cubic-bezier(0.25, 1, 0.5, 1) 1200ms 3 forwards;
+}
+
+/* Staggered scroll-in reveal (opacity 0, y 15 -> opacity 1, y 0 at 0.1s intervals) + soft hover scale 1.01 */
+@keyframes landingCardStaggerIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 15px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.landing-card-stagger {
+  opacity: 0;
+  transform: translate3d(0, 15px, 0);
+}
+
+.landing-card-stagger[data-drawn='true'] {
+  animation: landingCardStaggerIn 320ms cubic-bezier(0.25, 1, 0.5, 1) forwards;
+  animation-delay: calc(var(--stagger-index, 0) * 100ms);
+}
+
+.landing-card-hover {
+  transition: transform 220ms cubic-bezier(0.25, 1, 0.5, 1),
+    border-color 220ms cubic-bezier(0.25, 1, 0.5, 1),
+    box-shadow 220ms cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+.landing-card-hover:hover {
+  transform: scale(1.01);
+  border-color: rgba(14, 124, 134, 0.32);
+}
+
+/* Hero demo Dolo 650 pill check pulse + Warfarin next-up highlight entrance */
+@keyframes heroPillCheckPulse {
+  0% {
+    transform: scale(0.88);
+  }
+  55% {
+    transform: scale(1.1);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.hero-pill-pulse {
+  animation: heroPillCheckPulse 300ms cubic-bezier(0.25, 1, 0.5, 1) both;
+}
+
+@keyframes heroNextMedHighlight {
+  0% {
+    transform: translate3d(0, 4px, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.hero-next-med-row[data-highlighted='true'] {
+  animation: heroNextMedHighlight 280ms cubic-bezier(0.25, 1, 0.5, 1) both;
+}
+
+/* Compact Undo toast entrance + thin 8s progress bar (pauses on hover/focus) */
+@keyframes undoToastEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.undo-toast-enter {
+  animation: undoToastEnter 220ms cubic-bezier(0.25, 1, 0.5, 1) both;
+}
+
+@keyframes undoToastShrink {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.undo-toast-progress {
+  animation: undoToastShrink 8000ms linear forwards;
+}
+
+[data-toast-paused='true'] .undo-toast-progress {
+  animation-play-state: paused !important;
+}
+
+/* Soft horizontal edge fade for the background capability ticker */
+.landing-ticker-mask {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    black 14%,
+    black 86%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    black 14%,
+    black 86%,
+    transparent 100%
+  );
+}
+
+@keyframes yearlyGraphDrawOnce {
+  from {
+    stroke-dashoffset: 640;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.landing-yearly-line {
+  stroke-dasharray: 640;
+  stroke-dashoffset: 640;
+}
+
+.landing-yearly-line[data-drawn='true'] {
+  animation: yearlyGraphDrawOnce 1500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* ===================================================================== */
+/* Calm Landing-Page-Only Motion (CSS transforms & opacity only)         */
+/* Always pauses on data-motion-paused="true", :hover, :focus-within,    */
+/* and disables completely under prefers-reduced-motion: reduce.         */
+/* NEVER used inside /app pages.                                         */
+/* ===================================================================== */
+
+@keyframes landingMarqueeLeft {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes landingMarqueeRight {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.landing-ticker-track-left {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: landingMarqueeLeft 60s linear infinite;
+}
+
+.landing-ticker-track-right {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: landingMarqueeRight 60s linear infinite;
+}
+
+@keyframes landingPulseDot {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.28;
+  }
+  50% {
+    transform: scale(1.75);
+    opacity: 0.08;
+  }
+}
+
+.landing-chart-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: landingPulseDot 3.2s ease-in-out infinite;
+}
+
+@keyframes landingRowSlideIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(-14px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.landing-step-row-in {
+  opacity: 0;
+  transform: translate3d(-14px, 0, 0);
+}
+
+.landing-step-row-in[data-drawn='true'] {
+  animation: landingRowSlideIn 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation-delay: var(--row-delay, 0ms);
+}
+
+/* 01 Add: sequential Confirm tick cycle (10s loop) */
+@keyframes landingConfirmCycle {
+  0%,
+  8% {
+    opacity: 0.25;
+    transform: scale(0.92);
+  }
+  16%,
+  36% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  44%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.92);
+  }
+}
+
+.landing-add-confirm {
+  animation: landingConfirmCycle 9.6s ease-in-out infinite;
+  animation-delay: var(--cycle-delay, 0s);
+}
+
+/* 02 Check: sequential soft glow across 4 safety rows (10s loop) */
+@keyframes landingSafetyGlowCycle {
+  0%,
+  4% {
+    transform: translate3d(0, 0, 0);
+    box-shadow: 0 0 0 0 rgba(14, 124, 134, 0);
+  }
+  10%,
+  24% {
+    transform: translate3d(3px, 0, 0);
+    box-shadow: 0 8px 24px rgba(14, 124, 134, 0.16);
+  }
+  30%,
+  100% {
+    transform: translate3d(0, 0, 0);
+    box-shadow: 0 0 0 0 rgba(14, 124, 134, 0);
+  }
+}
+
+.landing-safety-cycle {
+  border-radius: 14px;
+  animation: landingSafetyGlowCycle 10.4s ease-in-out infinite;
+  animation-delay: var(--cycle-delay, 0s);
+}
+
+/* 03 Remind: gentle calendar strip slide (12s loop) */
+@keyframes landingCalendarDrift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(-22px, 0, 0);
+  }
+}
+
+.landing-calendar-slide {
+  will-change: transform;
+  animation: landingCalendarDrift 12s ease-in-out infinite;
+}
+
+/* 03 Remind: time chip highlight easing across 4 chips (10s loop) */
+@keyframes landingTimeChipHighlight {
+  0%,
+  4% {
+    transform: scale(1);
+    opacity: 0.72;
+  }
+  10%,
+  23% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+  29%,
+  100% {
+    transform: scale(1);
+    opacity: 0.72;
+  }
+}
+
+.landing-time-chip-cycle {
+  animation: landingTimeChipHighlight 10s ease-in-out infinite;
+  animation-delay: var(--cycle-delay, 0s);
+}
+
+/* 03 Remind: demo "I took it" button press + tick & Undo (10s loop) */
+@keyframes landingDemoTakePress {
+  0%,
+  48% {
+    transform: scale(1);
+  }
+  53% {
+    transform: scale(0.95);
+  }
+  58%,
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes landingDemoUndoReveal {
+  0%,
+  52% {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
+  }
+  58%,
+  88% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  94%,
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
+  }
+}
+
+.landing-demo-take-btn {
+  animation: landingDemoTakePress 10s ease-in-out infinite;
+}
+
+.landing-demo-undo-pill {
+  animation: landingDemoUndoReveal 10s ease-in-out infinite;
+}
+
+/* Global pause via "Pause motion" control; step cards also pause on hover/focus while the background ticker behind the chart keeps gliding until "Pause motion" is pressed */
+[data-motion-paused='true'] .landing-ticker-track-left,
+[data-motion-paused='true'] .landing-ticker-track-right,
+[data-motion-paused='true'] .landing-chart-pulse,
+[data-motion-paused='true'] .landing-add-confirm,
+[data-motion-paused='true'] .landing-safety-cycle,
+[data-motion-paused='true'] .landing-calendar-slide,
+[data-motion-paused='true'] .landing-time-chip-cycle,
+[data-motion-paused='true'] .landing-demo-take-btn,
+[data-motion-paused='true'] .landing-demo-undo-pill,
+.landing-motion-zone:hover .landing-chart-pulse,
+.landing-motion-zone:hover .landing-add-confirm,
+.landing-motion-zone:hover .landing-safety-cycle,
+.landing-motion-zone:hover .landing-calendar-slide,
+.landing-motion-zone:hover .landing-time-chip-cycle,
+.landing-motion-zone:hover .landing-demo-take-btn,
+.landing-motion-zone:hover .landing-demo-undo-pill,
+.landing-motion-zone:focus-within .landing-chart-pulse,
+.landing-motion-zone:focus-within .landing-add-confirm,
+.landing-motion-zone:focus-within .landing-safety-cycle,
+.landing-motion-zone:focus-within .landing-calendar-slide,
+.landing-motion-zone:focus-within .landing-time-chip-cycle,
+.landing-motion-zone:focus-within .landing-demo-take-btn,
+.landing-motion-zone:focus-within .landing-demo-undo-pill {
+  animation-play-state: paused !important;
+}
+
+@keyframes historyFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.history-fade-in {
+  animation: historyFadeIn 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Two-column desktop layout */
+.two-col-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+@media (min-width: 1100px) {
+  .two-col-layout {
+    grid-template-columns: minmax(0, 760px) 320px;
+    gap: 1.5rem;
+  }
+}
+
+/* Soft depth app background: pale mint -> light teal -> soft blue with fixed blurred colour blobs */
+.app-depth-shell {
+  position: relative;
+  background: linear-gradient(155deg, #f1f8f7 0%, #d9eef0 48%, #e6f0fa 100%);
+  background-attachment: fixed;
+}
+
+.app-depth-blobs {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.app-depth-blob-teal {
+  position: absolute;
+  top: -120px;
+  left: -80px;
+  width: 520px;
+  height: 520px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(14, 124, 134, 0.22) 0%, rgba(14, 124, 134, 0) 70%);
+  filter: blur(72px);
+}
+
+.app-depth-blob-seagreen {
+  position: absolute;
+  top: 28%;
+  right: -120px;
+  width: 560px;
+  height: 560px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(46, 158, 131, 0.2) 0%, rgba(46, 158, 131, 0) 70%);
+  filter: blur(78px);
+}
+
+.app-depth-blob-blue {
+  position: absolute;
+  bottom: -140px;
+  left: 24%;
+  width: 540px;
+  height: 540px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(59, 130, 196, 0.2) 0%, rgba(59, 130, 196, 0) 70%);
+  filter: blur(82px);
+}
+
+/* Floating frosted glass cards, panels, and tiles (solid white fallback when unsupported or reduced-transparency) */
+.glass-card,
+.app-depth-shell main section.bg-card,
+.app-depth-shell main article.bg-card,
+.app-depth-shell main form.bg-card,
+.app-depth-shell main div.rounded-\[28px\].bg-card,
+.app-depth-shell main div.rounded-\[24px\].bg-card,
+.app-depth-shell main li.rounded-\[28px\].bg-card,
+.app-depth-shell main a.rounded-\[28px\].bg-card,
+.app-depth-shell main a.rounded-\[24px\].bg-card,
+.app-depth-shell main a.rounded-\[22px\].bg-card {
+  background-color: #ffffff;
+  border: 1px solid #d8e7e6;
+  border-radius: 28px;
+  box-shadow: 0 12px 40px rgba(11, 79, 92, 0.12);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 220ms ease;
+}
+
+.glass-card:hover,
+.app-depth-shell main a.rounded-\[28px\].bg-card:hover,
+.app-depth-shell main a.rounded-\[24px\].bg-card:hover,
+.app-depth-shell main a.rounded-\[22px\].bg-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 16px 44px rgba(11, 79, 92, 0.16);
+}
+
+.frosted-floating-nav {
+  background-color: #ffffff;
+  border: 1px solid #d8e7e6;
+  box-shadow: 0 8px 28px rgba(11, 79, 92, 0.08);
+  transition: background-color 200ms ease, border-color 200ms ease;
+}
+
+/* Hero frosted glass panel covering only the text block; solid white fallback if unsupported or reduced transparency */
+.hero-frosted-panel {
+  background-color: #ffffff;
+  border: 1px solid #d8e7e6;
+  border-radius: 28px;
+  box-shadow: 0 12px 40px rgba(11, 79, 92, 0.14);
+}
+
+/* Soft mint-to-teal fallback gradient if hero-family.jpg is missing */
+.hero-fallback-gradient {
+  background: linear-gradient(135deg, #f1f8f7 0%, #e3f4ee 48%, #d9eef0 100%);
+}
+
+/* Soft coloured section bands across the landing page */
+.band-mint-to-teal {
+  background: linear-gradient(135deg, #f1f8f7 0%, #e3f4ee 48%, #d9eef0 100%);
+}
+
+.band-blue-to-mint {
+  background: linear-gradient(135deg, #e6f0fa 0%, #edf6f8 52%, #f1f8f7 100%);
+}
+
+.band-seagreen-to-teal {
+  background: linear-gradient(135deg, #e3f4ee 0%, #dff2ef 52%, #d9eef0 100%);
+}
+
+.band-mint-to-blue {
+  background: linear-gradient(135deg, #f1f8f7 0%, #e8f3f8 50%, #e6f0fa 100%);
+}
+
+.band-footer-mint-teal {
+  background: linear-gradient(180deg, #f1f8f7 0%, #e3f4ee 52%, #d9eef0 100%);
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .frosted-floating-nav {
+    background-color: rgba(255, 255, 255, 0.75);
+    -webkit-backdrop-filter: blur(16px) saturate(1.15);
+    backdrop-filter: blur(16px) saturate(1.15);
+  }
+
+  .glass-card,
+  .app-depth-shell main section.bg-card,
+  .app-depth-shell main article.bg-card,
+  .app-depth-shell main form.bg-card,
+  .app-depth-shell main div.rounded-\[28px\].bg-card,
+  .app-depth-shell main div.rounded-\[24px\].bg-card,
+  .app-depth-shell main li.rounded-\[28px\].bg-card,
+  .app-depth-shell main a.rounded-\[28px\].bg-card,
+  .app-depth-shell main a.rounded-\[24px\].bg-card,
+  .app-depth-shell main a.rounded-\[22px\].bg-card {
+    background-color: rgba(255, 255, 255, 0.72);
+    -webkit-backdrop-filter: blur(18px) saturate(1.3);
+    backdrop-filter: blur(18px) saturate(1.3);
+    border: 1px solid rgba(255, 255, 255, 0.6);
+  }
+
+  @media (min-width: 768px) {
+    .hero-frosted-panel {
+      background-color: rgba(255, 255, 255, 0.65);
+      -webkit-backdrop-filter: blur(18px) saturate(1.2);
+      backdrop-filter: blur(18px) saturate(1.2);
+      border: 1px solid rgba(255, 255, 255, 0.6);
+    }
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .frosted-floating-nav,
+  .hero-frosted-panel,
+  .glass-card,
+  .app-depth-shell main section.bg-card,
+  .app-depth-shell main article.bg-card,
+  .app-depth-shell main form.bg-card,
+  .app-depth-shell main div.rounded-\[28px\].bg-card,
+  .app-depth-shell main div.rounded-\[24px\].bg-card,
+  .app-depth-shell main li.rounded-\[28px\].bg-card,
+  .app-depth-shell main a.rounded-\[28px\].bg-card,
+  .app-depth-shell main a.rounded-\[24px\].bg-card,
+  .app-depth-shell main a.rounded-\[22px\].bg-card {
+    background-color: #ffffff !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    border: 1px solid #d8e7e6 !important;
+  }
+
+  .app-depth-blobs {
+    display: none !important;
+  }
+}
+
+:root[data-contrast='high'] .frosted-floating-nav,
+:root[data-contrast='high'] .hero-frosted-panel,
+:root[data-contrast='high'] .glass-card,
+:root[data-contrast='high'] .app-depth-shell main section.bg-card,
+:root[data-contrast='high'] .app-depth-shell main article.bg-card,
+:root[data-contrast='high'] .app-depth-shell main form.bg-card,
+:root[data-contrast='high'] .app-depth-shell main div.rounded-\[28px\].bg-card,
+:root[data-contrast='high'] .app-depth-shell main div.rounded-\[24px\].bg-card,
+:root[data-contrast='high'] .app-depth-shell main li.rounded-\[28px\].bg-card,
+:root[data-contrast='high'] .app-depth-shell main a.rounded-\[28px\].bg-card,
+:root[data-contrast='high'] .app-depth-shell main a.rounded-\[24px\].bg-card,
+:root[data-contrast='high'] .app-depth-shell main a.rounded-\[22px\].bg-card {
+  background-color: #ffffff !important;
+  color: #000000 !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border: 2px solid #111111 !important;
+  box-shadow: none !important;
+}
+
+:root[data-contrast='high'] .app-depth-shell,
+:root[data-contrast='high'] .band-mint-to-teal,
+:root[data-contrast='high'] .band-blue-to-mint,
+:root[data-contrast='high'] .band-seagreen-to-teal,
+:root[data-contrast='high'] .band-mint-to-blue,
+:root[data-contrast='high'] .band-footer-mint-teal,
+:root[data-contrast='high'] .hero-fallback-gradient {
+  background: #f2f2f2 !important;
+}
+
+:root[data-contrast='high'] .app-depth-blobs {
+  display: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -195,13 +947,50 @@
     transition: none !important;
   }
 
-  .landing-name-drift {
-    animation: none !important;
+  .landing-img-zoom,
+  .group:hover .landing-img-zoom,
+  .landing-img-zoom:hover,
+  .glass-card:hover {
     transform: none !important;
+    transition: none !important;
   }
 
-  .landing-chart-line {
+  .landing-chart-line,
+  .landing-yearly-line {
     stroke-dashoffset: 0 !important;
+    animation: none !important;
+  }
+
+  .landing-ticker-track-left,
+  .landing-ticker-track-right,
+  .landing-chart-pulse,
+  .landing-chart-pulse-three,
+  .landing-chart-dot,
+  .landing-card-stagger,
+  .landing-card-hover:hover,
+  .hero-pill-pulse,
+  .hero-next-med-row[data-highlighted='true'],
+  .undo-toast-enter,
+  .undo-toast-progress,
+  .landing-add-confirm,
+  .landing-safety-cycle,
+  .landing-calendar-slide,
+  .landing-time-chip-cycle,
+  .landing-demo-take-btn,
+  .landing-demo-undo-pill,
+  .landing-step-row-in {
+    opacity: 1 !important;
+    transform: none !important;
+    animation: none !important;
+  }
+
+  .landing-chart-pulse-three {
+    opacity: 0 !important;
+  }
+
+  .history-fade-in {
+    opacity: 1 !important;
+    transform: none !important;
     animation: none !important;
   }
 
@@ -223,16 +1012,84 @@
   }
 
   html,
-  body {
+  body,
+  .app-depth-shell {
     background: #ffffff !important;
     color: #111111 !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
 
+  .app-depth-blobs {
+    display: none !important;
+  }
+
   .doctor-print-sheet {
     break-inside: avoid;
     page-break-inside: avoid;
     box-shadow: none !important;
+  }
+}
+
+/* ===================================================================== */
+/* Phone-only layout pass (<= 767px). ZERO changes at 768px and above.   */
+/* ===================================================================== */
+@media (max-width: 767px) {
+  html,
+  body {
+    overflow-x: clip;
+    max-width: 100%;
+  }
+
+  /* Frosted hero panel on phone with subtle backdrop blur over full-bleed blurred photo */
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    .hero-frosted-panel {
+      background-color: rgba(255, 255, 255, 0.78);
+      -webkit-backdrop-filter: blur(16px) saturate(1.2);
+      backdrop-filter: blur(16px) saturate(1.2);
+      border: 1px solid rgba(255, 255, 255, 0.65);
+    }
+  }
+
+  /* Phone hero headline 44–50px with tight line height */
+  .landing-hero-title {
+    font-size: clamp(2.45rem, 11vw, 3.125rem);
+    line-height: 0.98;
+  }
+
+  /* Compact 16px card padding on phones */
+  .glass-card {
+    padding: 16px;
+  }
+
+  /* Enough bottom clearance so last content is never hidden behind the floating Ask button or bottom tab bar */
+  main#main-content {
+    padding-bottom: calc(116px + env(safe-area-inset-bottom));
+  }
+
+  /* Keep tables and wide charts scrollable inside their own card wrapper */
+  .glass-card table,
+  .app-depth-shell main table {
+    display: block;
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .glass-card svg[role='img'] {
+    max-width: 100%;
+  }
+  /* Person chooser: all three people stay on one row, equal width, at 320px and above. */
+  .app-depth-shell [role='group'][aria-label='Choose family member'] {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    width: 100% !important;
+    gap: 8px !important;
+  }
+  .app-depth-shell [role='group'][aria-label='Choose family member'] button {
+    width: 100% !important;
+    justify-content: center !important;
+    padding-left: 8px !important;
+    padding-right: 8px !important;
   }
 }

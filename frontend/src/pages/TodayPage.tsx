@@ -2,16 +2,19 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
+  Calendar,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   FastForward,
   HelpCircle,
-  RotateCcw,
   ShieldAlert,
   SkipForward,
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { UndoToast } from '../components/ui/UndoToast';
 import {
   type DemoDose,
   type DoseLogStatus,
@@ -25,6 +28,13 @@ import { useDoseLogs, type DoseLogEntry } from '../context/DoseLogContext';
 import { useSpeechFeedback } from '../hooks/useSpeechFeedback';
 import { PatientSummaryCard } from '../components/today/PatientSummaryCard';
 import { PillPicture } from '../components/today/PillPicture';
+import { PersonChooser } from '../components/layout/PersonChooser';
+import { PageHeaderBand, type HeaderSummaryItem } from '../components/layout/PageHeaderBand';
+import {
+  LowStockContextCard,
+  NextAppointmentContextCard,
+  SafetyContextCard,
+} from '../components/layout/ContextCards';
 import {
   getTranslation,
   translateFoodNote,
@@ -36,6 +46,7 @@ import {
   buildNextDoseAndWarningSpeech,
   buildWarningSpeechText,
 } from '../lib/speech';
+import { buildDeviceCalendarStrip, formatDateKeyReadable } from '../lib/historyStats';
 
 const TIME_ORDER: TimeOfDay[] = ['morning', 'afternoon', 'evening', 'night'];
 
@@ -54,49 +65,57 @@ function StatusBadge({
 }) {
   if (status === 'taken') {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-safe-bg px-3 py-1 type-caption font-bold text-safe-fg">
-        <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <span className="inline-flex items-center gap-2 rounded-full border border-[#E2E8E6] bg-card px-3 py-1 type-caption font-semibold text-[#102B2C]">
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#067647]" aria-hidden="true" />
+        <Check className="h-3.5 w-3.5 shrink-0 text-[#087F83]" aria-hidden="true" />
         <span>{label}</span>
       </span>
     );
   }
   if (status === 'missed') {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-danger-bg px-3 py-1 type-caption font-bold text-danger-fg">
-        <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <span className="inline-flex items-center gap-2 rounded-full border border-[#E2E8E6] bg-card px-3 py-1 type-caption font-semibold text-[#102B2C]">
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#B42318]" aria-hidden="true" />
+        <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#B42318]" aria-hidden="true" />
         <span>{label}</span>
       </span>
     );
   }
   if (status === 'snoozed') {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-caution-bg px-3 py-1 type-caption font-bold text-caution-fg">
-        <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <span className="inline-flex items-center gap-2 rounded-full border border-[#E2E8E6] bg-card px-3 py-1 type-caption font-semibold text-[#102B2C]">
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#B54708]" aria-hidden="true" />
+        <Clock className="h-3.5 w-3.5 shrink-0 text-[#B54708]" aria-hidden="true" />
         <span>{label}</span>
       </span>
     );
   }
   if (status === 'skipped') {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-unknown-bg px-3 py-1 type-caption font-bold text-unknown-fg">
-        <SkipForward className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <span className="inline-flex items-center gap-2 rounded-full border border-[#E2E8E6] bg-card px-3 py-1 type-caption font-medium text-[#3F5252]">
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#667085]" aria-hidden="true" />
+        <SkipForward className="h-3.5 w-3.5 shrink-0 text-[#667085]" aria-hidden="true" />
         <span>{label}</span>
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-3 py-1 type-caption font-bold text-muted">
-      <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
+    <span className="inline-flex items-center gap-2 rounded-full border border-[#E2E8E6] bg-card px-3 py-1 type-caption font-medium text-[#3F5252]">
+      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#667085]" aria-hidden="true" />
+      <Clock className="h-3.5 w-3.5 shrink-0 text-[#667085]" aria-hidden="true" />
       <span>{label}</span>
     </span>
   );
 }
 
 export function TodayPage() {
-  const { activeProfile } = useDemoFamily();
+  const { activeProfile, isSignedInMode } = useDemoFamily();
   const { language, announce } = useAppSettings();
   const { result: safetyResult, isLoading: safetyLoading } = useSafetyCheck();
   const {
+    doses,
+    logs,
+    todayDateKey,
     appClockLabel,
     getTodayStatesForProfile,
     logDoseAction,
@@ -113,6 +132,56 @@ export function TodayPage() {
   } = useSpeechFeedback();
 
   const t = getTranslation(language);
+  const deviceToday = useMemo(() => new Date(), []);
+  const [weekOffset, setWeekOffset] = useState(0);
+  const [selectedDateKey, setSelectedDateKey] = useState<string>(todayDateKey);
+
+  const calendarAnchorDate = useMemo(() => {
+    const shifted = new Date(deviceToday);
+    shifted.setDate(shifted.getDate() + weekOffset * 7);
+    return shifted;
+  }, [deviceToday, weekOffset]);
+
+  const todayCalendarDays = useMemo(
+    () => buildDeviceCalendarStrip(calendarAnchorDate, 7, 3),
+    [calendarAnchorDate],
+  );
+
+  const selectedDateLabel = useMemo(
+    () => formatDateKeyReadable(selectedDateKey),
+    [selectedDateKey],
+  );
+
+  const isViewingToday = selectedDateKey === todayDateKey;
+  const isViewingFuture = selectedDateKey > todayDateKey;
+
+  const loggedDateKeysForProfile = useMemo(() => {
+    const set = new Set<string>();
+    for (const entry of logs) {
+      if (entry.profileId === activeProfile.id) {
+        set.add(entry.dateKey);
+      }
+    }
+    return set;
+  }, [logs, activeProfile.id]);
+
+  const selectedDayLogs = useMemo(
+    () =>
+      logs.filter(
+        (entry) => entry.profileId === activeProfile.id && entry.dateKey === selectedDateKey,
+      ),
+    [logs, activeProfile.id, selectedDateKey],
+  );
+
+  const profileScheduledDoses = useMemo(
+    () => doses.filter((d) => d.profileId === activeProfile.id),
+    [doses, activeProfile.id],
+  );
+
+  const handleJumpToToday = () => {
+    setWeekOffset(0);
+    setSelectedDateKey(todayDateKey);
+  };
 
   const [undoSnapshot, setUndoSnapshot] = useState<UndoSnapshot | null>(null);
   const [recentlyTakenId, setRecentlyTakenId] = useState<string | null>(null);
@@ -193,11 +262,12 @@ export function TodayPage() {
     );
   }, [safetyResult]);
 
-  // Live banner synced with Safety screen (/check result)
+  // Live banner synced with Safety screen (/check result) — clean white card + 1px hairline border + muted icon/dot
   const safetyBanner = useMemo(() => {
     if (safetyLoading && !safetyResult) {
       return {
-        styles: 'border-unknown-fg/25 bg-unknown-bg text-unknown-fg',
+        styles: 'border-[#E2E8E6] bg-card text-[#102B2C]',
+        iconClass: 'text-[#667085]',
         Icon: HelpCircle,
         title: t.today.checkingSafety,
         summary: t.today.checkingSafetyBody,
@@ -215,7 +285,8 @@ export function TodayPage() {
 
     if (safetyResult.status === 'red') {
       return {
-        styles: 'border-danger-fg/35 bg-danger-bg text-danger-fg',
+        styles: 'border-[#E2E8E6] bg-card text-[#102B2C]',
+        iconClass: 'text-[#B42318]',
         Icon: ShieldAlert,
         title: firstReason?.title || t.safety.badgeRed,
         summary: firstReason?.what || overallMessage,
@@ -225,7 +296,8 @@ export function TodayPage() {
     }
     if (safetyResult.status === 'yellow') {
       return {
-        styles: 'border-caution-fg/35 bg-caution-bg text-caution-fg',
+        styles: 'border-[#E2E8E6] bg-card text-[#102B2C]',
+        iconClass: 'text-[#B54708]',
         Icon: AlertTriangle,
         title: firstReason?.title || t.safety.badgeYellow,
         summary: firstReason?.what || overallMessage,
@@ -235,7 +307,8 @@ export function TodayPage() {
     }
     if (safetyResult.status === 'green') {
       return {
-        styles: 'border-safe-fg/30 bg-safe-bg text-safe-fg',
+        styles: 'border-[#E2E8E6] bg-card text-[#102B2C]',
+        iconClass: 'text-[#087F83]',
         Icon: Check,
         title: t.today.checkedMedicinesTitle,
         summary: overallMessage,
@@ -244,7 +317,8 @@ export function TodayPage() {
       };
     }
     return {
-      styles: 'border-unknown-fg/30 bg-unknown-bg text-unknown-fg',
+      styles: 'border-[#E2E8E6] bg-card text-[#102B2C]',
+      iconClass: 'text-[#667085]',
       Icon: HelpCircle,
       title: firstReason?.title || t.safety.statusMessageUnreachable,
       summary: overallMessage,
@@ -253,59 +327,220 @@ export function TodayPage() {
     };
   }, [safetyLoading, safetyResult, topUrgentReason, t]);
 
+  const remainingCount = Math.max(0, profileStates.length - takenCount);
+  const warningCount = (safetyResult?.reasons ?? []).filter(
+    (r) => r.severity === 'red' || r.severity === 'yellow',
+  ).length;
+  const headerSummary: HeaderSummaryItem[] = [
+    {
+      label:
+        remainingCount === 0
+          ? 'All doses done today'
+          : `${remainingCount} ${remainingCount === 1 ? 'dose' : 'doses'} left today`,
+      tone: remainingCount === 0 ? 'safe' : 'neutral',
+    },
+    {
+      label: nextDoseState
+        ? `Next: ${nextDoseState.dose.medicineName} at ${nextDoseState.dose.timeLabel}`
+        : 'No more doses today',
+    },
+    {
+      label:
+        !safetyResult || safetyResult.status === 'grey'
+          ? 'Safety unchecked'
+          : `${warningCount} ${warningCount === 1 ? 'warning' : 'warnings'}`,
+      tone:
+        safetyResult?.status === 'red'
+          ? 'danger'
+          : safetyResult?.status === 'yellow'
+            ? 'caution'
+            : warningCount === 0 && safetyResult?.status === 'green'
+              ? 'safe'
+              : 'neutral',
+    },
+  ];
+
   return (
     <div className="space-y-8">
-      {/* Page title + demo clock control */}
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="type-caption font-bold text-muted">
-              {t.today.dosesProgress(takenCount, profileStates.length, appClockLabel)}
-            </p>
-            <h1 className="mt-1 type-display text-ink">{t.today.title}</h1>
-          </div>
+      {/* Frosted page header + summary strip + inline person chooser */}
+      <PageHeaderBand summaryItems={headerSummary}>
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="type-caption font-bold text-accent-text">{selectedDateLabel}</p>
+              <p className="mt-0.5 type-caption font-bold text-muted">
+                {isViewingToday
+                  ? t.today.dosesProgress(takenCount, profileStates.length, appClockLabel)
+                  : isViewingFuture
+                    ? `${profileScheduledDoses.length} scheduled medicines`
+                    : `${selectedDayLogs.length} logged activities on this day`}
+              </p>
+              <h1 className="mt-1 type-display text-ink">{t.today.title}</h1>
+            </div>
 
-          <button
-            type="button"
-            onClick={fastForwardOneHour}
-            className="inline-flex min-h-[48px] items-center gap-2 rounded-full border border-border-subtle bg-card px-4 type-caption font-bold text-ink hover:bg-subtle"
-          >
-            <FastForward className="h-4 w-4 text-primary" aria-hidden="true" />
-            <span>{t.today.fastForward}</span>
-          </button>
-        </div>
-
-        {speechNotice && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-border-subtle bg-subtle px-4 py-3 type-caption font-bold text-ink"
-          >
-            <span>{speechNotice}</span>
-            <div className="flex flex-wrap items-center gap-2">
-              {canFallbackToEnglish && (
-                <button
-                  type="button"
-                  onClick={() => void readFallbackInEnglish()}
-                  className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-border-subtle bg-card px-4 type-caption font-bold text-ink hover:bg-canvas"
-                >
-                  Read in English
-                </button>
-              )}
+            {!isSignedInMode && isViewingToday && (
               <button
                 type="button"
-                onClick={dismissNotice}
-                className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-border-subtle bg-canvas px-4 type-caption font-bold text-muted hover:bg-card"
+                onClick={fastForwardOneHour}
+                aria-label="Fast-forward demo dose clock by 1 hour"
+                className="inline-flex min-h-[48px] items-center gap-2 rounded-[12px] bg-subtle px-4 type-caption font-bold text-ink hover:bg-card"
               >
-                Dismiss
+                <FastForward className="h-4 w-4 text-primary" aria-hidden="true" />
+                <span>{t.today.fastForward} · Demo</span>
               </button>
+            )}
+          </div>
+
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setWeekOffset((prev) => prev - 1)}
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-[12px] border border-border-subtle bg-card px-3 type-caption font-bold text-ink hover:bg-subtle"
+                >
+                  <ChevronLeft className="h-4 w-4 text-primary" aria-hidden="true" />
+                  <span>Prev week</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWeekOffset((prev) => prev + 1)}
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-[12px] border border-border-subtle bg-card px-3 type-caption font-bold text-ink hover:bg-subtle"
+                >
+                  <span>Next week</span>
+                  <ChevronRight className="h-4 w-4 text-primary" aria-hidden="true" />
+                </button>
+                {(!isViewingToday || weekOffset !== 0) && (
+                  <button
+                    type="button"
+                    onClick={handleJumpToToday}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-subtle px-3.5 type-caption font-bold text-accent-text hover:bg-card"
+                  >
+                    <Calendar className="h-4 w-4" aria-hidden="true" />
+                    <span>Back to today</span>
+                  </button>
+                )}
+              </div>
+
+              <Link
+                to="/app/history"
+                className="inline-flex min-h-[44px] items-center rounded-[10px] px-2 type-caption font-bold text-accent-text underline underline-offset-4 hover:text-ink"
+              >
+                Browse older dates
+              </Link>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Choose a day to view activities"
+              className="grid grid-cols-7 gap-1.5 sm:gap-2"
+            >
+              {todayCalendarDays.map((day) => {
+                const isSelected = day.dateKey === selectedDateKey;
+                const isActualToday = day.dateKey === todayDateKey;
+                const hasActivity = loggedDateKeysForProfile.has(day.dateKey);
+
+                return (
+                  <button
+                    key={day.dateKey}
+                    type="button"
+                    aria-pressed={isSelected}
+                    aria-current={isActualToday ? 'date' : undefined}
+                    onClick={() => setSelectedDateKey(day.dateKey)}
+                    className={[
+                      'flex flex-col items-center justify-center rounded-[14px] border px-1 py-2 text-center transition-colors',
+                      isSelected
+                        ? 'border-primary bg-primary text-on-primary'
+                        : isActualToday
+                          ? 'border-primary/60 bg-subtle text-ink hover:bg-card'
+                          : 'border-border-subtle bg-card/85 text-ink hover:bg-subtle',
+                    ].join(' ')}
+                  >
+                    <span
+                      className={[
+                        'text-[11px] font-bold uppercase',
+                        isSelected ? 'text-on-primary/90' : 'text-muted',
+                      ].join(' ')}
+                    >
+                      {day.weekdayShort}
+                    </span>
+                    <span className="mt-0.5 font-display text-[1.15rem] font-normal leading-none">
+                      {day.dayNumber}
+                    </span>
+                    <span
+                      className={[
+                        'mt-1 h-1.5 w-1.5 rounded-full',
+                        hasActivity
+                          ? isSelected
+                            ? 'bg-on-primary'
+                            : 'bg-primary'
+                          : 'bg-transparent',
+                      ].join(' ')}
+                      aria-hidden="true"
+                    />
+                  </button>
+                );
+              })}
             </div>
           </div>
-        )}
-      </div>
 
-      {/* Patient card */}
-      <PatientSummaryCard />
+          <PersonChooser />
+        </div>
+      </PageHeaderBand>
+
+      {speechNotice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-[20px] bg-subtle px-4 py-3 type-caption font-bold text-ink"
+        >
+          <span>{speechNotice}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            {canFallbackToEnglish && (
+              <button
+                type="button"
+                onClick={() => void readFallbackInEnglish()}
+                className="inline-flex min-h-[48px] items-center justify-center rounded-[12px] bg-card px-4 type-caption font-bold text-ink hover:bg-canvas"
+              >
+                Read in English
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={dismissNotice}
+              className="inline-flex min-h-[48px] items-center justify-center rounded-[12px] bg-canvas px-4 type-caption font-bold text-muted hover:bg-card"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="two-col-layout">
+        <div className="min-w-0 space-y-6">
+          {/* Patient card */}
+          <PatientSummaryCard />
+
+      {activeProfile.isChildManaged && (
+        <section
+          aria-label="Simple child routine view"
+          className="flex flex-wrap items-center justify-between gap-4 rounded-[28px] border border-border-subtle bg-subtle p-5 sm:p-6"
+        >
+          <div className="space-y-1">
+            <h2 className="type-heading text-ink">Simple view for {activeProfile.shortName}</h2>
+            <p className="max-w-[56ch] type-caption text-muted">
+              Big pictures and gentle stickers for daily routine. Medicines stay locked so a child
+              cannot edit them.
+            </p>
+          </div>
+          <Link
+            to="/app/child-routine"
+            className="inline-flex min-h-[48px] items-center justify-center rounded-full bg-primary px-5 type-caption font-bold text-on-primary no-underline hover:bg-primary-hover"
+          >
+            Open child routine view
+          </Link>
+        </section>
+      )}
 
       {/* Live safety banner synced with POST /check */}
       {safetyBanner && (
@@ -315,10 +550,13 @@ export function TodayPage() {
         >
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-start gap-3">
-              <safetyBanner.Icon className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+              <safetyBanner.Icon
+                className={`mt-0.5 h-5 w-5 shrink-0 ${safetyBanner.iconClass}`}
+                aria-hidden="true"
+              />
               <div className="max-w-[60ch] space-y-1.5">
-                <h2 className="type-heading text-current">{safetyBanner.title}</h2>
-                <p className="type-body text-ink">{safetyBanner.summary}</p>
+                <h2 className="type-heading text-[#102B2C]">{safetyBanner.title}</h2>
+                <p className="type-body text-[#3F5252]">{safetyBanner.summary}</p>
                 {safetyBanner.showDraftNotice && (
                   <p className="inline-flex rounded-full border border-current/25 bg-card px-3 py-1 type-caption font-bold text-ink">
                     {t.draftTranslationNotice}
@@ -368,6 +606,95 @@ export function TodayPage() {
         </section>
       )}
 
+      {!isViewingToday ? (
+        <section
+          aria-labelledby="selected-day-activity-heading"
+          className="rounded-[28px] border border-border-subtle bg-card p-6 sm:p-7 space-y-5"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <p className="type-caption font-bold text-accent-text">
+                {isViewingFuture ? 'Planned schedule' : 'Day activity'}
+              </p>
+              <h2 id="selected-day-activity-heading" className="type-heading text-ink">
+                {selectedDateLabel}
+              </h2>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleJumpToToday}
+              className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full bg-primary px-5 type-caption font-bold text-on-primary hover:bg-primary-hover"
+            >
+              <Calendar className="h-4 w-4" aria-hidden="true" />
+              <span>Back to today</span>
+            </button>
+          </div>
+
+          {isViewingFuture ? (
+            profileScheduledDoses.length === 0 ? (
+              <p className="type-body text-muted">
+                No scheduled medicines yet for {activeProfile.shortName}.
+              </p>
+            ) : (
+              <ul className="space-y-3">
+                {profileScheduledDoses.map((dose) => (
+                  <li
+                    key={dose.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-border-subtle bg-canvas p-4"
+                  >
+                    <div className="flex items-center gap-3">
+                      <PillPicture shape={dose.pillShape} />
+                      <div>
+                        <p className="type-body font-bold text-ink">{dose.medicineName}</p>
+                        <p className="type-caption text-muted">
+                          {dose.timeLabel} · {dose.doseDetail}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-card px-3 py-1 type-caption font-bold text-muted">
+                      <Clock className="h-4 w-4" aria-hidden="true" />
+                      <span>Scheduled</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )
+          ) : selectedDayLogs.length === 0 ? (
+            <div className="space-y-3 rounded-[20px] border border-border-subtle bg-canvas p-5">
+              <p className="type-body font-bold text-ink">No doses were logged on this date.</p>
+              <p className="type-caption text-muted">
+                You can browse older dates and yearly records anytime on History.
+              </p>
+              <Link
+                to="/app/history"
+                className="inline-flex min-h-[44px] items-center rounded-full border border-border-subtle bg-card px-4 type-caption font-bold text-ink no-underline hover:bg-subtle"
+              >
+                Open dose history
+              </Link>
+            </div>
+          ) : (
+            <ul className="space-y-3">
+              {selectedDayLogs.map((entry, idx) => (
+                <li
+                  key={`${entry.doseId}-${entry.timestamp}-${idx}`}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-border-subtle bg-canvas p-4"
+                >
+                  <div>
+                    <p className="type-body font-bold text-ink">{entry.medicineName}</p>
+                    <p className="type-caption text-muted">Logged time: {entry.displayTime}</p>
+                  </div>
+                  <StatusBadge
+                    status={entry.status}
+                    label={formatStatusLabel(entry.status, entry.displayTime, 0, entry.displayTime)}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ) : (
+      <>
       {/* Next-dose card: answers "What do I take now?" */}
       <section
         aria-labelledby="next-dose-heading"
@@ -602,25 +929,41 @@ export function TodayPage() {
             );
           })}
         </ol>
+
+        {profileStates.length === 0 && (
+          <div className="space-y-3 rounded-[24px] bg-card p-6">
+            <h3 className="type-heading text-ink">No doses scheduled today</h3>
+            <p className="type-body text-muted">
+              Add a medicine to build {activeProfile.shortName}&apos;s daily schedule.
+            </p>
+            <Link
+              to="/app/medicines"
+              className="inline-flex min-h-[48px] items-center justify-center rounded-full bg-primary px-5 type-caption font-bold text-on-primary no-underline hover:bg-primary-hover"
+            >
+              Add a medicine
+            </Link>
+          </div>
+        )}
       </section>
+      </>
+      )}
+        </div>
+
+        {/* Right-hand context rail (320px at >=1100px, stacks below on phones) */}
+        <aside aria-label="Today context" className="space-y-4">
+          <SafetyContextCard />
+          <NextAppointmentContextCard />
+          <LowStockContextCard />
+        </aside>
+      </div>
 
       {/* Undo toast */}
       {undoSnapshot && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed inset-x-4 bottom-20 z-40 mx-auto flex max-w-xl flex-wrap items-center justify-between gap-3 rounded-full border border-ink/20 bg-ink px-5 py-3 text-on-primary md:bottom-6"
-        >
-          <span className="type-caption font-bold">{undoSnapshot.message}</span>
-          <button
-            type="button"
-            onClick={handleUndo}
-            className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full bg-card px-4 type-caption font-bold text-ink hover:bg-subtle"
-          >
-            <RotateCcw className="h-4 w-4" aria-hidden="true" />
-            <span>{t.today.undo}</span>
-          </button>
-        </div>
+        <UndoToast
+          message={undoSnapshot.message}
+          undoLabel={t.today.undo}
+          onUndo={handleUndo}
+        />
       )}
     </div>
   );
