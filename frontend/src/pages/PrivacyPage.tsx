@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Download, Eye, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useDoseLogs } from '../context/DoseLogContext';
 import { supabase } from '../lib/supabase';
 import { clearOfflineSnapshot } from '../lib/remindersAndOffline';
 import {
@@ -21,6 +22,7 @@ interface DoctorAccessLogRow {
 export function PrivacyPage() {
   const navigate = useNavigate();
   const { user, consent, signOut, handleSessionExpired } = useAuth();
+  const { clearLocalDoseLogs } = useDoseLogs();
 
   const [accessLogs, setAccessLogs] = useState<DoctorAccessLogRow[]>([]);
   const [loadingLogs, setLoadingLogs] = useState(false);
@@ -126,6 +128,7 @@ export function PrivacyPage() {
       }
 
       clearOfflineSnapshot();
+      clearLocalDoseLogs();
       setDeleteConfirmText('');
       try {
         await signOut();
@@ -280,8 +283,10 @@ export function PrivacyPage() {
             </h2>
             <p className="max-w-[62ch] type-body text-muted">
               Download a JSON file containing only your own rows: profile, consent record, health
-              profile, saved medicines, dose logs, child profiles, family links, sharing requests,
-              and doctor view logs.
+              profile, saved medicines, dose logs and dose history, vitals logs, medicine inventory,
+              insurance policies (last 4 characters only) and claims, family alerts, child profiles,
+              child routine stickers, family links, sharing requests, appointments, and doctor view
+              logs.
             </p>
             <button
               type="button"
@@ -304,9 +309,12 @@ export function PrivacyPage() {
                 Delete my data
               </h2>
               <p className="max-w-[62ch] type-body text-ink">
-                This permanently deletes all of your rows from every Paracetamol table (profile,
-                health profile, medicines, dose logs, child profiles, family invites and links,
-                sharing requests, view logs, and consent record) and signs you out.
+                This permanently deletes all of your rows from every Paracetamol table (health
+                profile details, medicines, dose logs and dose history, vitals logs, medicine
+                inventory, insurance policies and claims, family alerts, child profiles and
+                stickers, family invites and links, appointments, sharing requests, view logs, and
+                consent record) and clears any local offline snapshot and cached history before
+                signing you out.
               </p>
               <p className="max-w-[62ch] rounded-[16px] border border-danger-fg/25 bg-card p-4 type-caption font-bold text-ink">
                 Important note about your login email: removing the email/password login account

@@ -59,10 +59,12 @@ interface DoseLogContextValue {
   restoreDoseLog: (doseId: string, previousLog: DoseLogEntry | undefined) => void;
   fastForwardOneHour: () => void;
   resetDemoLogsAndClock: () => void;
+  clearLocalDoseLogs: () => void;
   getWeeklySummary: (profileId?: string) => AdherenceCounts;
 }
 
-const LOGS_STORAGE_KEY = 'paracetamol.doseLogs.v1';
+const LOGS_STORAGE_KEY = 'paracetamol.doseLogs.v2';
+const LEGACY_LOGS_STORAGE_KEY = 'paracetamol.doseLogs.v1';
 const CLOCK_STORAGE_KEY = 'paracetamol.demoClockMinutes.v1';
 const DEFAULT_APP_MINUTES = 13 * 60 + 15; // 1:15 PM
 
@@ -102,13 +104,25 @@ function buildInitialSeedLogs(): DoseLogEntry[] {
     }
   }
 
-  for (let daysAgo = 1; daysAgo <= 6; daysAgo++) {
+  // Seed 60 days of deterministic sample logs for Guest Demo mode so
+  // Week, Month, Year, and monthly bar charts work cleanly with demo data.
+  for (let daysAgo = 1; daysAgo <= 60; daysAgo++) {
     const dateKey = getDateKeyOffset(daysAgo);
     for (const dose of INITIAL_DEMO_DOSES) {
       let status: DoseLogStatus | 'missed' = 'taken';
-      if (dose.id === 'aaji-aft-1' && daysAgo === 2) status = 'skipped';
-      else if (dose.id === 'aaji-eve-1' && daysAgo === 4) status = 'missed';
-      else if (dose.id === 'rohan-night-1' && daysAgo === 3) status = 'snoozed';
+      if (dose.id === 'aaji-aft-1' && (daysAgo === 2 || daysAgo === 19 || daysAgo === 41)) {
+        status = 'skipped';
+      } else if (dose.id === 'aaji-eve-1' && (daysAgo === 4 || daysAgo === 14 || daysAgo === 33 || daysAgo === 52)) {
+        status = 'missed';
+      } else if (dose.id === 'aaji-night-1' && (daysAgo === 25 || daysAgo === 48)) {
+        status = 'snoozed';
+      } else if (dose.id === 'rohan-night-1' && (daysAgo === 3 || daysAgo === 16 || daysAgo === 38)) {
+        status = 'snoozed';
+      } else if (dose.id === 'rohan-morn-1' && (daysAgo === 21 || daysAgo === 45)) {
+        status = 'skipped';
+      } else if (dose.id === 'aarav-eve-1' && (daysAgo === 9 || daysAgo === 31)) {
+        status = 'snoozed';
+      }
 
       seeded.push({
         doseId: dose.id,
@@ -157,14 +171,15 @@ export function DoseLogProvider({ children }: { children: ReactNode }) {
     }
 
     let cancelled = false;
-    const sevenDaysAgo = getDateKeyOffset(6);
+    const oneYearAgo = getDateKeyOffset(364);
 
     void withTimeout(
       supabase
         .from('dose_logs')
         .select('dose_id, patient_user_id, medicine_name, date_key, status, display_time, logged_at')
         .eq('patient_user_id', user.id)
-        .gte('date_key', sevenDaysAgo),
+        .gte('date_key', oneYearAgo)
+        .order('date_key', { ascending: true }),
       12000,
     )
       .then(({ data, error }) => {
@@ -416,6 +431,18 @@ export function DoseLogProvider({ children }: { children: ReactNode }) {
     announce('Reset demo clock to 1:15 PM.');
   }, [isSignedInMode, announce]);
 
+  const clearLocalDoseLogs = useCallback(() => {
+    setDbLogs([]);
+    setGuestLogs([]);
+    try {
+      localStorage.removeItem(LOGS_STORAGE_KEY);
+      localStorage.removeItem(LEGACY_LOGS_STORAGE_KEY);
+      localStorage.removeItem(CLOCK_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
   const getWeeklySummary = useCallback(
     (profileId?: string): AdherenceCounts => {
       const validDates = new Set<string>();
@@ -481,6 +508,7 @@ export function DoseLogProvider({ children }: { children: ReactNode }) {
       restoreDoseLog,
       fastForwardOneHour,
       resetDemoLogsAndClock,
+      clearLocalDoseLogs,
       getWeeklySummary,
     }),
     [
@@ -495,6 +523,7 @@ export function DoseLogProvider({ children }: { children: ReactNode }) {
       restoreDoseLog,
       fastForwardOneHour,
       resetDemoLogsAndClock,
+      clearLocalDoseLogs,
       getWeeklySummary,
     ],
   );

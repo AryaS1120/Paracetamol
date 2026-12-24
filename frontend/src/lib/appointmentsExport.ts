@@ -20,6 +20,11 @@ export interface BookedSlotRange {
   slot_end: string;
 }
 
+export interface TimeOffDateRange {
+  start_date: string; // YYYY-MM-DD (dates only; never private notes)
+  end_date: string;   // YYYY-MM-DD
+}
+
 export interface BookableSlot {
   startIso: string;
   endIso: string;
@@ -186,22 +191,148 @@ export function findOverlappingAvailabilityWindows(
   return null;
 }
 
+export function isDateInTimeOff(
+  dateKey: string,
+  timeOffRanges: TimeOffDateRange[] = [],
+): boolean {
+  return timeOffRanges.some(
+    (range) => range.start_date <= dateKey && range.end_date >= dateKey,
+  );
+}
+
+export function getActiveTimeOffRange(
+  dateKey: string,
+  timeOffRanges: TimeOffDateRange[] = [],
+): TimeOffDateRange | null {
+  return (
+    timeOffRanges.find(
+      (range) => range.start_date <= dateKey && range.end_date >= dateKey,
+    ) ?? null
+  );
+}
+
+export function formatShortDateKey(dateKey: string): string {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  if (!y || !m || !d) return dateKey;
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-IN', {
+    timeZone: 'UTC',
+    day: 'numeric',
+    month: 'short',
+  });
+}
+
+export function isWithinJoinWindow(
+  slotStartIso: string,
+  slotEndIso: string,
+  nowMs: number = Date.now(),
+): boolean {
+  const startMs = new Date(slotStartIso).getTime();
+  const endMs = new Date(slotEndIso).getTime();
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return false;
+  const fifteenMinMs = 15 * 60 * 1000;
+  return nowMs >= startMs - fifteenMinMs && nowMs <= endMs;
+}
+
+export function getDoctorAvailabilityBadge(params: {
+  isDemo: boolean;
+  acceptingNewBookings?: boolean;
+  sameDayAvailable?: boolean;
+  timeOffRanges?: TimeOffDateRange[];
+  rules?: WeeklyAvailabilityRule[];
+  bookedSlots?: BookedSlotRange[];
+  nowMs?: number;
+}): string {
+  const {
+    isDemo,
+    acceptingNewBookings = true,
+    sameDayAvailable = false,
+    timeOffRanges = [],
+    rules = [],
+    bookedSlots = [],
+    nowMs = Date.now(),
+  } = params;
+
+  if (isDemo) return 'Demo data';
+  if (!acceptingNewBookings) return 'Not accepting bookings';
+
+  const todayKey = getIstDateKey(nowMs);
+  const activeLeave = getActiveTimeOffRange(todayKey, timeOffRanges);
+  if (activeLeave) {
+    return `On leave until ${formatShortDateKey(activeLeave.end_date)}`;
+  }
+
+  if (rules.length > 0) {
+    const todaySlots = generateBookableSlots({
+      dateKey: todayKey,
+      rules,
+      bookedSlots,
+      timeOffRanges,
+      acceptingNewBookings,
+      isDemo: false,
+      nowMs,
+    });
+    if (todaySlots.length > 0) return 'Available today';
+
+    const upcoming = getUpcomingAppointmentDates(14, nowMs);
+    for (const day of upcoming.slice(1)) {
+      const slots = generateBookableSlots({
+        dateKey: day.dateKey,
+        rules,
+        bookedSlots,
+        timeOffRanges,
+        acceptingNewBookings,
+        isDemo: false,
+        nowMs,
+      });
+      if (slots.length > 0) {
+        const dt = new Date(slots[0].startIso);
+        const weekday = dt.toLocaleDateString('en-IN', {
+          timeZone: 'Asia/Kolkata',
+          weekday: 'short',
+        });
+        const timeText = dt.toLocaleTimeString('en-IN', {
+          timeZone: 'Asia/Kolkata',
+          hour: 'numeric',
+          minute: '2-digit',
+          hour12: true,
+        });
+        return `Next free: ${weekday} ${timeText}`;
+      }
+    }
+    return 'No open slots soon';
+  }
+
+  if (sameDayAvailable) return 'Available today';
+  return 'Check open slots';
+}
+
 /**
  * Deterministically generate bookable slots in India time (Asia/Kolkata) for a given
  * IST dateKey (YYYY-MM-DD), across ALL active availability windows on that weekday,
- * strictly matching weekly hours, slot length, 60-day booking horizon, and excluding
- * past or overlapping booked slots.
- * Always returns [] for demo doctors (demo doctors cannot receive bookings).
+ * strictly matching weekly hours, slot length, 60-day booking horizon, excluding
+ * time-off dates, past slots, and overlapping booked slots.
+ * Always returns [] for demo doctors or when not accepting new bookings.
  */
 export function generateBookableSlots(params: {
   dateKey: string;
   rules: WeeklyAvailabilityRule[];
   bookedSlots: BookedSlotRange[];
+  timeOffRanges?: TimeOffDateRange[];
+  acceptingNewBookings?: boolean;
   isDemo?: boolean;
   nowMs?: number;
 }): BookableSlot[] {
-  const { dateKey, rules, bookedSlots, isDemo = false, nowMs = Date.now() } = params;
-  if (isDemo) return [];
+  const {
+    dateKey,
+    rules,
+    bookedSlots,
+    timeOffRanges = [],
+    acceptingNewBookings = true,
+    isDemo = false,
+    nowMs = Date.now(),
+  } = params;
+  if (isDemo || !acceptingNewBookings) return [];
+  if (isDateInTimeOff(dateKey, timeOffRanges)) return [];
 
   const dow = getIstDayOfWeek(dateKey);
   if (dow < 0) return [];
@@ -283,6 +414,12 @@ export function formatBookingError(rawMessage: string | null | undefined): strin
   }
   if (lower.includes('up to 60 days ahead')) {
     return 'Appointments can only be booked up to 60 days ahead. Please pick an earlier date.';
+  }
+  if (lower.includes('on leave')) {
+    return 'This doctor is on leave on that date. Please choose another date.';
+  }
+  if (lower.includes('not accepting new bookings')) {
+    return 'This doctor is not accepting new bookings right now.';
   }
   if (lower.includes('not available on that day')) {
     return 'This doctor does not have clinic or online hours on that day. Please pick one of their open days.';

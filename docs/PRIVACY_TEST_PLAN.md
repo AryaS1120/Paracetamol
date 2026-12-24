@@ -38,3 +38,26 @@ Run `supabase/migrations/008_privacy_and_data_control.sql` in the Supabase SQL E
    - Expected on screen: clearly states that deleting the email/password login account itself from Supabase Auth requires a server-side secret key.
 5. Sign in as **User B** → verify **User B**'s profile, **Crocin**, dose logs, and consent record are **100% untouched**, and the 6 demo doctors remain intact.
 6. Sign out (`anon`) and call `supabase.rpc('delete_my_data', { p_confirmation: 'DELETE' })` → **fails** with permission denied.
+
+## 5. Phase 8 tables & family sharing flags (`014_phase8_extras.sql`)
+Run `supabase/migrations/014_phase8_extras.sql` after `001`–`013`, then verify with **User A** and **User B**:
+1. **Insurance last-4-only & strict owner isolation (`insurance_policies`, `insurance_claims`):**
+   - As **User A**, attempt to insert `policy_number_last4 = '12345678'` → **rejected** by `CHECK (policy_number_last4 ~ '^[A-Za-z0-9]{1,4}$')`.
+   - Insert valid `policy_number_last4 = '4821'` and a claim.
+   - Sign in as **User B** (even if linked in a family with all sharing flags ON) → querying `insurance_policies` or `insurance_claims` returns **0** rows from **User A**; inserting a claim referencing **User A**'s `policy_id` is **rejected** by trigger & RLS.
+2. **Vitals sharing flag (`vitals_logs`, `family_members.share_vitals`):**
+   - As **User A**, add a reading in `vitals_logs` (`member_type = 'self'`).
+   - With `share_vitals = false` (default), **User B** reads **0** of **User A**'s vitals.
+   - After **User A** sets `share_vitals = true`, **User B** can read **User A**'s `member_type = 'self'` vitals read-only (cannot insert/update/delete, and cannot read **User A**'s `member_type = 'child'` vitals).
+   - After **User A** turns `share_vitals = false` or clicks **Withdraw all sharing**, **User B** immediately reads **0** rows.
+3. **Alerts sharing flag (`family_alerts`, low-stock `medicine_inventory`, `family_members.share_alerts`):**
+   - As **User A**, add a `family_alerts` row and a `medicine_inventory` row at/below `refill_threshold` plus one above `refill_threshold`.
+   - With `share_alerts = false` (default), **User B** reads **0** rows from `family_alerts` and `medicine_inventory`.
+   - With `share_alerts = true`, **User B** can read **User A**'s `family_alerts` and ONLY the low-stock `medicine_inventory` row (never items above threshold, and never write).
+4. **Child routine stickers (`child_routine_stickers`):**
+   - Strictly parent-only (`auth.uid() = parent_user_id`); **User B** reads **0** of **User A**'s child stickers and cannot attach a sticker to **User A**'s `child_profile_id`.
+5. **Export & Delete coverage:**
+   - **User A** calls `export_my_data()` → JSON includes `vitals_logs`, `medicine_inventory`, `insurance_policies`, `insurance_claims`, `family_alerts`, and `child_routine_stickers` for **User A** only (zero rows from **User B**).
+   - **User A** calls `delete_my_data('DELETE')` → removes all **User A** rows across all 6 Phase 8 tables and all prior tables while leaving **User B**'s rows untouched and keeping **User A**'s login profile blank (`profile_kept_blank: true`).
+6. **Anonymous (`anon`) access blocked:**
+   - While signed out, querying any of the 6 new tables returns permission denied (zero grants to `anon`).

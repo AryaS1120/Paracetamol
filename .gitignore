@@ -22,3 +22,6 @@ Thumbs.db
 
 .env.txt
 *.env.txt
+
+.gemini/
+.impeccable/

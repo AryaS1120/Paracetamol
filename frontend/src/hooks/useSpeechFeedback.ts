@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAppSettings, type SupportedLanguage } from '../context/AppSettingsContext';
 import { getTranslation } from '../i18n';
-import { speakShortText, stopSpeaking } from '../lib/speech';
+import { getNoVoiceMessage, speakShortText, stopSpeaking } from '../lib/speech';
 
 interface PendingFallback {
   id: string;
@@ -60,19 +60,20 @@ export function useSpeechFeedback() {
           setNotice(null);
         },
         onError: () => {
+          const msg = getNoVoiceMessage(targetLang);
           setSpeakingId(null);
-          setNotice(t.today.noVoiceForLanguage);
+          setNotice(msg);
           if (targetLang !== 'en') {
             setFallback({ id, englishText: buildText('en') });
           }
         },
       });
 
-      if (!outcome.started) {
+      if (!outcome.started && outcome.reason) {
         const msg =
           outcome.reason === 'unsupported'
             ? t.today.noSpeechSupport
-            : t.today.noVoiceForLanguage;
+            : getNoVoiceMessage(targetLang);
         setSpeakingId(null);
         setNotice(msg);
         if (outcome.reason === 'no-voice' && targetLang !== 'en') {

@@ -3,7 +3,25 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+const API_PROXY_CONFIG = {
+  '/api': {
+    target: 'http://127.0.0.1:8000',
+    changeOrigin: false,
+    xfwd: true,
+    rewrite: (path: string) => path.replace(/^\/api/, ''),
+  },
+};
 export default defineConfig({
+  server: {
+    host: true,
+    allowedHosts: ['.trycloudflare.com', 'localhost', '127.0.0.1'],
+    proxy: API_PROXY_CONFIG,
+  },
+  preview: {
+    host: true,
+    allowedHosts: ['.trycloudflare.com', 'localhost', '127.0.0.1'],
+    proxy: API_PROXY_CONFIG,
+  },
   plugins: [
     react(),
     tailwindcss(),
@@ -15,8 +33,8 @@ export default defineConfig({
         short_name: 'Paracetamol',
         description:
           'Know what to take now, whether it is safe with your other medicines, and keep an offline emergency health card ready.',
-        theme_color: '#A84B2B',
-        background_color: '#FBF7F0',
+        theme_color: '#087F83',
+        background_color: '#F1F8F7',
         display: 'standalone',
         start_url: '/app/today',
         scope: '/',
@@ -52,6 +70,11 @@ export default defineConfig({
           /^\/health/,
         ],
         runtimeCaching: [
+          {
+            // Never cache proxied /api/* backend calls
+            urlPattern: /\/api(\/|\?|$)/i,
+            handler: 'NetworkOnly',
+          },
           {
             // Never cache Supabase REST, Auth, or RPC responses
             urlPattern: /^https:\/\/.*\.supabase\.co\/.*/i,

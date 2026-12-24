@@ -8,6 +8,7 @@ import {
   toPlainServiceError,
   withTimeout,
 } from '../../lib/plainErrors';
+import { formatMedicineLineText } from '../../lib/formatMedicineText';
 
 interface FamilyRow {
   id: string;
@@ -32,6 +33,24 @@ interface MemberLinkRow {
   share_medicines: boolean;
   share_dose_logs: boolean;
   share_records: boolean;
+  share_vitals: boolean;
+  share_alerts: boolean;
+}
+
+interface SharedVitalRow {
+  id: string;
+  recorded_at: string;
+  bp_systolic: number | null;
+  bp_diastolic: number | null;
+  blood_sugar_mg_dl: number | null;
+  weight_kg: number | null;
+  temperature_c: number | null;
+}
+
+interface SharedAlertItem {
+  id: string;
+  title: string;
+  detail: string;
 }
 
 interface SharedPersonSummary {
@@ -40,6 +59,8 @@ interface SharedPersonSummary {
   medicines: { id: string; name: string; schedule_note: string }[];
   todayLogs: { id: string; medicine_name: string; status: string; display_time: string }[];
   allergies: string[] | null;
+  recentVitals: SharedVitalRow[];
+  sharedAlerts: SharedAlertItem[];
 }
 
 interface ChildProfileRow {
@@ -70,6 +91,8 @@ export function SignedInFamilySection() {
   const [joinShareDoses, setJoinShareDoses] = useState(true);
   const [joinShareProfile, setJoinShareProfile] = useState(false);
   const [joinShareRecords, setJoinShareRecords] = useState(false);
+  const [joinShareVitals, setJoinShareVitals] = useState(false);
+  const [joinShareAlerts, setJoinShareAlerts] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   const [childName, setChildName] = useState('');
@@ -98,7 +121,11 @@ export function SignedInFamilySection() {
             .eq('created_by', user.id)
             .eq('revoked', false)
             .order('created_at', { ascending: false }),
-          supabase.from('family_members').select('*'),
+          supabase
+            .from('family_members')
+            .select(
+              'id, family_id, patient_user_id, caregiver_user_id, share_profile, share_medicines, share_dose_logs, share_records, share_vitals, share_alerts',
+            ),
           supabase
             .from('child_profiles')
             .select('id, full_name, age, allergies, conditions, notes')
@@ -153,7 +180,7 @@ export function SignedInFamilySection() {
         Promise.all(
           incoming.map(async (link) => {
             const pid = link.patient_user_id;
-            const [medsRes, logsRes, profRes] = await Promise.all([
+            const [medsRes, logsRes, profRes, vitalsRes, alertsRes, lowStockRes] = await Promise.all([
               link.share_medicines
                 ? client
                     .from('medicines')
@@ -174,7 +201,59 @@ export function SignedInFamilySection() {
                     .eq('user_id', pid)
                     .maybeSingle()
                 : Promise.resolve({ data: null }),
+              link.share_vitals
+                ? client
+                    .from('vitals_logs')
+                    .select(
+                      'id, recorded_at, bp_systolic, bp_diastolic, blood_sugar_mg_dl, weight_kg, temperature_c',
+                    )
+                    .eq('patient_user_id', pid)
+                    .eq('member_type', 'self')
+                    .order('recorded_at', { ascending: false })
+                    .limit(3)
+                : Promise.resolve({ data: [] }),
+              link.share_alerts
+                ? client
+                    .from('family_alerts')
+                    .select('id, title, detail')
+                    .eq('patient_user_id', pid)
+                    .eq('is_resolved', false)
+                    .order('triggered_at', { ascending: false })
+                    .limit(5)
+                : Promise.resolve({ data: [] }),
+              link.share_alerts
+                ? client
+                    .from('medicine_inventory')
+                    .select('id, medicine_name, quantity_on_hand, unit_label, refill_threshold')
+                    .eq('patient_user_id', pid)
+                    .limit(10)
+                : Promise.resolve({ data: [] }),
             ]);
+
+            const alertItems: SharedAlertItem[] = [
+              ...((alertsRes.data ?? []) as { id: string; title: string; detail: string }[]).map(
+                (a) => ({
+                  id: String(a.id),
+                  title: String(a.title),
+                  detail: String(a.detail || ''),
+                }),
+              ),
+              ...(
+                (lowStockRes.data ?? []) as {
+                  id: string;
+                  medicine_name: string;
+                  quantity_on_hand: number;
+                  unit_label: string;
+                  refill_threshold: number;
+                }[]
+              )
+                .filter((row) => Number(row.quantity_on_hand) <= Number(row.refill_threshold))
+                .map((row) => ({
+                  id: `inv-${row.id}`,
+                  title: `Refill needed: ${row.medicine_name}`,
+                  detail: `${row.quantity_on_hand} ${row.unit_label} left (threshold ${row.refill_threshold})`,
+                })),
+            ];
 
             return {
               link,
@@ -193,6 +272,8 @@ export function SignedInFamilySection() {
               allergies: Array.isArray(profRes.data?.allergies)
                 ? (profRes.data.allergies as string[])
                 : null,
+              recentVitals: (vitalsRes.data ?? []) as SharedVitalRow[],
+              sharedAlerts: alertItems,
             };
           }),
         ),
@@ -292,11 +373,13 @@ export function SignedInFamilySection() {
     try {
       const { data, error } = await withTimeout(
         supabase.rpc('accept_family_invite', {
-          invite_code: joinCode.trim(),
+          p_invite_code: joinCode.trim(),
           p_share_medicines: joinShareMeds,
           p_share_doses: joinShareDoses,
           p_share_profile: joinShareProfile,
           p_share_records: joinShareRecords,
+          p_share_vitals: joinShareVitals,
+          p_share_alerts: joinShareAlerts,
         }),
         12000,
       );
@@ -318,7 +401,13 @@ export function SignedInFamilySection() {
 
   const handleToggleShare = async (
     linkId: string,
-    field: 'share_medicines' | 'share_dose_logs' | 'share_profile' | 'share_records',
+    field:
+      | 'share_medicines'
+      | 'share_dose_logs'
+      | 'share_profile'
+      | 'share_records'
+      | 'share_vitals'
+      | 'share_alerts',
     nextVal: boolean,
   ) => {
     if (!supabase) return;
@@ -350,6 +439,8 @@ export function SignedInFamilySection() {
             share_medicines: false,
             share_dose_logs: false,
             share_records: false,
+            share_vitals: false,
+            share_alerts: false,
           })
           .eq('id', linkId),
         12000,
@@ -662,6 +753,24 @@ export function SignedInFamilySection() {
                 />
                 <span>Share records</span>
               </label>
+              <label className="flex min-h-[44px] items-center gap-2.5 type-caption text-ink">
+                <input
+                  type="checkbox"
+                  checked={joinShareVitals}
+                  onChange={(e) => setJoinShareVitals(e.target.checked)}
+                  className="h-4 w-4 accent-[#A84B2B]"
+                />
+                <span>Share vitals (BP, sugar, weight, temperature)</span>
+              </label>
+              <label className="flex min-h-[44px] items-center gap-2.5 type-caption text-ink">
+                <input
+                  type="checkbox"
+                  checked={joinShareAlerts}
+                  onChange={(e) => setJoinShareAlerts(e.target.checked)}
+                  className="h-4 w-4 accent-[#A84B2B]"
+                />
+                <span>Share alerts (missed doses and low-stock refills)</span>
+              </label>
             </fieldset>
 
             <button
@@ -753,6 +862,28 @@ export function SignedInFamilySection() {
                     />
                     <span>Records</span>
                   </label>
+                  <label className="flex min-h-[44px] items-center gap-2 type-caption font-bold text-ink">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(link.share_vitals)}
+                      onChange={(e) =>
+                        void handleToggleShare(link.id, 'share_vitals', e.target.checked)
+                      }
+                      className="h-4 w-4 accent-[#A84B2B]"
+                    />
+                    <span>Vitals</span>
+                  </label>
+                  <label className="flex min-h-[44px] items-center gap-2 type-caption font-bold text-ink">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(link.share_alerts)}
+                      onChange={(e) =>
+                        void handleToggleShare(link.id, 'share_alerts', e.target.checked)
+                      }
+                      className="h-4 w-4 accent-[#A84B2B]"
+                    />
+                    <span>Alerts</span>
+                  </label>
                 </div>
               </li>
             ))}
@@ -774,7 +905,9 @@ export function SignedInFamilySection() {
                 !person.link.share_medicines &&
                 !person.link.share_dose_logs &&
                 !person.link.share_records &&
-                !person.link.share_profile;
+                !person.link.share_profile &&
+                !person.link.share_vitals &&
+                !person.link.share_alerts;
 
               return (
                 <article
@@ -794,10 +927,11 @@ export function SignedInFamilySection() {
 
                   {nothingShared ? (
                     <p className="rounded-[14px] bg-unknown-bg px-4 py-3 type-caption font-bold text-unknown-fg">
-                      {person.personName} has not shared medicines, doses, or records with you.
+                      {person.personName} has not shared medicines, doses, records, vitals, or
+                      alerts with you.
                     </p>
                   ) : (
-                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                       <div className="rounded-[16px] border border-border-subtle bg-card p-4">
                         <p className="type-caption font-bold text-muted">Medicines</p>
                         {!person.link.share_medicines ? (
@@ -808,7 +942,8 @@ export function SignedInFamilySection() {
                           <ul className="mt-2 space-y-1 type-caption text-ink">
                             {person.medicines.map((m) => (
                               <li key={m.id}>
-                                <strong>{m.name}</strong> {m.schedule_note && `· ${m.schedule_note}`}
+                                <strong>{m.name}</strong>{' '}
+                                {m.schedule_note && `· ${formatMedicineLineText(m.schedule_note)}`}
                               </li>
                             ))}
                           </ul>
@@ -855,6 +990,52 @@ export function SignedInFamilySection() {
                           </p>
                         )}
                       </div>
+
+                      <div className="rounded-[16px] border border-border-subtle bg-card p-4">
+                        <p className="type-caption font-bold text-muted">Vitals (log only)</p>
+                        {!person.link.share_vitals ? (
+                          <p className="mt-1 type-caption text-muted">Not shared</p>
+                        ) : person.recentVitals.length === 0 ? (
+                          <p className="mt-1 type-caption text-muted">No recent readings</p>
+                        ) : (
+                          <ul className="mt-2 space-y-1.5 type-caption text-ink">
+                            {person.recentVitals.map((v) => {
+                              const parts: string[] = [];
+                              if (v.bp_systolic !== null && v.bp_diastolic !== null) {
+                                parts.push(`BP ${v.bp_systolic}/${v.bp_diastolic}`);
+                              }
+                              if (v.blood_sugar_mg_dl !== null) {
+                                parts.push(`Sugar ${v.blood_sugar_mg_dl} mg/dL`);
+                              }
+                              if (v.weight_kg !== null) parts.push(`${v.weight_kg} kg`);
+                              if (v.temperature_c !== null) parts.push(`${v.temperature_c} °C`);
+                              return (
+                                <li key={v.id}>
+                                  <strong>{parts.join(' · ')}</strong>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                      </div>
+
+                      <div className="rounded-[16px] border border-border-subtle bg-card p-4">
+                        <p className="type-caption font-bold text-muted">Alerts</p>
+                        {!person.link.share_alerts ? (
+                          <p className="mt-1 type-caption text-muted">Not shared</p>
+                        ) : person.sharedAlerts.length === 0 ? (
+                          <p className="mt-1 type-caption text-muted">No active alerts</p>
+                        ) : (
+                          <ul className="mt-2 space-y-1.5 type-caption text-ink">
+                            {person.sharedAlerts.map((a) => (
+                              <li key={a.id}>
+                                <strong>{a.title}</strong>
+                                {a.detail ? ` — ${a.detail}` : ''}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
                     </div>
                   )}
                 </article>
@@ -883,7 +1064,8 @@ export function SignedInFamilySection() {
               >
                 <div className="space-y-1">
                   <p className="type-body font-bold text-ink">
-                    {child.full_name} · Age {child.age}
+                    {child.full_name}
+                    {child.age > 0 ? ` · Age ${child.age}` : ''}
                   </p>
                   {child.allergies.length > 0 && (
                     <p className="type-caption font-bold text-danger-fg">
@@ -896,6 +1078,14 @@ export function SignedInFamilySection() {
                     </p>
                   )}
                   {child.notes && <p className="type-caption text-muted">{child.notes}</p>}
+                  <div className="pt-1">
+                    <Link
+                      to="/app/child-routine"
+                      className="inline-flex min-h-[44px] items-center rounded-full border border-border-subtle bg-card px-3.5 type-caption font-bold text-primary no-underline hover:bg-subtle"
+                    >
+                      Open child routine view
+                    </Link>
+                  </div>
                 </div>
                 <button
                   type="button"

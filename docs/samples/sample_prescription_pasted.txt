@@ -1,0 +1,16 @@
+SAMPLE DEMO CLINIC (SYNTHETIC TEXT - NOT REAL)
+Doctor: Dr. Arjun Joshi (Synthetic Demo)
+Reg No: DEMO-FAKE-0099
+Date: 2026-03-10
+
+Rx:
+1. Tab. Dolo 650 mg
+   Timing: 1-0-1 (Morning and night), After food
+   Duration: 3 days
+
+2. Tab. Ibuprofen 400 mg
+   Timing: 0-0-1 (Once at night), After dinner
+   Duration: 5 days | Quantity: 5 tablets
+
+Follow-up: Review on 2026-03-22 if knee pain continues.
+(Synthetic made-up text for Paracetamol development testing only.)

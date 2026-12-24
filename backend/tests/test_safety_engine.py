@@ -233,12 +233,19 @@ def test_rate_limiter_client_ip_handles_render_proxy_and_resists_spoofing(monkey
         }
         return Request(scope)
 
-    # 1. Local/direct mode (neither RENDER nor TRUST_PROXY_HEADERS set): ignore forwarded headers
-    req = _make_request(
+    # 1. Direct non-loopback caller (neither RENDER nor TRUST_PROXY_HEADERS set): ignore forwarded headers
+    req_direct = _make_request(
+        {"True-Client-IP": "203.0.113.10", "X-Forwarded-For": "198.51.100.7"},
+        client_host="198.51.100.55",
+    )
+    assert get_client_ip(req_direct, env={}) == "198.51.100.55"
+
+    # Explicit TRUST_PROXY_HEADERS=false ignores forwarded headers even from local loopback
+    req_local_disabled = _make_request(
         {"True-Client-IP": "203.0.113.10", "X-Forwarded-For": "198.51.100.7"},
         client_host="127.0.0.1",
     )
-    assert get_client_ip(req, env={}) == "127.0.0.1"
+    assert get_client_ip(req_local_disabled, env={"TRUST_PROXY_HEADERS": "false"}) == "127.0.0.1"
 
     # 2. Behind Render (RENDER=true): True-Client-IP / CF-Connecting-IP beats spoofed X-Forwarded-For
     req_render = _make_request(

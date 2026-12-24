@@ -46,8 +46,12 @@ This guide covers deploying the **FastAPI safety backend on Render** and the **R
 1. Open your Supabase project → **SQL Editor** and confirm all numbered migrations have been applied in order (`001` through `009`, `010`, and `011`).
 2. Confirm Row Level Security is enabled on every public table and that `006_grants.sql` + `008`–`011` ran cleanly.
 3. After you deploy the frontend on Vercel (Step 4), come back to **Supabase → Authentication → URL Configuration** and set:
-   - **Site URL:** `https://<your-vercel-domain>`
-   - **Redirect URLs:** add `https://<your-vercel-domain>/**`
+   - **Site URL:** `https://<your-vercel-domain>` (for local testing, `http://localhost:5173`)
+   - **Redirect URLs:** add all of the following so password reset (`/auth/reset`) and email confirmation links work in both production and local development:
+     - `https://<your-vercel-domain>/auth/reset`
+     - `https://<your-vercel-domain>/**`
+     - `http://localhost:5173/auth/reset`
+4. **Password reset & built-in email rate limit:** Supabase's default built-in SMTP service has a strict low rate limit (around 2–4 auth emails per hour across the project). The app adds a 60-second cooldown on **Send reset link** and shows a plain `"Too many requests. Please try again in a few minutes."` message when Supabase rate-limits requests. Before opening the app to real users, configure a custom SMTP provider in **Supabase → Project Settings → Authentication → SMTP Settings**.
 
 ---
 

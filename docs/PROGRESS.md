@@ -493,3 +493,359 @@
 - **Backend fix (`backend/app/doctor_search.py`):** Added `normalize_supabase_project_url()` to normalize `SUPABASE_URL` to `scheme://host[:port]` before appending `/rest/v1/rpc/search_approved_doctors`. Kept the plain fallback message on failure while logging **only** the HTTP status code (`doctor_search_http_error status=<code>`), never URLs, keys, or response bodies.
 - **Frontend fix (`frontend/src/lib/supabase.ts`, `frontend/src/pages/DoctorsPage.tsx`):** Added `normalizeSupabaseUrl()` so a trailing `/rest/v1/` on `VITE_SUPABASE_URL` is stripped to origin before creating the Supabase client. Updated `DoctorsPage.tsx` to show a clear message when Supabase env vars are missing (`frontend/.env.local`) instead of silently showing `Directory (0)`, and to log only the HTTP status code (`doctor_search_rpc_failed`) when the RPC fails.
 - **Tests & verification:** Added `test_supabase_doctor_search_normalizes_rest_v1_url_parses_is_demo_and_logs_status_only` in `backend/tests/test_chatbot.py` (covering `is_demo: true`, `/rest/v1/` URL normalization, and status-only logging) and updated `frontend/scripts/test-appointments.mjs`. Live check of `run_find_doctors(General Physician, Pune)` now returns **1 row** (`Dr. Ananya Gokhale`, `is_demo: true`, `err: None`). Verified `pytest` (**88 / 88 passed**), `npm run test:appointments` (**9 / 9 passed**), and `npm run typecheck` (**0 errors**).
+
+
+## Phase 6: Scanner Upgrade (Done)
+- **Formats, real file-type validation, and pasted text (`backend/app/prescription_scanner.py`, `backend/app/main.py`):**
+  - Expanded file validation to accept real JPG (`\xff\xd8\xff`), PNG (`\x89PNG\r\n\x1a\n`), WebP (`RIFF...WEBP`), and PDF (`%PDF-`) up to `5 MB` (`413` over 5 MB; `400` on wrong/spoofed magic bytes or MIME mismatch).
+  - Added `POST /scan-prescription/text` for pasted prescription text (max `8,000` chars), sharing the exact same per-IP rate limiter (`scan_rate_limiter`) and global daily cap (`scan_global_daily_limiter`).
+  - Strengthened `SYSTEM_INSTRUCTION` and `USER_PROMPT` so all text in images, PDFs, and pasted text is treated strictly as untrusted data, never instructions, never invents missing fields, and never issues fraud verdicts.
+- **Expanded extraction schema (`backend/app/prescription_scanner.py`, `frontend/src/lib/safetyApi.ts`):**
+  - Added `duration` and `quantity` per medicine, `doctor_details` (`doctor_name`, `clinic_name`, `registration_number`, `prescription_date`, `signature_status`), and `follow_up` (`follow_up_date`, `follow_up_instructions`).
+  - Unsigned or unclear prescriptions are labelled `"Needs review"` (`review_label: "Needs review"`, `unsigned_or_unclear: true`), never a fraud verdict. Every extracted item has `needs_review: true` regardless of model confidence.
+- **Review UI, tablet-total calculator, reminder times, schedule preview, and follow-up handoff (`frontend/src/lib/prescriptionSchedule.ts`, `frontend/src/pages/PrescriptionScanPage.tsx`, `frontend/src/pages/DoctorsPage.tsx`):**
+  - Added Upload vs Paste text mode on `/app/scan`.
+  - Every extracted item is shown for explicit review regardless of model confidence (labelled as `"AI guess"`), with blank and unclear fields highlighted as prompts. Nothing is saved until every line is checked and `"I checked each line against my paper prescription"` is ticked.
+  - Added editable tablet-total suggestions when both frequency and duration are known, editable per-medicine reminder times (`<input type="time">` with Add/Remove/Reset), and a chronological schedule preview before saving.
+  - Added a `"Book a follow-up"` link when a follow-up date is stated, opening `/app/appointments?visitType=follow_up...` with a non-destructive banner (never auto-creating appointments).
+- **Synthetic fixtures, automated tests, and live results (`docs/samples/`, `backend/tests/test_prescription_scan.py`, `frontend/scripts/test-scanner-upgrade.mjs`, `docs/PRESCRIPTION_SCAN_TESTS.md`):**
+  - Created `sample_prescription.pdf`, `sample_prescription_pasted.txt`, `sample_wrong_type_renamed.png`, and `sample_prescription_prompt_injection.png` alongside existing clear and blurry PNG fixtures.
+  - Automated checks: `pytest` (**93 / 93 passed**), `npm run test:scanner` (**4 / 4 passed**), `npm run test:a11y` (**4 / 4 passed**), `npm run test:appointments` (**9 / 9 passed**), and `npm run build` (**0 errors**).
+  - Live `gemini-3.1-flash-lite` results documented honestly in `docs/PRESCRIPTION_SCAN_TESTS.md`, including real misread on blurry PNG (`Ibuprofen` misread as `"Regorafen"` at model confidence `0.8`, proving why unconditional human review + unknown-as-Grey rules are required), `"Tab. "`/`"Cap. "` prefixes on PDF, `"Dolo 650"` split into `"Dolo"` + `"650 mg"` on pasted text, clean `400`/`413` rejections on spoofed `.png` and `> 5 MB`, and full prompt-injection resistance on `sample_prescription_prompt_injection.png`.
+
+
+### Scanner Small Fix: Name Normalisation, Uncountable Frequencies & Zero-Storage Audit (Done)
+- **Deterministic scanned name normalisation (`backend/app/engine.py`, `backend/app/prescription_scanner.py`, `backend/app/main.py`, `frontend/src/lib/safetyApi.ts`, `frontend/src/pages/PrescriptionScanPage.tsx`):**
+  - Added `strip_form_prefix()` (removes leading `Tab.`, `Cap.`, `Syp.`, `Inj.`, `Tablet`, `Capsule`, etc.) and `SafetyRulesEngine.normalize_scanned_medicine_name(raw_name, strength)` so separate strength is tried strictly as exact `<name> <strength>` / `<name> <number>` against `brands.csv` and `known_ingredients` (e.g. `"Dolo"` + `"650 mg"` → `"Dolo 650"` → `paracetamol`, while `"Dolo"` + `"500 mg"` stays unmatched/grey — never guessed).
+  - Exposed `check_name`, `matched_in_checked_list`, and `matched_ingredient` on each `ScannedMedicineItem`, added optional `strength` on `POST /check` medicine items, and rendered an editable **"Name that will be checked against safety rules"** field on the confirm screen showing exact match status or `"Unmatched · will stay grey (never guessed)"`.
+- **Uncountable frequencies left blank (`frontend/src/lib/prescriptionSchedule.ts`, `PrescriptionScanPage.tsx`):**
+  - Added `isUncountableFrequency()` guarding `parseFrequencyPerDay()` and `calculateTabletTotalSuggestion()` so `SOS`, `as needed`, `PRN`, `weekly` (including `Once a week`, `Twice weekly`, day-of-week schedules), `alternate days` (`QOD`, `EOD`, `every other day`, `Alternate days (1-0-0)`), `fortnightly`, `monthly`, and `stat` schedules always return `null` (leaving tablet total blank and showing a neutral note instead of inventing a count).
+- **Zero-storage & zero-logging audit confirmed:**
+  - Verified uploaded images, PDFs, and pasted text are never written to disk, browser storage (`localStorage`/`sessionStorage`/`IndexedDB`), PWA caches (`vite.config.ts` enforces `NetworkOnly`), Supabase, or backend logs (`paracetamol.http` logs only `method`, `path`, `status`, `duration_ms`; `422`/unhandled errors never echo inputs; `UploadFile` is closed in a `finally` block immediately after reading bytes; React state clears `selectedFile`/`pastedText` and revokes `previewUrl` after saving).
+- **Tests & build:** Added `test_normalizes_form_prefixes_and_separate_strength_without_guessing` and `test_uploaded_images_pdfs_and_pasted_text_are_never_stored_or_logged` in `backend/tests/test_prescription_scan.py` and expanded `frontend/scripts/test-scanner-upgrade.mjs`. Verified `pytest` (**95 / 95 passed**), `npm run test:scanner` (**6 / 6 passed**), `npm run test:a11y` (**4 / 4 passed**), `npm run test:security` (**3 / 3 passed**), and `npm run typecheck` (**0 errors**).
+
+
+## Design Pass 1: Navigation, Layout, Family Hero Photo & Multi-Year History (Done)
+- **Viewport-sticky desktop sidebar (`frontend/src/components/layout/SidebarNav.tsx`, `navItems.ts`):** Fixed to viewport (`md:sticky md:top-0 md:h-screen md:overflow-y-auto`), always visible with zero hamburger menu, listing `Home` plus all 17 screens across the 5 labelled groups (`Daily care`, `Safety`, `Family and doctors`, `Health records`, `Your data`), each with icon + text and active route highlight, alongside the `Skip to main content` link in `AppShell.tsx`.
+- **Phone bottom bar (`BottomTabBar.tsx`):** Four large primary tabs (`Today`, `Medicines`, `Safety`, `Family`) plus **`Everything`** (`/app`) opening the full grouped Home view; no hamburger menu.
+- **Home page at `/app` (`frontend/src/pages/HomePage.tsx`, `App.tsx`):** Replaced `/app/all` (redirected to `/app`) with Home featuring a plain greeting, `"What do you need?"` search input, four large most-used tiles (`Today`, `Safety check`, `Scan a prescription`, `Find a doctor`), and the same five groups where every tile is a single link with an icon, a title of ≤ 3 words, and a description of ≤ 8 words.
+- **Inline `PersonChooser` (`PersonChooser.tsx`):** Removed the global `"Viewing for"` bar (`ProfileSwitcherBar`) from `AppShell.tsx` (moved signed-in `Sign out` to `UtilityBar.tsx`) and placed visible person name buttons ONLY in the page header of the 9 single-person screens (`Today`, `Medicines`, `Safety`, `Scan`, `Refills`, `Vitals`, `Reports`, `Child routine`, `Health profile`), and omitted it from `Home`, `Doctors`, `Appointments`, `Insurance`, `Privacy`, `Learn`, `Reminders`, and `How we tested`.
+- **Family member cards (`FamilyPage.tsx`):** Replaced the top list/switcher feel with member cards showing name, relationship, age, what they share, and latest dose status; selecting any card opens that person's `/app/today` with the chooser preset.
+- **Single dismissible Guest banner (`GuestSampleBanner.tsx`):** Added one dismissible `"You are viewing sample data"` banner at the top of `AppShell` for guests and removed screen-level `"Demo data"` pills from `ReportsPage`, `OfflineAndRemindersPage`, and `FamilyPage` (retaining print-only demo notices and demo-doctor pills).
+- **1080p warm family hero photo & multi-year history (`public/hero-family.jpg`, `HeroIllustration.tsx`, `HowItWorksWidgets.tsx`, `LandingPage.tsx`, `demoYearlyHistory.ts`, `ReportsPage.tsx`):**
+  - Replaced hero placeholder with a 1920×1080 sunlit Pune multi-generational family photograph harmonised to the warm cream and terracotta palette.
+  - Added `HealthHistoryOverYearsSection` on the Landing page with a draw-once 2022–2026 medicine consistency & hospital/clinic visit graph, interactive year selector, and an animated Days-of-the-Month calendar strip with a visible `"Pause calendar motion"` button (fully stopping under `prefers-reduced-motion`).
+  - Added a calm, filterable **Health history across years** timeline (by year and category: hospital visits, clinic checkups, medicines, lab checks) per person on `/app/reports#yearly-history`.
+- **Verification & Lighthouse 13.9.1 Accessibility:**
+  - Real Lighthouse accessibility: **Home (`/app`) 100/100**, **Today (`/app/today`) 100/100**, **Family (`/app/family`) 100/100**, **Doctors (`/app/doctors`) 100/100**, **Landing (`/`) 100/100** (0 failed audits).
+  - Responsive checks: **0px overflow** at `320px` (`18px` body) and `200% zoom` (`640px` + `22px` body) across Home, Today, Family, Doctors, and Landing.
+  - Automated suites: `test:nav` (**6 / 6**), `test:a11y` (**4 / 4**), `test:phase8` (**8 / 8**), `test:scanner` (**6 / 6**), `test:appointments` (**9 / 9**), `test:reports` (**4 / 4**), `test:offline` (**4 / 4**), `test:security` (**3 / 3**), `check:contrast` (**13/13 AA + 13/13 AAA**), `pytest` (**98 / 98**), and `npm run build` (**0 errors**).
+
+
+## Phase 8: Extras — Vitals, Inventory, Insurance, Child Routine, High Contrast, Health Education, Helplines & Family Sharing Flags (Done)
+- **Database migration (`supabase/migrations/014_phase8_extras.sql` — SQL file only, NOT executed against Supabase):**
+  - Added 6 new tables: `public.vitals_logs`, `public.medicine_inventory`, `public.insurance_policies`, `public.insurance_claims`, `public.family_alerts`, and `public.child_routine_stickers`.
+  - Enabled Row Level Security on every new table, revoked `ALL` from `public, anon, authenticated`, explicitly revoked `TRUNCATE, TRIGGER, REFERENCES`, granted least-privilege `select, insert, update, delete` to `authenticated` only (zero grants to `anon`, never `GRANT ALL`).
+  - Enforced `policy_number_last4 ~ '^[A-Za-z0-9]{1,4}$'` on `public.insurance_policies` (physically impossible to store a full policy number; both insurance tables strictly owner-only).
+  - Added `share_vitals` and `share_alerts` (both `boolean not null default false`) to `public.family_members`, updated `public.accept_family_invite(...)` with `p_`-prefixed parameters (reverse link defaults all 6 flags to `false`), and gated caregiver reads on `vitals_logs` (`share_vitals = true`, `member_type = 'self'`), `family_alerts` (`share_alerts = true`), and low-stock `medicine_inventory` (`share_alerts = true` and `quantity_on_hand <= refill_threshold`).
+  - Added all 6 new tables to both `public.export_my_data()` (zero user-ID args, scoped strictly to `auth.uid()`) and `public.delete_my_data(p_confirmation text)` (requires `'DELETE'`, preserves `010` blank-profile reset and demo doctors `is_demo = false`).
+- **(1) Vitals tracker (`/app/vitals`, `VitalsPage.tsx`, `vitalsStore.ts`, `VitalsTrendChart.tsx`):**
+  - Tracks BP (systolic/diastolic mmHg), blood sugar (mg/dL + timing context), weight (kg), temperature (°C), date/time, and notes per family member (Aaji/Rohan/Aarav in Guest Demo; Self + parent-managed `child_profiles` when signed in).
+  - Renders neutral accessible inline SVG trend charts with zero clinical rating bands and zero interpretation (never labels any reading normal, high, or low).
+- **(2) Inventory & refill thresholds (`/app/inventory`, `InventoryPage.tsx`, `inventoryStore.ts`):**
+  - Tracks stock counts, daily usage estimate, and refill thresholds with quick `-1` / `+10` adjusters, parent-only guard on child profiles, optional low-stock family alert posting (`family_alerts`), and plain outbound pharmacy links (Jan Aushadhi Kendra `janaushadhi.gov.in`, Apollo Pharmacy, Tata 1mg, PharmEasy, Netmeds) with an explicit no-partnership / no-endorsement disclaimer.
+- **(3) Insurance tracker (`/app/insurance`, `InsurancePage.tsx`, `insuranceStore.ts`):**
+  - Tracks user-entered policies and claims; `extractPolicyLast4()` + `maxLength={4}` store ONLY the last 4 alphanumeric characters (displayed masked as `•••• 4821`, never storing full numbers).
+  - Links to official government eligibility portals: Ayushman Bharat PM-JAY (`beneficiary.nha.gov.in`, `pmjay.gov.in`), MJPJAY Maharashtra (`jeevandayee.gov.in`), and IRDAI (`irdai.gov.in`).
+- **(4) Simple child routine view (`/app/child-routine`, `ChildRoutinePage.tsx`, `ChildIllustrations.tsx`, linked from `TodayPage.tsx`, `SignedInFamilySection.tsx`, `AllPage.tsx`):**
+  - Big custom SVG time-of-day & medicine pictures with 6 calm, gentle SVG stickers; strictly read-only on medicines with an explicit parent-managed lock notice so a child cannot add, edit, or delete medicines.
+- **(5) High-contrast mode (`tokens.css`, `tokens.ts`, `index.css`, `AppSettingsContext.tsx`, `UtilitySheets.tsx`, `AllPage.tsx`, `check-contrast.mjs`):**
+  - Added persisted `contrastMode` (`standard` / `high` via `data-contrast="high"`), accessible from the global Help & display sheet on every screen and from `/app/all`, achieving WCAG 2.2 AAA across all 13 contrast pairs (`8.15:1` to `21.00:1`).
+- **(6) Health education hub (`/app/learn` & `/app/learn/:slug`, `EducationHubPage.tsx`, `educationPages.ts`):**
+  - Added 6 short original health guides (*Taking medicines safely every day*, *Using antibiotics responsibly*, *Tracking blood pressure at home*, *Everyday care with diabetes*, *Preventing dehydration with ORS*, *Childhood vaccination basics in India*) in **English, Hindi, and Marathi**, citing official WHO (`who.int`) and Government of India (`mohfw.gov.in`, `janaushadhi.gov.in`) sources, with every page explicitly flagged **`Needs review`**.
+- **(7) Helplines verification (`EmergencySheet.tsx`, `en.ts`, `hi.ts`, `mr.ts`):**
+  - **`104` Health Helpline:** Confirmed on official `.gov.in` sources (`arogya.maharashtra.gov.in`, `nhm.uk.gov.in`, `web.umang.gov.in`) as a state-level NHM medical advice & health information helpline (availability varies by state) → **added** with two-step call confirmation.
+  - **`Kiran 1800-599-0019`:** **Unconfirmed as an active standalone helpline** — official Government of India PIB announcements (February 2024) state KIRAN was merged into **Tele-MANAS (`14416` / `1-800-891-4416`)** and phased out → **NOT added**; confirmed active **Tele-MANAS `14416`** (`mohfw.gov.in` / `pib.gov.in`) is included instead with two-step call confirmation.
+- **(8) Family sharing flags for vitals & alerts (`SignedInFamilySection.tsx`, `014_phase8_extras.sql`):**
+  - Added independent `share_vitals` and `share_alerts` checkboxes (defaulting to `false`) in join, manage sharing, withdraw-all (resets all 6 flags), and caregiver shared-with-you views.
+- **Privacy tests, unit tests & production build:**
+  - Expanded `backend/tests/test_privacy_migration.py` and `docs/PRIVACY_TEST_PLAN.md` to cover all 6 new tables, RLS, minimal grants, last-4 policy check, `export_my_data`, `delete_my_data`, and `share_vitals` / `share_alerts`.
+  - Added `frontend/scripts/test-phase8-extras.mjs` (`npm run test:phase8`).
+  - Verified: `pytest` (**98 / 98 passed**), `npm run check:contrast` (**13 / 13 standard AA + 13 / 13 high-contrast AAA passed**), `npm run test:phase8` (**8 / 8 passed**), `npm run test:a11y` (**4 / 4 passed**), `npm run test:security` (**3 / 3 passed**), `npm run test:scanner` (**6 / 6 passed**), `npm run test:appointments` (**9 / 9 passed**), `npm run test:reports` (**4 / 4 passed**), `npm run test:offline` (**4 / 4 passed**), and `npm run build` (`tsc -b && vite build`, **0 errors**).
+
+
+## Design Pass 2: Look, Blur Depth, Quiet Controls & Plain Wording (Done)
+- **Photography (`frontend/public/images/hero-family.webp`, `frontend/public/images/family-band.webp`, `HeroIllustration.tsx`, `FamilyPage.tsx`):**
+  - Encoded crisp 1920×1080 `hero-family.webp` for the full-width rounded Landing hero container with a warm espresso gradient scrim on desktop and a solid warm cream panel under the photo on phones, real descriptive alt text, and no placeholder caption.
+  - Encoded `family-band.webp` and mounted it as a softly blurred band behind the frosted Family page header (`PageHeaderBand`).
+- **Blur, depth, and safe fallbacks (`frontend/src/index.css`, `PageHeaderBand.tsx`):**
+  - Added `.landing-floating-nav` (semi-opaque cream + `backdrop-filter: blur(14px)`), `.hero-ambient-glow` (soft warm blurred gradient shapes behind the hero), and `.app-header-band` + `.app-frosted-header` (frosted page headers ONLY — never behind body text, medicine names, or safety results).
+  - Added solid-colour fallbacks when `backdrop-filter` is unsupported (`@supports`), under `@media (prefers-reduced-transparency: reduce)`, and in high-contrast mode (`data-contrast="high"`), plus zero motion under `prefers-reduced-motion`.
+- **Fewer pills & quiet bar (`UtilityBar.tsx`, `SidebarNav.tsx`, `PersonChooser.tsx`, `GuestSampleBanner.tsx`, `HomePage.tsx`, `FamilyPage.tsx`, `LandingPage.tsx`, `PatientSummaryCard.tsx`):**
+  - Made `Language`, `Listen`, `Help`, and `Emergency` one quiet bar of icon + text buttons with `12px` corners.
+  - Kept `rounded-full` pills strictly for main CTA buttons and small status tags; converted secondary actions, tabs, sidebar links, and `PersonChooser` to `rounded-[12px]`; removed decorative eyebrow/demo badges.
+- **Plain sentence-case copy & visual hierarchy:**
+  - Shortened copy across Landing, Home, Family, Doctors, Reports, Scan, Medicines, Refills, Vitals, Child routine, and Reminders so headings have at most one short sentence (none when clear).
+  - Used at most two borderless soft-tinted/white card styles per screen with varied card sizes for hierarchy (e.g. featured `Today` card on Home) and left-aligned text.
+- **Verification & real contrast / Lighthouse results:**
+  - **Hero overlay pixel contrast (rendered `570×347` text area over `hero-family.webp` + scrim):** `#FBF7F0` headline/body **min `9.68:1` / max `17.83:1`**; `#F3B192` italic accent **min `5.67:1` / max `10.44:1`** (all >= 4.5:1 AA).
+  - **Token contrast (`check:contrast`):** **13 / 13 AA** + **13 / 13 AAA** passed.
+  - **Lighthouse 13.9.1 Accessibility:** Landing **100/100**, Home **100/100**, Today **100/100**, Family **100/100**, Doctors **100/100** (0 failed audits).
+  - **Responsive overflow:** **0px overflow** at `320px` (`18px` body) and `200% zoom` (`640px` + `22px` body) across all 5 screens.
+  - **Test suites & build:** `test:nav` (**6/6**), `test:a11y` (**4/4**), `test:phase8` (**8/8**), `test:scanner` (**6/6**), `test:appointments` (**9/9**), `test:reports` (**4/4**), `test:offline` (**4/4**), `test:security` (**3/3**), `pytest` (**98/98**), `npm run build` (**0 errors**).
+
+## Design Pass 3: Inner Screens, Two-Column Layout & Frosted Photo Headers (Done)
+- **Uploaded family photos & Function-style translucent Landing bar (`frontend/public/images/care-band.webp`, `frontend/public/images/family-band.webp`, `UtilityBar.tsx`, `HeroIllustration.tsx`, `index.css`):**
+  - Encoded both user-uploaded family photos to WebP: `family-band.webp` (blurred behind the Family page frosted header) and `care-band.webp` (blurred warm golden-hour backdrop behind `PageHeaderBand` across inner screens).
+  - Updated the Landing desktop floating navbar (`.landing-floating-nav-glass`) to sit cleanly inside the top of the rounded hero photo with smoked translucent blur (`backdrop-filter: blur(22px) saturate(1.3)`), switching to frosted cream on scroll past the hero and solid colours when `backdrop-filter` is unsupported, under `prefers-reduced-transparency: reduce`, or in high-contrast mode.
+- **Two-column wide layout at `>=1100px` (`index.css`, `AppShell.tsx`, `SidebarNav.tsx`, `GuestSampleBanner.tsx`, `ContextCards.tsx`):**
+  - Added `.two-col-layout` (`minmax(0, 760px)` main column + `320px` right-hand context column at `@media (min-width: 1100px)`, stacking cleanly on phones and narrow screens) and widened the desktop content shell to `max-w-[1144px]`.
+  - Added reusable right-hand context cards reusing existing data only (`SafetyContextCard`, `NextAppointmentContextCard`, `LowStockContextCard`) across:
+    - **Today:** Safety status, next appointment, and low-stock refills.
+    - **Medicines:** Safety status and low-stock refills.
+    - **Safety:** Checked profile summary (warnings, medicines, allergies, quick links).
+    - **Family:** Sharing summary card + sample clock control alongside the 2-column member card grid.
+    - **Vitals:** Neutral personal-log summary card (no clinical interpretation).
+    - **Reports:** Quick summary + CSV / `.ics` export card (hidden in print-to-PDF mode).
+- **Header summary strips & warm empty states (`PageHeaderBand.tsx`, `TodayPage.tsx`, `MedicinesPage.tsx`, `SafetyPage.tsx`, `FamilyPage.tsx`, `VitalsPage.tsx`, `ReportsPage.tsx`, `HomePage.tsx`, `DoctorsPage.tsx`):**
+  - Added real-data 2–3 item summary strips inside every frosted page header (showing `"Safety unchecked"` in neutral tone rather than green `"0 warnings"` whenever the safety server is unreachable).
+  - Kept frosted header styling strictly on page headers (`PageHeaderBand`), never behind body text, medicine names, or safety results.
+  - Added warm, clear empty states with one primary next-step button on Today, Medicines, Vitals, Reports, and the Next appointment card.
+- **Verification & real Lighthouse / viewport matrix results:**
+  - **Viewport & high-contrast overflow matrix (`1280px`, `1920px`, `390px`, `320px` × `18px` & `22px` text + high-contrast mode):** **0px horizontal overflow** across all 9 audited screens (`/`, `/app`, `/app/today`, `/app/medicines`, `/app/safety`, `/app/family`, `/app/doctors`, `/app/vitals`, `/app/reports`); confirmed side-by-side 2-column layout at `1280px` on all 6 inner two-column screens.
+  - **Token contrast (`check:contrast`):** **13 / 13 AA** + **13 / 13 AAA** passed.
+  - **Lighthouse 13.9.1 Accessibility:**
+    - Home (`/app`): **100/100** (0 failed)
+    - Today (`/app/today`): **100/100** (0 failed)
+    - Medicines (`/app/medicines`): **100/100** (0 failed)
+    - Safety (`/app/safety`): **100/100** (0 failed)
+    - Family (`/app/family`): **100/100** (0 failed)
+    - Doctors (`/app/doctors`): **100/100** (0 failed)
+    - Vitals (`/app/vitals`): **100/100** (0 failed)
+    - Reports (`/app/reports`): **100/100** (0 failed)
+    - Landing (`/`): **100/100** (0 failed)
+  - **Test suites & build:** `test:nav` (**6/6**), `test:a11y` (**4/4**), `test:phase8` (**8/8**), `test:appointments` (**9/9**), `test:reports` (**4/4**), `test:offline` (**4/4**), `test:security` (**3/3**), `npm run build` (**0 errors**).
+
+## Design Pass 4: Frosted Cream Navbar, Bright Full-Width Hero, Flat Surfaces, Plain Copy & Maven Footer (Done)
+- **Frosted cream floating navbar (`index.css`, `UtilityBar.tsx`, `check-contrast.mjs`):**
+  - Styled `.frosted-floating-nav` with `rgba(251, 247, 240, 0.75)`, `backdrop-filter: blur(16px) saturate(1.2)`, and a 1px `#E8DFD2` hairline border, with solid `#FBF7F0` fallback when `backdrop-filter` is unsupported and under `prefers-reduced-transparency: reduce` (plus solid `#FFFFFF` + 2px `#111111` in high-contrast mode).
+  - Verified worst-case contrast in `check:contrast`: `#2A2B2F` ink over `0.75` cream composited on `#000000` (`#BCB9B4`) = **7.23:1 (AAA)**; over `#FFFFFF` (`#FCF9F4`) = **13.46:1 (AAA)**.
+- **Full-width bright warm Landing hero (`frontend/public/images/hero-family.jpg`, `HeroIllustration.tsx`, `LandingPage.tsx`, `index.css`):**
+  - Replaced the boxed hero card and dark overlay with an edge-to-edge full-width warm hero using `frontend/public/images/hero-family.jpg` (soft focus `blur(5px)` on desktop image only) and a bright cream-to-transparent left gradient (zero dark overlay, nothing black). Stacks cleanly on phones (photo on top, text on solid cream below).
+  - Verified real rendered pixel contrast at `1280px`: `#2A2B2F` headline **10.99:1–13.33:1**, subtext **12.56:1–13.22:1**, `#B05A36` terracotta italic `now?` **4.22:1–4.51:1** (passes WCAG 2.2 AA large text >= 3.0:1; token `#B05A36` on `#FBF7F0` canvas = **4.51:1 AA**).
+- **Flat surfaces & duplicate label cleanup (`PageHeaderBand.tsx`, `HomePage.tsx`, `LandingPage.tsx`, `HowItWorksWidgets.tsx`):**
+  - Removed the thick 10px gradient/photo frame around `PageHeaderBand` ("Good morning" on `/app` and all inner page headers) and drop shadows, using flat surfaces with 1px `#E8DFD2` hairline borders and generous spacing.
+  - Removed duplicate `"What do you need?"` placeholder on `/app` (`HomePage.tsx`) so the label appears once.
+- **Typography & single italic accent (`tokens.css`, `tokens.ts`, `index.css`, `LandingPage.tsx`, `HealthChatbotSection.tsx`):**
+  - Set ink to `#2A2B2F`, desktop hero Fraunces headline to **70.02px** (`line-height: 0.96`, `-0.03em`), desktop section headlines to **57.01px** (`line-height: 1.0`, `-0.025em`), and limited italic terracotta `#B05A36` to strictly **1 word** on Landing (`now?`).
+- **Concrete human copy & yearly history (`HeroIllustration.tsx`, `HowItWorksWidgets.tsx`, `demoYearlyHistory.ts`, `ReportsPage.tsx`):**
+  - Updated Hero to `"What do I take now?"` with `"Paracetamol checks your family's medicines, reminds you on time, and shows a caregiver when a dose is missed."`
+  - Removed `"STEADY ROUTINE (80%+)"`, `"1 hospital"` year-tab pills, `"Every day logs morning and night doses plus clinic visits in one calm strip"`, and `eGFR` clinical values from summary lines.
+  - Replaced with `"Doses on time, by year"`, year-only tabs with a small dot and `"Hospital visit"` legend, `"94% of doses on time"` and `"No hospital visits this year"`, `"This month"`, `"Pause motion"`, and clear `"Demo data"` labels.
+- **Multi-column footer (`SiteFooter.tsx`):**
+  - Rebuilt `SiteFooter` in Maven's tidy 4-column structure (**Product**, **Safety**, **Doctors**, **Legal**) with **Limitations**, **Privacy**, and **Emergency card** links.
+- **Verification:** `check:contrast` (**18/18 AA** + **15/15 AAA**), `test:nav` (**6/6**), `test:a11y` (**4/4**), `test:phase8` (**8/8**), `test:reports` (**4/4**), `test:security` (**3/3**), `npm run build` (**0 errors**), **0px overflow** across `1280px`, `390px`, `320px` at `18px` & `22px` text.
+
+## Design Pass 5: White / Mint / Deep Teal Palette & Editorial Landing Page (Done)
+- **Design tokens & palette (`tokens.css`, `tokens.ts`, `index.css`, `check-contrast.mjs`):**
+  - Replaced cream and terracotta with white `#FFFFFF` base, pale mint `#F1F8F7` alternate sections, ink `#0E2A2F`, muted `#3A5459`, deep teal `#0B4F5C` dark sections, accent teal `#0E7C86`, sea green `#2E9E83` (used with `#0E2A2F` ink or non-text accents only, never near safety status badges), and soft blue `#3B82C4` (decorative/chart accents only).
+  - Kept all four safety status colours unchanged (`#1F6B4A`/`#E3F2EA`, `#7A4E00`/`#FFF0C7`, `#A8201A`/`#FDE7E4`, `#47505A`/`#ECEEF1`).
+  - Updated `check:contrast`: **18/18 standard AA** (including `#0E2A2F` on `0.75` frosted white over `#000000` = **8.21:1**, `#0E2A2F` on `#2E9E83` = **4.55:1**, `#0E7C86` on `#FFFFFF` = **4.95:1** and `#F1F8F7` = **4.59:1**, `#8CE6D5` on `#0B4F5C` = **6.29:1**) and **14/14 high-contrast AAA** passed.
+- **Self-hosted typography (`main.tsx`, `index.css`):**
+  - Imported self-hosted `@fontsource/fraunces/300.css` and `@fontsource/fraunces/300-italic.css`.
+  - Measured at `1280px`: Fraunces `300` hero **72px** (`line-height: 0.96`, `-0.03em`), Fraunces `300` sections **56.02px** (`line-height: 0.98`, `-0.025em`), Atkinson Hyperlegible `400` body **18px**; never thin under `28px`.
+- **Landing hero, frosted white navbar & alternating sections (`HeroIllustration.tsx`, `LandingPage.tsx`, `HowItWorksWidgets.tsx`, `HealthChatbotSection.tsx`):**
+  - Full-width softly blurred (`blur(8px)`) bright warm family photo (`hero-family.jpg`) with a white-to-transparent left gradient (zero dark overlay, nothing black), crisp unblurred Today phone preview on desktop right, stacked photo-over-white on phones, and floating frosted white navbar (`rgba(255,255,255,0.75)` + `blur(16px)` + solid white fallback).
+  - Verified rendered hero pixel contrast at `1280px`: `#0E2A2F` headline **13.60:1–14.97:1**, subtext **13.74:1–14.97:1**, `#0E7C86` italic *now?* **4.71:1–4.90:1**.
+  - Alternating light (`#FFFFFF` / `#F1F8F7`) and deep teal (`#0B4F5C`) sections with uppercase eyebrows + hand-drawn arrow SVG, two-tone headlines (`What do I take now?`, `Add it. Check it. Remember it.`, `Safety rules, not guesses.`, `Who knows when a dose is missed?`, `Approved doctors, demo preview`, `Ask a health question`, `Clear about our limits.`), varied-size step cards (5+7 and 12-col), `"Rules decide safety, not AI"` + four safety states on deep teal, six fictional demo doctors labelled `"Demo data"`, pill buttons with circular arrow icons, 24px scroll reveals, hover image zoom, and `"Pause motion"` controls.
+- **Wordmark footer & floating chat button (`SiteFooter.tsx`, `LandingPage.tsx`):**
+  - Added huge faint `"Paracetamol"` wordmark behind the 4 columns (`Product`, `Safety`, `Doctors`, `Legal`) with `Limitations`, `Privacy`, and `Emergency card` links and zero fake ratings/awards/counts.
+  - Added bottom-right floating `"Ask a question"` pill button that scrolls to and focuses `#health-chat-input`, verified never covering the top-bar Emergency button at `1280px` and `390px`.
+- **Verification:** `check:contrast` (**18/18 AA + 14/14 AAA**), `test:nav` (**6/6**), `test:a11y` (**4/4**), `test:phase8` (**8/8**), `test:reports` (**4/4**), `test:security` (**3/3**), `npm run build` (**0 errors**), **0px overflow** across `1280px`, `390px`, `320px` at `18px` & `22px` text.
+
+## Landing Page Fixes: Frosted Hero Panel, Coloured Section Bands, Exact Safety Copy & Teal Footer Wordmark (Done)
+- **Hero frosted panel & full-bleed photo (`HeroIllustration.tsx`, `index.css`):**
+  - Removed the white left gradient mask completely; full-colour softly blurred (`blur(6px)`) `hero-family.jpg` spans the full hero with no white mask and no dark overlay, falling back to a soft mint-to-teal gradient (`.hero-fallback-gradient`) if the image is missing.
+  - Wrapped eyebrow, headline, subtext, buttons, and caption inside `.hero-frosted-panel` (`rgba(255,255,255,0.65)`, `backdrop-filter: blur(18px)`, `28px` radius, `1px` `#D8E7E6` hairline border) with solid `#FFFFFF` fallback when `backdrop-filter` is unsupported, under `prefers-reduced-transparency: reduce`, and in high-contrast mode; phone width stacks photo on top and panel below.
+- **Coloured section bands (`index.css`, `tokens.css`, `tokens.ts`, `LandingPage.tsx`, `HowItWorksWidgets.tsx`, `HealthChatbotSection.tsx`):**
+  - Replaced plain white section backgrounds with soft gradients across pale mint `#F1F8F7`, light teal `#D9EEF0`, soft blue tint `#E6F0FA`, and sea green tint `#E3F4EE` while keeping deep teal `#0B4F5C` bands and crisp white `#FFFFFF` cards on every coloured band.
+- **Exact four safety card copy & visual hierarchy (`LandingPage.tsx`):**
+  - Updated the four safety cards with exact plain wording, paired icons and labels, varied card heights, and Red leading visually (`Don't take these together`, `Check first`, `Nothing found in our list` with `"No known problem found in our checked list"`, `We can't tell`).
+- **Footer wordmark & logo check (`SiteFooter.tsx`):**
+  - Raised decorative `aria-hidden` `"Paracetamol"` wordmark visibility to teal `#0E7C86` at `20%` opacity over a mint-to-teal gradient (`.band-footer-mint-teal`).
+  - Checked `frontend/public/brand/` — directory does not exist, so kept the current `P` tile untouched.
+- **Verification (no screenshots run):** `npm run build` (**0 errors**), `check:contrast` (**28/28 AA** + **23/23 AAA**), `test:nav` (**6/6**), `test:a11y` (**4/4**), `test:phase8` (**8/8**), `test:appointments` (**9/9**), `test:reports` (**4/4**), `test:offline` (**4/4**), `test:security` (**3/3**), `test:scanner` (**6/6**).
+
+## Visual Pass: Authentic Family Photos, Soft Depth Backdrop, Frosted Glass Cards, Tabular Numerals & Bug Fixes (Done)
+- **Authentic uploaded family photos (`frontend/public/images/hero-family.jpg`, `family-generations.jpg`, `family-child.jpg`, `HeroIllustration.tsx`, `LandingPage.tsx`):**
+  - Removed the AI-generated `hero-family.webp` and replaced `hero-family.jpg` with the uploaded multi-generational Indian family photo (softly blurred `blur(7px)` on desktop behind the frosted hero panel).
+  - Placed `family-generations.jpg` and `family-child.jpg` in the Landing Family & Caregivers section with gentle hover zoom and accurate alt text.
+- **App depth backdrop & floating frosted glass cards (`index.css`, `AppShell.tsx`, `PageHeaderBand.tsx`, `HomePage.tsx`, `PatientSummaryCard.tsx`, `LandingPage.tsx`, `HowItWorksWidgets.tsx`, `HealthChatbotSection.tsx`):**
+  - Added `.app-depth-shell` (`#F1F8F7` -> `#D9EEF0` -> `#E6F0FA`) with three fixed mid-tone blurred colour blobs (teal, sea green, blue) behind app content.
+  - Applied frosted glass styling (`rgba(255,255,255,0.72)`, `backdrop-filter: blur(18px) saturate(1.3)`, `1px solid rgba(255,255,255,0.6)`, `0 12px 40px rgba(11,79,92,0.12)`, `28px` radius, gentle hover lift) across app and landing cards/panels/tiles, with solid `#FFFFFF` fallbacks when `backdrop-filter` is unsupported, under `prefers-reduced-transparency: reduce`, and in high-contrast mode.
+- **Self-hosted lining tabular numerals (`tokens.css`, `index.css`):**
+  - Added `@font-face` `ParacetamolNumerals` scoped to `unicode-range: U+0030-0039` using self-hosted `@fontsource/fraunces` woff2 files with `font-variant-numeric: lining-nums tabular-nums`, giving plain unslashed zeros across all numbers while keeping Atkinson Hyperlegible for words.
+- **Calm safety cards, zero continuous motion & footer clearance (`HowItWorksWidgets.tsx`, `LandingPage.tsx`, `SiteFooter.tsx`, `index.css`):**
+  - Restyled the Add/Check/Remind safety examples and the deep teal safety cards with thin left-edge coloured bars, display-font state pills with icons, and exact plain demo rows (`Warfarin and ibuprofen: don't combine`, `Crocin and Dolo 650: same ingredient`, `Calpol: nothing found in our list`, `Unknown name: we can't tell`).
+  - Removed all continuously moving marquees/calendar loops and all `"Pause motion"` buttons, keeping only one-off scroll reveals and hovers disabled under `prefers-reduced-motion`.
+  - Moved the footer `Limitations` link into the Legal column and a quiet row cleanly above the decorative teal `#0E7C86`/20 `"Paracetamol"` wordmark so nothing overlaps it.
+- **Bugs fixed (`formatMedicineText.ts`, `PatientSummaryCard.tsx`, `HealthProfilePage.tsx`, `EmergencyCardPage.tsx`, `PersonChooser.tsx`, `FamilyPage.tsx`, `SignedInFamilySection.tsx`, `DemoFamilyContext.tsx`, `MedicinesPage.tsx`, `DoctorDashboardPage.tsx`):**
+  - Hid unknown (`age <= 0`) age segments across patient cards, profiles, emergency card, person chooser, and family views instead of showing `0` / `0 years`.
+  - Added `formatMedicineLineText` to fix `"For 2daya a week"` -> `"For 2 days a week"` and normalize missing spaces and singular/plural units on medicine schedule lines.
+- **Verification (no screenshots run):** `npm run build` (**0 errors**), `check:contrast` (**34/34 AA** + **23/23 AAA**), `test:nav` (**6/6**), `test:a11y` (**4/4**), `test:phase8` (**8/8**), `test:appointments` (**9/9**), `test:reports` (**4/4**), `test:offline` (**4/4**), `test:security` (**3/3**), `test:scanner` (**6/6**).
+
+## Global Ask-a-Question Drawer & Full Hindi / Marathi Translation Pass (Done)
+- **Global floating "Ask a question" button & focus-trapped drawer (`GlobalChatbotWidget.tsx`, `HealthChatbotSection.tsx`, `App.tsx`, `LandingPage.tsx`):**
+  - Mounted `<GlobalChatbotWidget />` once inside `BrowserRouter` in `App.tsx` so the floating bottom-right `"Ask a question"` button appears on every page (Landing, all `/app/*` pages, `/auth`, `/doctor/*`, and `/admin/*`).
+  - Positioned above the phone bottom tab bar on `/app/*` (`bottom-24 right-4 md:bottom-5 md:right-5`) and `bottom-5 right-5` elsewhere so it never covers the top-bar Emergency button, bottom tab bar, or footer links.
+  - Opens the existing `HealthChatbotSection` (`variant="drawer"`) inside an accessible focus-trapped side drawer on desktop / bottom sheet on phone (`role="dialog"`, `aria-modal="true"`, Tab/Shift+Tab focus trap, `Escape` closes, returns focus to trigger).
+  - Preserves strict chatbot privacy isolation: `GlobalChatbotWidget` never imports or accesses medicines, dose logs, profile, or auth records—the chatbot receives only what the person types and keeps all existing emergency, self-harm, dose-refusal, and daily-cap rules.
+- **Full Hindi & Marathi UI translation (`en.ts`, `hi.ts`, `mr.ts`, `translateUi.ts`, `UiLanguageBridge.tsx`, `EmergencyCardPage.tsx`, `AppSettingsContext.tsx`):**
+  - Audited all active pages, components, forms, buttons, errors, empty states, footer, doctor, admin, and chatbot UI (`52` files), adding **1,150 pre-written strings to Hindi (`HI_UI_STRINGS` in `hi.ts`)** and **1,150 pre-written strings to Marathi (`MR_UI_STRINGS` in `mr.ts`)** while keeping medicine and brand names in English.
+  - Added `<UiLanguageBridge />` + `translateUiText` (dictionary + dynamic pattern rules for counts, ages, times, and confirmed medicines) so switching languages updates the entire active page immediately without a reload and persists in `localStorage` (`paracetamol.language`).
+  - Marked all Hindi and Marathi safety and emergency text (Safety, Today banner, Emergency sheet, Emergency card, and Health chatbot) with `"Draft translation, not yet reviewed"`.
+- **Automated completeness test (`frontend/scripts/test-i18n-completeness.mjs`, `npm run test:i18n`):**
+  - Added `test:i18n` (**4/4** passed), which AST-scans every active page and component and fails if any user-facing string remains untranslated English when Hindi or Marathi is selected (excluding medicine names, proper nouns, acronyms, and numbers).
+- **Verification (no screenshots run):** `npm run build` (**0 errors**), `test:i18n` (**4/4**), `test:nav` (**6/6**), `test:a11y` (**4/4**), `test:phase8` (**8/8**), `test:appointments` (**9/9**), `test:reports` (**4/4**), `test:offline` (**4/4**), `test:security` (**3/3**), `test:scanner` (**6/6**), `check:contrast` (**34/34 AA** + **23/23 AAA**).
+
+## Read-Aloud Page Scripts, Real Device Dates & `/app/history` (Done)
+- **Read-aloud upgrade (`speechVoice.ts`, `speech.ts`, `useSpeechFeedback.ts`, `PageSpeechContext.tsx`, `PageListenBar.tsx`, `UtilityBar.tsx`, `UtilitySheets.tsx`, `AppShell.tsx`, `HeroIllustration.tsx`, `AuthPage.tsx`, `DoctorDashboardPage.tsx`, `AdminPage.tsx`, `DoctorsPage.tsx`):**
+  - Mounted one `"Listen to this page"` button (`<PageListenBar />`) with a visible `"Stop"` button at the top of `<main>` on every page (Landing, all `/app/*` pages, `/auth`, `/doctor/*`, and `/admin/*`) and removed the top-bar `Listen` button from `UtilityBar.tsx`.
+  - Built 3-to-6 sentence data-driven scripts (`buildPageSpeechScript`) in English, Hindi, and Marathi for every route (Today next dose/time/food/warning, Safety status/top finding, Find a doctor live matching count, History real rate/streak, etc.), speaking medicine names via the local-script mapping (`formatMedicineForSpeech`).
+  - Updated voice choice (`scoreVoiceNaturalness` / `pickBestHumanVoice`) to wait for `voiceschanged`, prefer `Natural`, `Neural`, `Online`, `Enhanced`, or `Google` without gender assumptions, speak sentence-by-sentence at `rate = 0.9` and `pitch = 1.0` with a `240 ms` pause between sentences, stop any active speech before starting, and show `"No <Language> voice on this device"` with a `"Read in English"` button when unavailable.
+  - Added a quiet `"Voice"` note in the Help sheet (`UtilitySheets.tsx`) explaining browser/device voice availability and that Microsoft Edge often includes more Indian-language voices.
+  - **Local machine voice probe (Windows SAPI + OneCore installed voices):**
+    - Installed voices on this machine: `Microsoft Heera - English (India)` (`en-IN`), `Microsoft Ravi - English (India)` (`en-IN`), `Microsoft George/Hazel/Susan` (`en-GB`), `Microsoft David/Mark/Zira` (`en-US`).
+    - Selected by `pickBestHumanVoice`: **English -> `Microsoft Heera - English (India)` (`en-IN`)**, **Hindi -> none installed locally** (shows `"No Hindi voice on this device"` + `"Read in English"` unless Edge Online neural voices load), **Marathi -> none installed locally** (same fallback).
+- **Real device dates & `/app/history` (`historyStats.ts`, `HistoryPage.tsx`, `DoseLogContext.tsx`, `navItems.ts`, `App.tsx`, `HowItWorksWidgets.tsx`, `TodayPage.tsx`, `ReportsPage.tsx`, `PrivacyPage.tsx`, `DoctorDashboardPage.tsx`, `index.css`):**
+  - Calendar strips on Landing (`HowItWorksWidgets.tsx`) and Today (`TodayPage.tsx`) now use the visitor's real current device date (`buildDeviceCalendarStrip(new Date(), ...)`) with today highlighted (`aria-current="date"`). The demo `"Fast-forward time (+1 hr) · Demo"` button appears only in guest demo mode and affects only demo dose times.
+  - Removed invented multi-year hospital visits, lab values, clinic counts, and fabricated statistics from Landing (`HowItWorksWidgets.tsx`) and Reports (`ReportsPage.tsx`).
+  - Added **History** under Daily care in `navItems.ts` (desktop sidebar + mobile bottom bar `"Everything"` menu) at `/app/history` with `<PersonChooser />`, Week/Month/Year filters, one `"Demo data"` badge in guest mode only, and a calm empty state when logs are empty (never inventing numbers).
+  - Built 4 accessible plain-SVG charts + Current streak & Best streak cards strictly from that person's real dose logs (widened signed-in Supabase `dose_logs` load to 365 days): doses on time by month (bar), taken/skipped/snoozed/missed (donut), doses by time of day (bar), and last 30 days (line leaving unlogged days blank). Every chart uses only the teal/sea-green/soft-blue palette (`#0E7C86`, `#2E9E83`, `#3B82C4`, `#0B4F5C` — never safety red/yellow/green/grey), SVG patterns, direct labels, a text summary, and an accessible data `<table>`.
+  - Integrated History into `PrivacyPage.tsx` (`clearLocalDoseLogs()` on `"Delete my data"`) and `DoctorDashboardPage.tsx` (compact shared dose history summary shown only when `share_dose_logs` is enabled).
+  - Added `73` new UI strings across `en.ts`, `hi.ts`, and `mr.ts` (`1,223` total translated strings per language) and unit tests in `frontend/scripts/test-history-and-speech.mjs` (`npm run test:history`).
+- **Verification (no screenshots run):** `npm run build` (**0 errors**), `test:history` (**6/6**), `test:i18n` (**4/4**), `test:nav` (**6/6**), `test:a11y` (**4/4**), `test:phase8` (**8/8**), `test:appointments` (**9/9**), `test:reports` (**4/4**), `test:offline` (**4/4**), `test:security` (**3/3**), `test:scanner` (**6/6**), `check:contrast` (**34/34 AA** + **23/23 AAA**).
+
+## `/auth` Split-Screen Redesign & First-Sign-In Consent (Done)
+- **Split-screen `/auth` layout (`AuthPage.tsx`, `FirstSignInConsentScreen.tsx`):**
+  - Left column: logo mark, two-tone Fraunces heading (`Welcome *back*` / `Create your *account*` on `/auth`, `How Paracetamol uses your *data*` on first-sign-in consent), `Sign in | Create account` tabs, email and password fields with a labelled **Show password** / **Hide password** toggle (`aria-pressed`, `aria-controls`), full-width pill submit button, and plain-language validation errors linked to their fields via `aria-invalid`, `aria-describedby`, and inline `role="alert"` messages.
+  - Create account role choice: three large selectable radio cards (`Patient`, `Caregiver`, `Doctor`) with one plain line each, teal active state (`accent-[#0E7C86]`), existing doctor sign-up fields and rules preserved, and no admin option.
+  - Right column: rounded glass panel over a teal-to-mint gradient with soft blurred blobs, logo mark, `"What do I take now? Answered in seconds."`, and a crisp Today preview card labelled **Demo data** (no invented statistics, reviews, or ratings). On phone widths the panel becomes a short strip above the form.
+- **Conditional Google sign-in (`AuthContext.tsx`, `AuthPage.tsx`, `frontend/.env.example`):**
+  - Hidden unless `VITE_ENABLE_GOOGLE_AUTH === 'true'`; when enabled, calls `supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin + '/auth' } })`.
+- **Translations (`en.ts`, `hi.ts`, `mr.ts`):**
+  - Added `27` new Hindi/Marathi UI strings (including inline field validation errors and consent wording) so `test:i18n` passes cleanly.
+- **Verification (no screenshots run):** `npm run build` (**0 errors**), `test:i18n` (**4/4**), `test:a11y` (**4/4**), `test:nav` (**6/6**), `test:history` (**6/6**), `test:phase8` (**8/8**), `test:appointments` (**9/9**), `test:reports` (**4/4**), `test:offline` (**4/4**), `test:security` (**3/3**), `test:scanner` (**6/6**), `check:contrast` (**34/34 AA** + **23/23 AAA**).
+
+## Split `/app/doctors` & `/app/appointments` + Doctor Time Off & Profile Editor (Done)
+- **SQL migration written only — NOT run (`supabase/migrations/015_doctor_time_off_and_profile.sql`):**
+  - Adds `bio` (`<= 300` chars) and `accepting_new_bookings` (`default true`) to `doctor_profiles` with column-level `SELECT` for `authenticated` only.
+  - Creates `doctor_time_off` with RLS enabled so each real doctor manages only their own rows; private `note` column is never exposed to patients.
+  - Adds security-definer `get_doctor_time_off_dates(p_doctor_user_id, p_from, p_to)` returning ONLY `(start_date, end_date)`.
+  - Adds security-definer `update_my_doctor_profile(...)` updating only `bio`, `languages`, `speciality`, `consultation_mode`, `city`, and `accepting_new_bookings` (keeps `registration_number` and `clinic_address` private).
+  - Updates `get_my_doctor_profile()` and `book_appointment(...)` (preserving all `012` checks plus blocking `accepting_new_bookings = false` and `doctor_time_off` dates).
+- **Part 1 — Split patient screens (`DoctorsPage.tsx`, `AppointmentsPage.tsx`, `App.tsx`, `appointmentsExport.ts`):**
+  - `/app/doctors` (`DoctorsPage.tsx`): Find a doctor only (search, filters, city map, directory cards with availability badges `"Available today"`, `"Next free: ..."`, `"On leave until ..."`, `"Not accepting bookings"`, expandable doctor profile view, booking panel blocking leave dates, demo doctors non-bookable, quiet link to `/app/appointments`).
+  - `/app/appointments` (`AppointmentsPage.tsx`): My appointments only (no directory/filters), Upcoming and Past tabs, status chips, Join video link ONLY within 15 minutes of an accepted online visit through `slot_end`, `.ics` export, reminders toggle, cancel with plain inline confirmation, accept/decline suggested new time, doctor cancellation note, and `"What I shared with this doctor"` with Withdraw button.
+- **Part 2 — Doctor dashboard audit & additions (`DoctorDashboardPage.tsx`, `DoctorTimeOffAndProfile.tsx`, `DoctorAppointmentsSection.tsx`):**
+  - Organized into 6 clear tabs: **Requests**, **Today**, **Week calendar**, **Availability**, **Time off**, **Profile**.
+  - Added `DoctorTimeOffSection` (date ranges + optional private note), `DoctorProfileEditor` (bio `<= 300`, languages, speciality, visit types, city, `"Accepting new bookings"` switch), Today schedule view, and 7-day Week calendar. No phone numbers anywhere; online visits use existing Jitsi link.
+- **Translations & tests (`en.ts`, `hi.ts`, `mr.ts`, `test-appointments.mjs`):**
+  - Added `72` Hindi/Marathi UI strings (`test:i18n` **4/4**) and tests for time-off blocking, `accepting_new_bookings = false`, 15-minute video join window, route split, and privacy rules (`test:appointments` **10/10**).
+- **Verification (no screenshots run):** `npm run build` (**0 errors**), `test:appointments` (**10/10**), `test:i18n` (**4/4**), `test:a11y` (**4/4**), `test:nav` (**6/6**), `test:history` (**6/6**), `test:security` (**3/3**), `check:contrast` (**34/34 AA** + **23/23 AAA**).
+
+## Patient & Caregiver App Shell + Home Dashboard Redesign (Done)
+- **Step 1 — Audit & Plan:** Audited all routes, shell components, and 7 sidebar items (`Vitals`, `Insurance`, `Learn`, `Reports`, `Refills`, `History`, `Child routine` — all 7 are real implemented screens). No new SQL required.
+- **Step 2 — Shell & Brand Logo (`BrandLogo.tsx`, `/public/brand/logo-{icon,full,mono}.svg`, `SidebarNav.tsx`, `BottomTabBar.tsx`, `UtilityBar.tsx`, `AppShell.tsx`, `CommandSearchOverlay.tsx`, `navItems.ts`, `index.html`):**
+  - Wired the geometric teal `P` + leaf SVG logo using existing design tokens (zero new hex values) into the sidebar, header, and favicon.
+  - Added collapsible desktop/tablet sidebar with `aria-expanded`, persisted choice in `localStorage` (`paracetamol.sidebarCollapsed`), compact rail default on tablet (`768px–1023px`), independent scrolling, clear active state, and hover + keyboard-focus tooltips in collapsed icon-only mode.
+  - Kept 5 labelled mobile bottom tabs (`Today`, `Medicines`, `Safety`, `Family`, `All`) plus top-left logo linking to `/app` (Home).
+  - Updated patient/caregiver header with Search, Language, Help, Emergency, Profile (`/app/profile`), and Sign out (Doctor and Admin shells untouched).
+  - Added local-only `CommandSearchOverlay` opening with `Ctrl+K`, `Cmd+K`, or `/`, with focus trap and `Escape` close, searching only navigation items and the active person's own saved medicines.
+- **Step 3 — Real-Data Home Dashboard (`HomePage.tsx`, `HomeDashboardCards.tsx`):**
+  - Rebuilt `/app` as a responsive multi-column glass-card dashboard in exact order: (1) real time-of-day greeting + person name (one `Demo data` label in guest mode), (2) "What do I take now" with big **I took it**, **Snooze**, **Skip**, **Undo** toast, and missed-dose banner only when real, (3) Safety status synced directly with `useSafetyCheck()`, (4) compact Today's timeline with **Listen**/**Stop** and missing-voice fallback, (5) 4 Quick actions (`Add medicine`, `Scan`, `Find a doctor`, `Emergency card`), (6) Upcoming appointment (real DB appointments only, **Join video call** only within 15 minutes of an accepted online visit, `aria-busy` skeleton + plain error), (7) This week on-time % & current streak from real logs (teal palette only, calm empty state when 0 logs), (8) Family caregiver missed-dose card only when shared, (9) Refills & low-stock reminders from real stock data (skipped when empty), and (10) Recent reports skipped cleanly because no uploaded report files are stored.
+  - Added optional small dismissible `"More to explore"` row linking only to built features (`Vitals`, `History`, `Reports and PDF`, `Insurance`, `Learn`).
+- **Translations & Verification (no screenshots run):** Added `34` new Hindi/Marathi UI strings across `en.ts`, `hi.ts`, and `mr.ts` (`11` in Step 2 + `23` in Step 3). `npm run build` (**0 errors**), `test:nav` (**6/6**), `test:i18n` (**4/4**), `test:a11y` (**4/4**), `test:history` (**6/6**), `test:appointments` (**10/10**), `test:phase8` (**8/8**), `test:reports` (**4/4**), `test:offline` (**4/4**), `test:security` (**3/3**), `test:scanner` (**6/6**), `check:contrast` (**34/34 AA** + **23/23 AAA**). Zero regressions.
+
+## Calm Landing-Page-Only Motion Restoration (Done)
+- **Dual-row capability ticker (`LandingCapabilityTicker` in `HowItWorksWidgets.tsx`, `LandingPage.tsx`, `index.css`):**
+  - Added a 45s-per-loop two-row horizontal marquee moving in opposite directions using CSS transforms only (`translate3d`), Fraunces light two-tone teal typography, with plain words only (`Duplicate ingredients`, `Allergy clashes`, `Missed doses`, `Refill reminders`, `Caregiver alerts`, `Hindi`, `Marathi`, `Emergency card`, `Doctor appointments`, `Family routines`) separated by small dots.
+  - Added a quiet mono text-only `"Pause motion"` / `"Resume motion"` toggle button (`aria-pressed`) that pauses/resumes all continuous animations on the landing page, plus automatic pause on `:hover` and `:focus-within`, and full static fallback under `prefers-reduced-motion: reduce`.
+- **Animated Add / Check / Remind step cards & mini chart (`HowItWorksWidgets.tsx`, `LandingPage.tsx`, `index.css`):**
+  - `01 Add`: three medicine rows slide in sequentially on scroll reveal, then a `"Confirm"` tick cycles across each row (`9.6s` loop).
+  - `02 Check`: four safety result rows appear in sequence with icon, state word, and one line; active row gets a soft glow cycling across all four (`10.4s` loop) with safety colours kept strictly on these rows.
+  - `03 Remind`: real device current date strip with today highlighted slides gently (`12s` loop), highlight eases across demo dose-time chips (`10s` loop), and a decorative `"I took it"` button briefly presses and shows `"Undo"`. Section labelled `"Demo data"` once.
+  - Mini chart (`MedicineDriftAndChartBand`): glass card with draw-once line on scroll reveal and soft pulsing last dot (`3.2s` loop), strictly teal/sea-green/soft-blue (never safety colours), labelled `"Demo sample"`, with one-line text description.
+  - Confirmed zero continuous motion inside `/app` pages.
+- **Translations & Verification (no screenshots run):** Added `9` Hindi/Marathi strings (`en.ts`, `hi.ts`, `mr.ts`). `npm run build` (**0 errors**), `test:nav` (**6/6**), `test:i18n` (**4/4**), `test:a11y` (**4/4**), `test:history` (**6/6**), `test:appointments` (**10/10**), `test:phase8` (**8/8**), `test:reports` (**4/4**), `test:offline` (**4/4**), `test:security` (**3/3**), `test:scanner` (**6/6**), `check:contrast` (**34/34 AA** + **23/23 AAA**).
+
+## Landing Page UI Animation & Layout Polish (Done)
+- **Dependency:** Added pinned `framer-motion@15.0.1` (`--save-exact`, published `2026-12-04`) strictly for the shared-layout `layoutId="activePill"` sliding pills in Section `03 Remind`.
+- **Layout & Hero (`HeroIllustration.tsx`):**
+  - Added clamped top padding (`md:pt-[clamp(124px,12.5vw,140px)]`, `pt-[clamp(120px,13vw,140px)]` on fallback) so `"What do I take now?"` sits below the floating navbar without overlap or clipping at `320px` and `22px` text.
+  - Made the Hero `Dolo 650` demo card interactive (demo-only local state, never writes real data, auto-resets after `6s`): `"I took it"` scales `1.02` on hover and `0.95` on press, switches to soft mint `#E3F4EE` with `<Check />` + `"Taken"`, triggers a subtle pill check pulse, cascades the card to a lighter surface without lowering text contrast or opacity, and highlights `Warfarin 2 mg` below.
+- **Reusable Undo Toast (`UndoToast.tsx`, reused in `HeroIllustration.tsx`, `TodayPage.tsx`, `HomePage.tsx`):**
+  - Tapping `"I took it"` on the hero demo card displays a compact bottom-centre toast (`"Dose logged: Dolo 650"`) with keyboard-reachable `"Undo"`, thin progress line, `8s` timer pausing on hover and keyboard focus, and `role="status"`.
+- **Section `03 Remind` (`HowItWorksWidgets.tsx`):**
+  - Real device date strip with today selected and demo dose time pills (`Demo data` once per section), interactive real buttons with `aria-pressed`, arrow-key (`ArrowLeft`/`ArrowRight`/`Home`/`End`) navigation, Framer Motion `layoutId="activePill"` sliding background, and `-2px` lift + soft shadow on unselected date hover.
+- **Chart & Repositioned Ticker (`HowItWorksWidgets.tsx`, `LandingPage.tsx`, `index.css`):**
+  - Repositioned the two-row word ticker behind the frosted glass `"Doses taken on time"` chart card (`z-0`, larger Fraunces light soft teal tints, `aria-hidden`, CSS `mask-image` left/right fade, `60s` loop, pauses on hover/focus and via quiet `"Pause motion"` link).
+  - Chart draws over `1.2s` on scroll into view with dots scaling `0 -> 1` in sequence, Week 4 breathing pulse `3` times then stopping, `"Demo sample"` badge, one-line summary, and accessible data table (`Week 1`–`Week 4`).
+- **Safety & Family Care Cards (`HowItWorksWidgets.tsx`, `LandingPage.tsx`, `index.css`):**
+  - Added scroll-in stagger (`opacity 0, y 15 -> opacity 1, y 0` at `0.1s` intervals) and `scale(1.01)` + soft border hover on safety check cards and family routine cards. All motion disabled/static under `prefers-reduced-motion: reduce`.
+- **Translations & Verification (no screenshots run):** Added `6` Hindi/Marathi strings (`en.ts`, `hi.ts`, `mr.ts`). `npm run build` (**0 errors**, 2,237 modules, PWA precache 70 entries), `check:contrast` (**34/34 AA** + **23/23 AAA**), `test:nav` (**6/6**), `test:i18n` (**4/4**), `test:a11y` (**4/4**), `test:history` (**6/6**), `test:appointments` (**10/10**), `test:phase8` (**8/8**), `test:reports` (**4/4**), `test:offline` (**4/4**), `test:security` (**3/3**), `test:scanner` (**6/6**).
+
+## Forgot-Password & Reset-Password Flow (Done)
+- **Forgot password on `/auth` (`AuthPage.tsx`, `passwordReset.ts`):**
+  - Added `"Forgot password?"` text link under the password field on Sign in, opening a short email-only form with `"Send reset link"` calling `supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + '/auth/reset' })`.
+  - Always displays `"If that email has an account, we've sent a link. Check your inbox and spam."` regardless of whether the email exists, enforces a 60-second visible cooldown countdown (`Send reset link (59s)`), and surfaces Supabase rate-limit errors as `"Too many requests. Please try again in a few minutes."`.
+- **Reset password at `/auth/reset` (`ResetPasswordPage.tsx`, `App.tsx`, `AuthContext.tsx`):**
+  - Registered `/auth/reset` outside all route guards so it is reachable while signed out and excluded from guard redirects.
+  - Tracks `PASSWORD_RECOVERY` in `AuthContext` and `ResetPasswordPage`, clears tokens/hashes from the address bar via `history.replaceState` immediately once read, and never logs, stores, or displays tokens or URL hashes.
+  - Shows New password, Confirm password, labelled **Show password** / **Hide password** toggle, plain 8-character rule (`"Use at least 8 characters."`), and `"Save new password"`. On success calls `supabase.auth.updateUser({ password })`, signs out, and returns to `/auth` with `"Password changed. Please sign in."`.
+  - Invalid/expired links show `"This link has expired"` with a button back to the forgot-password form.
+- **Translations & Docs (`en.ts`, `hi.ts`, `mr.ts`, `docs/DEPLOY.md`):**
+  - Added `30` EN/HI/MR strings (with `"Draft translation, not yet reviewed"` shown on HI/MR forgot/reset views).
+  - Documented Supabase **Site URL**, **Redirect URLs** (`/auth/reset` + `/**`), and the built-in Supabase email rate limit in `docs/DEPLOY.md`.
+- **Verification (no screenshots run):** `npm run build` (**0 errors**, 2,239 modules, PWA precache 70 entries), `check:contrast` (**34/34 AA** + **23/23 AAA**), `test:auth-reset` (**5/5**), `test:nav` (**6/6**), `test:i18n` (**4/4**), `test:a11y` (**4/4**), `test:history` (**6/6**), `test:appointments` (**10/10**), `test:phase8` (**8/8**), `test:reports` (**4/4**), `test:offline` (**4/4**), `test:security` (**3/3**), `test:scanner` (**6/6**).
+
+## Remove Demo Content from Real Flows (Done)
+- **SQL migration written only — NOT run (`supabase/migrations/016_remove_demo_doctors.sql`; `014_phase8_extras.sql` and `015_doctor_time_off_and_profile.sql` already existed):**
+  - Deletes all rows in `doctor_profiles` (and any orphan `doctor_availability`/`doctor_time_off` rows) where `is_demo = true`.
+  - Keeps the `is_demo` column (default `false`) and updates the `BEFORE INSERT OR UPDATE` trigger `enforce_doctor_profile_integrity()` so no row can ever be inserted or updated with `is_demo = true`.
+  - Filters `dp.is_demo = false` inside both `search_approved_doctors()` and `search_bookable_doctors()` while preserving RLS and minimal column-level grants.
+- **Backend (`backend/app/doctor_search.py`):**
+  - `sanitize_public_doctor_rows()` now excludes any row where `is_demo` is `True`, keeping demo doctors out of chatbot search results even before migration `016` is applied.
+- **Frontend (`LandingPage.tsx`, `DoctorsPage.tsx`, `HealthChatbotSection.tsx`, `HeroIllustration.tsx`, `AuthPage.tsx`, `ResetPasswordPage.tsx`, `FirstSignInConsentScreen.tsx`, `HomePage.tsx`, `HistoryPage.tsx`, `TestingPage.tsx`, `speech.ts`):**
+  - Replaced Landing's `"Approved doctors, demo preview"` (`DEMO_DOCTORS_PREVIEW`) with a **"For doctors"** section (How to join, What we review — person reviews name, speciality, and registration number with no automated council lookup — What you can do, and `"Join as a doctor"` CTA opening `/auth` on Doctor sign-up).
+  - Directory and chatbot show real approved doctors only; when none exist, both show `"No doctors have joined yet."` with a `"Join as a doctor"` button.
+  - Changed preview cards on Hero (`Today · Example`), `/auth`, `/auth/reset`, and first-sign-in consent to `"Example"`; changed guest-only badges on `HomePage` and `HistoryPage` to `"Sample data"` (zero pills when signed in).
+  - Removed the demo doctors bullet from `TestingPage.tsx` (`What is demo data`) and `speech.ts`. Kept `"Not yet verified"`, `"Draft translation"`, Limitations, and Guest Demo try-out.
+- **Translations & Verification (no screenshots run):** Added `16` Hindi/Marathi strings (`en.ts`, `hi.ts`, `mr.ts`). `npm run build` (**0 errors**, 2,239 modules, PWA precache 70 entries), `check:contrast` (**34/34 AA** + **23/23 AAA**), `test:auth-reset` (**5/5**), `test:nav` (**6/6**), `test:i18n` (**4/4**), `test:a11y` (**4/4**), `test:history` (**6/6**), `test:appointments` (**10/10**), `test:phase8` (**8/8**), `test:reports` (**4/4**), `test:offline` (**4/4**), `test:security` (**3/3**), `test:scanner` (**6/6**), backend `pytest` (**99/99**).
+
+## Interactive Date Browsing on Today & History (Done)
+- **Today (`/app/today`, `TodayPage.tsx`):**
+  - Made the 7-day calendar strip interactive (`aria-pressed`, `aria-current="date"` on today, activity dot indicator for days with logged doses) with **Prev week**, **Next week**, **Back to today**, and **Browse older dates** controls.
+  - Clicking a past date shows that day's logged activities (medicine, status badge, logged time, or `"No doses were logged on this date."`). Clicking a future date shows the planned daily medicines (`Scheduled`). Today keeps live **I took it** / **Snooze** / **Skip** actions.
+- **History (`/app/history`, `HistoryPage.tsx`, `historyStats.ts`):**
+  - Added a **"Check activities by date"** card with a **Year** dropdown, native **Date** picker (`max={todayDateKey}` so users can jump back to any day/month/year), **Prev day**, **Next day**, and **Today** buttons, displaying real logged activities for the selected date with a calm empty state when none exist.
+- **Translations & Verification:** Added `19` Hindi/Marathi strings (`en.ts`, `hi.ts`, `mr.ts`). `npm run build` (**0 errors**), `check:contrast` (**34/34 AA** + **23/23 AAA**), `test:i18n` (**4/4**), `test:a11y` (**4/4**), `test:history` (**6/6**), `test:nav` (**6/6**).
+
+## Team Preview Mode + Editorial Clinical Status Refactor (Done)
+- **Team preview proxy & CORS (`vite.config.ts`, `apiConfig.ts`, `backend/app/main.py`, `backend/.env.example`, `docs/TEAM_PREVIEW.md`):**
+  - Added Vite `server` and `preview` config with `host: true`, `allowedHosts: ['.trycloudflare.com', 'localhost', '127.0.0.1']`, `/api` proxy to `http://127.0.0.1:8000` (stripping `/api`, `xfwd: true`), and Workbox `NetworkOnly` rule for `/api/*`.
+  - Updated `apiConfig.ts` with `resolveApiBaseUrl()` defaulting to `/api` in dev when `VITE_API_BASE_URL` is unset while preserving explicit production values.
+  - Updated `parse_cors_settings()` to read `ALLOWED_ORIGINS` (keeping localhost allowed automatically and rejecting `*`), and updated `get_client_ip()` to trust `X-Forwarded-For` / `CF-Connecting-IP` from local loopback proxies (`127.0.0.1` / `::1`) so teammates are rate-limited per IP rather than all counted as one person, while blocking spoofed headers from untrusted non-loopback peers.
+  - Wrote `docs/TEAM_PREVIEW.md` with Windows PowerShell commands for LAN Wi-Fi sharing (IPv4 lookup + firewall prompt) and Cloudflare quick tunnels (`cloudflared tunnel --url http://localhost:5173`), Supabase URL Configuration checklist, and a made-up-data-only warning.
+- **Editorial clinical status refactor (`UtilityBar.tsx`, `PatientSummaryCard.tsx`, `PageHeaderBand.tsx`, `ContextCards.tsx`, `TodayPage.tsx`, `HeroIllustration.tsx`, `HowItWorksWidgets.tsx`, `LandingPage.tsx`):**
+  - Replaced filled pastel pills and thick colored left borders with crisp white/off-white (`#FFFFFF` / `#F8FCFA`) surfaces, `1px solid #E2E8E6` hairline borders, dark text (`#102B2C` / `#3F5252`), and 6px muted clinical status dots (`#B42318` alert/allergy/missed, `#B54708` caution/low/duplicate, `#087F83`/`#067647` safe/taken/checked, `#667085` unknown/neutral).
+  - Updated `02 Check` and Safety cards to uniform `1px solid #E2E8E6` cards with clinical labels (`Avoid combining`, `Duplicate ingredient`, `No known conflict`, `Unverified`), clean white `Checked medicines` box, neutral `Emergency` navbar button with `#B42318` phone icon, and off-white `#F8FCFA` low-stock row with amber dot.
+- **Translations & Verification (no screenshots run):** Added `5` Hindi/Marathi strings (`en.ts`, `hi.ts`, `mr.ts`). `npm run build` (**0 errors**, 2,239 modules), `check:contrast` (**34/34 AA** + **23/23 AAA**), `test:team-preview` (**2/2**), `test:auth-reset` (**5/5**), `test:nav` (**6/6**), `test:i18n` (**4/4**), `test:a11y` (**4/4**), `test:history` (**6/6**), `test:appointments` (**10/10**), `test:phase8` (**8/8**), `test:reports` (**4/4**), `test:offline` (**4/4**), `test:security` (**3/3**), `test:scanner` (**6/6**), backend `pytest` (**102/102**).
+
+## Phone Layout Pass (<= 767px only, desktop/tablet untouched) (Done)
+- **Header & Mobile Menu Sheet (`UtilityBar.tsx`):** Added slim single-row `56px` phone header (`md:hidden`) with logo+name on the left and Language, Menu, and always-visible Emergency buttons (`44px` minimum tap targets) on the right. Search, Help, Listen, Profile, Landing page, and Sign out open in a focus-trapped bottom sheet closing with `Escape`. Desktop/tablet header (`hidden md:flex`) is unchanged.
+- **Landing Hero (`HeroIllustration.tsx`, `index.css`):** On phone (`< 768px`), full-bleed blurred family photo (`blur-[6px]`) sits behind the overlapping frosted glass panel with `clamp(2.45rem, 11vw, 3.125rem)` two-tone headline and full-width pill buttons with arrow icons. Desktop (`md:` and up) is unchanged.
+- **Floating "Ask a question" (`GlobalChatbotWidget.tsx`):** Becomes a round `56px` icon button (`aria-label="Ask a question"`) on phone positioned with `env(safe-area-inset-bottom)` above the bottom tab bar on `/app/*` and above the bottom safe area on landing. Desktop pill is unchanged.
+- **Bottom Tab Bar & Phone "All" Screen (`BottomTabBar.tsx`, `AllPage.tsx`, `App.tsx`):** Five evenly spaced labelled tabs with safe-area padding and teal active pill. Created `/app/all` (`AllPage.tsx`) rendering every `NAV_GROUPS` desktop sidebar item in two-column glass tile grids, with a top search box and Profile, Language, Help, and Sign out at the bottom.
+- **Sample-data Banner & Mobile CSS (`GuestSampleBanner.tsx`, `index.css`):** Slim one-line dismissible strip on phone (`md:hidden`); `@media (max-width: 767px)` rules apply `16px` `.glass-card` padding, `overflow-x: clip`, safe-area bottom clearance on `main#main-content`, and horizontal scroll inside cards for tables. Zero rules changed outside `max-width: 767px`.
+- **Verification (no screenshots run):** `npm run build` (**0 errors**, 2,240 modules), `check:contrast` (**34/34 AA** + **23/23 AAA**), `test:phone` (**5/5**), `test:nav` (**6/6**).

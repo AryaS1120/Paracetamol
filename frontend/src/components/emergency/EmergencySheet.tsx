@@ -6,9 +6,10 @@ import { useAppSettings } from '../../context/AppSettingsContext';
 import { getTranslation } from '../../i18n';
 
 interface EmergencyService {
-  number: '112' | '108';
+  number: '112' | '108' | '104' | '14416';
   title: string;
   subtitle: string;
+  group: 'emergency' | 'helpline';
 }
 
 export function EmergencySheet() {
@@ -16,16 +17,33 @@ export function EmergencySheet() {
   const [pendingService, setPendingService] = useState<EmergencyService | null>(null);
   const t = getTranslation(language);
 
-  const services: EmergencyService[] = [
+  const emergencyServices: EmergencyService[] = [
     {
       number: '112',
       title: t.emergency.service112Title,
       subtitle: t.emergency.service112Subtitle,
+      group: 'emergency',
     },
     {
       number: '108',
       title: t.emergency.service108Title,
       subtitle: t.emergency.service108Subtitle,
+      group: 'emergency',
+    },
+  ];
+
+  const healthHelplines: EmergencyService[] = [
+    {
+      number: '104',
+      title: t.emergency.service104Title,
+      subtitle: t.emergency.service104Subtitle,
+      group: 'helpline',
+    },
+    {
+      number: '14416',
+      title: t.emergency.service14416Title,
+      subtitle: t.emergency.service14416Subtitle,
+      group: 'helpline',
     },
   ];
 
@@ -101,28 +119,59 @@ export function EmergencySheet() {
               </div>
             </div>
           ) : (
-            <div className="grid gap-3">
-              {services.map((service) => (
-                <button
-                  key={service.number}
-                  type="button"
-                  onClick={() => handleSelectService(service)}
-                  className="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-[24px] border border-danger-fg/30 bg-card px-4 py-3.5 text-left hover:bg-danger-bg/50"
-                >
-                  <span className="flex items-center gap-3">
-                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-danger-bg text-danger-fg">
-                      <PhoneCall className="h-5 w-5" aria-hidden="true" />
+            <div className="space-y-5">
+              <div className="grid gap-3">
+                {emergencyServices.map((service) => (
+                  <button
+                    key={service.number}
+                    type="button"
+                    onClick={() => handleSelectService(service)}
+                    className="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-[24px] border border-danger-fg/30 bg-card px-4 py-3.5 text-left hover:bg-danger-bg/50"
+                  >
+                    <span className="flex items-center gap-3">
+                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-danger-bg text-danger-fg">
+                        <PhoneCall className="h-5 w-5" aria-hidden="true" />
+                      </span>
+                      <span>
+                        <span className="block type-body font-bold text-ink">{service.title}</span>
+                        <span className="block type-caption text-muted">{service.subtitle}</span>
+                      </span>
                     </span>
-                    <span>
-                      <span className="block type-body font-bold text-ink">{service.title}</span>
-                      <span className="block type-caption text-muted">{service.subtitle}</span>
+                    <span className="shrink-0 rounded-full bg-danger-bg px-3 py-1 type-caption font-bold text-danger-fg">
+                      {t.emergency.confirmTapLabel}
                     </span>
-                  </span>
-                  <span className="shrink-0 rounded-full bg-danger-bg px-3 py-1 type-caption font-bold text-danger-fg">
-                    {t.emergency.confirmTapLabel}
-                  </span>
-                </button>
-              ))}
+                  </button>
+                ))}
+              </div>
+
+              <div className="space-y-3 border-t border-border-subtle pt-4">
+                <h4 className="type-caption font-bold text-ink">
+                  {t.emergency.healthHelplinesHeading}
+                </h4>
+                <div className="grid gap-3">
+                  {healthHelplines.map((service) => (
+                    <button
+                      key={service.number}
+                      type="button"
+                      onClick={() => handleSelectService(service)}
+                      className="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-[24px] border border-border-subtle bg-card px-4 py-3.5 text-left hover:bg-subtle"
+                    >
+                      <span className="flex items-center gap-3">
+                        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-subtle text-primary">
+                          <PhoneCall className="h-5 w-5" aria-hidden="true" />
+                        </span>
+                        <span>
+                          <span className="block type-body font-bold text-ink">{service.title}</span>
+                          <span className="block type-caption text-muted">{service.subtitle}</span>
+                        </span>
+                      </span>
+                      <span className="shrink-0 rounded-full border border-border-subtle bg-canvas px-3 py-1 type-caption font-bold text-ink">
+                        {t.emergency.confirmTapLabel}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
         </section>

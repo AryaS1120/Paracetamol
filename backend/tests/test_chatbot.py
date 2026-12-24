@@ -762,6 +762,20 @@ MOCK_DIRECTORY_ROWS = [
         "latitude": 18.531,
         "longitude": 73.844,
         "status": "approved",
+        "is_demo": False,
+    },
+    {
+        "name": "Dr. Fictional Demo",
+        "speciality": "General Physician",
+        "city": "Pune",
+        "languages": ["English"],
+        "consultation_mode": "both",
+        "distance_km": 2.0,
+        "registration_number": "DEMO-FAKE-9999",
+        "clinic_address": "",
+        "latitude": 18.52,
+        "longitude": 73.85,
+        "status": "approved",
         "is_demo": True,
     },
     {
@@ -934,7 +948,8 @@ def test_cb36_registration_number_never_appears_and_coordinates_never_sent_to_ai
     }
     assert data["doctors"][0]["name"] == "Dr. Meera Kulkarni"
     assert data["doctors"][0]["distance_km"] == 5.0
-    assert data["doctors"][0]["is_demo"] is True
+    assert data["doctors"][0]["is_demo"] is False
+    assert "Dr. Fictional Demo" not in raw
     assert "2.4" not in raw
 
     # 3. Invented doctor name "Dr. Fake Sharma" was stripped/replaced by anti-hallucination guard
@@ -1526,6 +1541,15 @@ def test_supabase_doctor_search_normalizes_rest_v1_url_parses_is_demo_and_logs_s
         def json(self):
             return [
                 {
+                    "name": "Dr. Real Approved",
+                    "speciality": "General Physician",
+                    "city": "Pune",
+                    "languages": ["English", "Marathi", "Hindi"],
+                    "consultation_mode": "both",
+                    "distance_km": 5.0,
+                    "is_demo": False,
+                },
+                {
                     "name": "Dr. Ananya Gokhale",
                     "speciality": "General Physician",
                     "city": "Pune",
@@ -1533,7 +1557,7 @@ def test_supabase_doctor_search_normalizes_rest_v1_url_parses_is_demo_and_logs_s
                     "consultation_mode": "both",
                     "distance_km": 5.0,
                     "is_demo": True,
-                }
+                },
             ]
 
     class _OkClient:
@@ -1561,8 +1585,8 @@ def test_supabase_doctor_search_normalizes_rest_v1_url_parses_is_demo_and_logs_s
     assert err is None
     assert captured["url"] == "https://example.supabase.co/rest/v1/rpc/search_approved_doctors"
     assert len(cards) == 1
-    assert cards[0].name == "Dr. Ananya Gokhale"
-    assert cards[0].is_demo is True
+    assert cards[0].name == "Dr. Real Approved"
+    assert cards[0].is_demo is False
 
     # 2. HTTP error keeps plain fallback message and logs status code ONLY (never key or URL)
     def _failing_search(_params: DoctorSearchParams):

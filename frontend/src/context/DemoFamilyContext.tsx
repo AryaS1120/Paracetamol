@@ -16,6 +16,7 @@ import { useAppSettings } from './AppSettingsContext';
 import { useAuth } from './AuthContext';
 import { supabase } from '../lib/supabase';
 import { isSessionExpiredError, withTimeout } from '../lib/plainErrors';
+import { formatMedicineLineText } from '../lib/formatMedicineText';
 
 interface DemoFamilyContextValue {
   isSignedInMode: boolean;
@@ -30,7 +31,8 @@ interface DemoFamilyContextValue {
 const DemoFamilyContext = createContext<DemoFamilyContextValue | null>(null);
 
 function formatMedicineLine(med: ProfileMedicine): string {
-  return med.scheduleNote ? `${med.name} — ${med.scheduleNote}` : med.name;
+  const cleanedNote = formatMedicineLineText(med.scheduleNote);
+  return cleanedNote ? `${med.name} — ${cleanedNote}` : med.name;
 }
 
 export function buildEmptySignedInProfile(
@@ -117,7 +119,7 @@ export function DemoFamilyProvider({ children }: { children: ReactNode }) {
         const medicines: ProfileMedicine[] = (medRows ?? []).map((row) => ({
           id: String(row.id),
           name: String(row.name),
-          scheduleNote: String(row.schedule_note || ''),
+          scheduleNote: formatMedicineLineText(String(row.schedule_note || '')),
           resolvedIngredient: (row.resolved_ingredient as string | null) ?? null,
         }));
 

@@ -294,10 +294,17 @@ export function TestingPage() {
                 data deletion, and doctor appointment booking with weekly hours.
               </li>
               <li>
-                • Prescription photo extraction with mandatory field-by-field confirmation before
-                saving, front-page health information chat with fixed warning-sign rules, browser
-                reminders while the app is open, and a local offline snapshot of today&apos;s
-                schedule and emergency card.
+                • Prescription photo, PDF, and pasted-text extraction with mandatory field-by-field
+                confirmation before saving, front-page health information chat with fixed
+                warning-sign rules, browser reminders while the app is open, and a local offline
+                snapshot of today&apos;s schedule and emergency card.
+              </li>
+              <li>
+                • Vitals log with trend charts (no interpretation), medicine inventory with refill
+                thresholds and plain outbound pharmacy links, insurance policy (last 4 characters
+                only) and claim tracker with official scheme links, parent-managed child routine
+                view with gentle stickers, high-contrast mode, family sharing flags for vitals and
+                alerts, and a 6-guide health education hub in English, Hindi, and Marathi.
               </li>
             </ul>
           </article>
@@ -309,11 +316,6 @@ export function TestingPage() {
                 • Guest Demo uses a fictional Pune family (Sunita/Aaji, Rohan, and Aarav) with
                 sample medicines, sample allergies, and seeded 7-day dose logs stored only in your
                 browser.
-              </li>
-              <li>
-                • The doctor directory includes 6 fictional sample doctors labelled{' '}
-                <strong className="font-bold">Demo data</strong>. They cannot sign in and cannot
-                receive real bookings.
               </li>
               <li>
                 • Sample prescription images used during testing are made-up examples, never real
@@ -338,7 +340,9 @@ export function TestingPage() {
               </li>
               <li>
                 • Hindi, Marathi, and other regional safety warning translations are marked{' '}
-                <strong className="font-bold">Draft translation, not yet reviewed</strong>.
+                <strong className="font-bold">Draft translation, not yet reviewed</strong>, and all
+                6 guides in the Health education hub are flagged{' '}
+                <strong className="font-bold">Needs review</strong>.
               </li>
               <li>
                 • AI-generated prescription reads, &ldquo;About this medicine&rdquo; cards, and
@@ -360,8 +364,8 @@ export function TestingPage() {
                 current seed rows.
               </li>
               <li>
-                • Digital medical records storage (uploading past lab reports and prescriptions),
-                health trackers (BP/sugar/weight), refill reminders, and insurance tracking.
+                • Digital medical records storage (uploading past lab reports and prescriptions)
+                and lab report explainer.
               </li>
               <li>
                 • Background push notifications when the browser is completely closed or on iPhone

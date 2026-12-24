@@ -1,19 +1,62 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, HelpCircle, Trash2 } from 'lucide-react';
 import { useDemoFamily } from '../context/DemoFamilyContext';
+import { useSafetyCheck } from '../context/SafetyCheckContext';
 import { AboutMedicineCard } from '../components/medicines/AboutMedicineCard';
+import { PersonChooser } from '../components/layout/PersonChooser';
+import { PageHeaderBand, type HeaderSummaryItem } from '../components/layout/PageHeaderBand';
+import { LowStockContextCard, SafetyContextCard } from '../components/layout/ContextCards';
+import { getStockStatus, loadDemoInventory } from '../lib/inventoryStore';
 import {
   lookupMedicineIngredient,
   type MedicineLookupPreview,
 } from '../lib/safetyApi';
+import { formatMedicineLineText } from '../lib/formatMedicineText';
 
 export function MedicinesPage() {
   const {
+    isSignedInMode,
     activeProfile,
     addMedicineToActiveProfile,
     removeMedicineFromActiveProfile,
   } = useDemoFamily();
+  const { result: safetyResult } = useSafetyCheck();
+
+  const lowStockCount = useMemo(() => {
+    if (isSignedInMode) return 0;
+    return loadDemoInventory()
+      .filter((item) => item.profileId === activeProfile.id)
+      .filter((item) => getStockStatus(item) !== 'ok').length;
+  }, [activeProfile.id, isSignedInMode]);
+
+  const warningCount = (safetyResult?.reasons ?? []).filter(
+    (r) => r.severity === 'red' || r.severity === 'yellow',
+  ).length;
+
+  const headerSummary: HeaderSummaryItem[] = [
+    {
+      label: `${activeProfile.medicines.length} ${activeProfile.medicines.length === 1 ? 'medicine' : 'medicines'}`,
+    },
+    {
+      label: `${lowStockCount} low stock`,
+      tone: lowStockCount > 0 ? 'caution' : 'neutral',
+    },
+    {
+      label:
+        !safetyResult || safetyResult.status === 'grey'
+          ? 'Safety unchecked'
+          : `${warningCount} ${warningCount === 1 ? 'warning' : 'warnings'}`,
+      tone:
+        safetyResult?.status === 'red'
+          ? 'danger'
+          : safetyResult?.status === 'yellow'
+            ? 'caution'
+            : safetyResult?.status === 'green'
+              ? 'safe'
+              : 'neutral',
+    },
+  ];
 
   const [typedName, setTypedName] = useState('');
   const [scheduleNote, setScheduleNote] = useState('');
@@ -37,7 +80,7 @@ export function MedicinesPage() {
     if (!pendingConfirm) return;
     addMedicineToActiveProfile({
       name: pendingConfirm.inputName,
-      scheduleNote: scheduleNote.trim() || 'Added by typing',
+      scheduleNote: formatMedicineLineText(scheduleNote) || 'Added by typing',
       resolvedIngredient: pendingConfirm.ingredient,
     });
     setSavedNotice(
@@ -56,32 +99,40 @@ export function MedicinesPage() {
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="type-display text-ink">My medicines</h1>
-          <p className="mt-2 max-w-[60ch] type-body text-muted">
-            Medicines currently listed for {activeProfile.fullName} ({activeProfile.shortName}).
-          </p>
-        </div>
+      <PageHeaderBand summaryItems={headerSummary}>
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <h1 className="type-display text-ink">My medicines</h1>
+              <p className="mt-1.5 max-w-[54ch] type-body text-muted">
+                Saved medicines for {activeProfile.fullName}.
+              </p>
+            </div>
 
-        <div className="flex flex-wrap gap-2.5">
-          {!activeProfile.isChildManaged && (
-            <Link
-              to="/app/scan"
-              className="inline-flex min-h-[56px] items-center justify-center rounded-full border border-border-subtle bg-card px-6 type-body font-bold text-ink no-underline hover:bg-subtle"
-            >
-              Scan a prescription
-            </Link>
-          )}
-          <Link
-            to="/app/safety"
-            className="inline-flex min-h-[56px] items-center justify-center rounded-full bg-primary px-6 type-body font-bold text-on-primary no-underline hover:bg-primary-hover"
-          >
-            Check Safety warnings
-          </Link>
-        </div>
-      </div>
+            <div className="flex flex-wrap gap-2.5">
+              {!activeProfile.isChildManaged && (
+                <Link
+                  to="/app/scan"
+                  className="inline-flex min-h-[48px] items-center justify-center rounded-[12px] bg-subtle px-5 type-caption font-bold text-ink no-underline hover:bg-card"
+                >
+                  Scan a prescription
+                </Link>
+              )}
+              <Link
+                to="/app/safety"
+                className="inline-flex min-h-[56px] items-center justify-center rounded-full bg-primary px-6 type-body font-bold text-on-primary no-underline hover:bg-primary-hover"
+              >
+                Check Safety warnings
+              </Link>
+            </div>
+          </div>
 
+          <PersonChooser />
+        </div>
+      </PageHeaderBand>
+
+      <div className="two-col-layout">
+        <div className="min-w-0 space-y-6">
       {/* Add medicine by typing with confirm step */}
       {activeProfile.isChildManaged ? (
         <section className="rounded-[28px] border border-caution-fg/25 bg-caution-bg p-6">
@@ -243,10 +294,19 @@ export function MedicinesPage() {
         </h2>
 
         {activeProfile.medicines.length === 0 ? (
-          <div className="rounded-[28px] border border-border-subtle bg-card p-6">
+          <div className="space-y-3 rounded-[24px] bg-card p-6">
+            <h3 className="type-heading text-ink">No medicines added yet</h3>
             <p className="type-body text-muted">
-              No medicines saved for {activeProfile.shortName} yet.
+              Type a medicine name above or scan a prescription to check for clashes.
             </p>
+            {!activeProfile.isChildManaged && (
+              <Link
+                to="/app/scan"
+                className="inline-flex min-h-[48px] items-center justify-center rounded-full bg-primary px-5 type-caption font-bold text-on-primary no-underline hover:bg-primary-hover"
+              >
+                Scan a prescription
+              </Link>
+            )}
           </div>
         ) : (
           <ul className="space-y-3">
@@ -258,7 +318,11 @@ export function MedicinesPage() {
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <div className="space-y-1">
                     <h3 className="type-heading text-ink">{med.name}</h3>
-                    <p className="type-caption text-muted">{med.scheduleNote}</p>
+                    {med.scheduleNote && (
+                      <p className="type-caption text-muted">
+                        {formatMedicineLineText(med.scheduleNote)}
+                      </p>
+                    )}
                     <p className="type-caption font-bold text-ink">
                       {med.resolvedIngredient ? (
                         <span>Active ingredient: {med.resolvedIngredient}</span>
@@ -291,6 +355,14 @@ export function MedicinesPage() {
           </ul>
         )}
       </section>
+        </div>
+
+        {/* Right-hand context rail: safety status and refills */}
+        <aside aria-label="Medicines context" className="space-y-4">
+          <SafetyContextCard />
+          <LowStockContextCard />
+        </aside>
+      </div>
     </div>
   );
 }

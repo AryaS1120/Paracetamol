@@ -38,6 +38,15 @@ export function EmergencyCardPage() {
       </div>
 
       <article className="space-y-6 rounded-[28px] border-2 border-danger-fg/35 bg-card p-6 sm:p-8 print:border-ink">
+        {!t.safetyTranslationReviewed && language !== 'en' && (
+          <div
+            role="note"
+            className="rounded-[16px] border border-caution-fg/30 bg-caution-bg px-4 py-2.5 type-caption font-bold text-caution-fg"
+          >
+            {t.draftTranslationNotice}
+          </div>
+        )}
+
         <div className="hidden print:block rounded-[16px] border border-ink px-4 py-2 type-caption font-bold text-ink">
           {t.emergency.printDemoNotice}
         </div>
@@ -49,9 +58,13 @@ export function EmergencyCardPage() {
               {activeProfile.fullName} ({activeProfile.shortName})
             </h2>
             <p className="mt-1 type-caption text-muted">
-              {activeProfile.age > 0 ? t.today.ageLabel(activeProfile.age) : 'Age not set'} ·{' '}
-              {activeProfile.city || 'City not set'} ·{' '}
-              {activeProfile.weightKg || 'Weight not set'}
+              {[
+                activeProfile.age > 0 ? t.today.ageLabel(activeProfile.age) : null,
+                activeProfile.city || null,
+                activeProfile.weightKg || null,
+              ]
+                .filter(Boolean)
+                .join(' · ') || 'Profile details not yet recorded'}
             </p>
           </div>
 

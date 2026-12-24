@@ -93,9 +93,9 @@ export function OfflineBanner() {
     <div
       role="status"
       aria-live="polite"
-      className="print:hidden border-b border-caution-fg/35 bg-caution-bg px-4 py-3 text-caution-fg"
+      className="print:hidden border-b border-caution-fg/35 bg-caution-bg px-3 py-3 text-caution-fg sm:px-6"
     >
-      <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2">
+      <div className="mx-auto flex w-full max-w-[1144px] flex-wrap items-center justify-between gap-2">
         <p className="flex items-center gap-2 type-caption font-bold">
           <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>
@@ -105,7 +105,7 @@ export function OfflineBanner() {
         </p>
         <Link
           to="/app/offline"
-          className="type-caption font-bold text-ink underline"
+          className="inline-flex min-h-[44px] items-center type-caption font-bold text-ink underline"
         >
           View offline snapshot
         </Link>

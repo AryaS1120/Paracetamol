@@ -12,6 +12,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { useDemoFamily } from '../context/DemoFamilyContext';
+import { PageHeaderBand } from '../components/layout/PageHeaderBand';
 import { useDoseLogs } from '../context/DoseLogContext';
 import {
   NOTIFICATION_PREF_STORAGE_KEY,
@@ -221,43 +222,35 @@ export function OfflineAndRemindersPage() {
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2.5">
+      <PageHeaderBand>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-1.5">
             <h1 className="type-display text-ink">Reminders and offline</h1>
-            {isDemo && (
-              <span className="rounded-full border border-border-subtle bg-subtle px-3.5 py-1 type-caption font-bold text-muted">
-                Demo data
-              </span>
-            )}
+            <p className="max-w-[54ch] type-body text-muted">
+              Set browser reminders and save an offline copy.
+            </p>
           </div>
-          <p className="max-w-[60ch] type-body text-muted">
-            Turn on browser dose reminders, message your caregiver using your own phone app, and
-            keep today&apos;s schedule and emergency card available offline.
-          </p>
-        </div>
 
-        <span
-          className={[
-            'inline-flex items-center gap-2 rounded-full border px-4 py-2 type-caption font-bold',
-            isOnline
-              ? 'border-safe-fg/30 bg-safe-bg text-safe-fg'
-              : 'border-caution-fg/35 bg-caution-bg text-caution-fg',
-          ].join(' ')}
-        >
-          {isOnline ? (
-            <>
-              <Wifi className="h-4 w-4" aria-hidden="true" />
-              <span>Online</span>
-            </>
-          ) : (
-            <>
-              <WifiOff className="h-4 w-4" aria-hidden="true" />
-              <span>Offline</span>
-            </>
-          )}
-        </span>
-      </div>
+          <span
+            className={[
+              'inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 type-caption font-bold',
+              isOnline ? 'bg-safe-bg text-safe-fg' : 'bg-caution-bg text-caution-fg',
+            ].join(' ')}
+          >
+            {isOnline ? (
+              <>
+                <Wifi className="h-4 w-4" aria-hidden="true" />
+                <span>Online</span>
+              </>
+            ) : (
+              <>
+                <WifiOff className="h-4 w-4" aria-hidden="true" />
+                <span>Offline</span>
+              </>
+            )}
+          </span>
+        </div>
+      </PageHeaderBand>
 
       {/* ================================================================= */}
       {/* 1. Browser Notifications (plain explanation BEFORE asking)        */}

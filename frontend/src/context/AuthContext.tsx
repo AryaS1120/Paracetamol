@@ -55,6 +55,9 @@ interface AuthActionResult {
   role?: UserRole;
 }
 
+export const isGoogleAuthEnabled =
+  import.meta.env.VITE_ENABLE_GOOGLE_AUTH === 'true';
+
 interface AuthContextValue {
   isConfigured: boolean;
   isLoading: boolean;
@@ -65,6 +68,8 @@ interface AuthContextValue {
   consent: UserConsentRecord | null;
   isConsentLoading: boolean;
   consentLoadError: string | null;
+  isPasswordRecovery: boolean;
+  clearPasswordRecovery: () => void;
   retryConsentCheck: () => Promise<void>;
   sessionNotice: string | null;
   dismissSessionNotice: () => void;
@@ -78,6 +83,7 @@ interface AuthContextValue {
     doctorDetails?: DoctorSignUpDetails;
   }) => Promise<AuthActionResult>;
   signIn: (params: { email: string; password: string }) => Promise<AuthActionResult>;
+  signInWithGoogle: () => Promise<AuthActionResult>;
   signOut: () => Promise<void>;
 }
 
@@ -129,10 +135,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [consent, setConsent] = useState<UserConsentRecord | null>(null);
   const [isConsentLoading, setIsConsentLoading] = useState<boolean>(false);
   const [consentLoadError, setConsentLoadError] = useState<string | null>(null);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(isSupabaseConfigured);
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
   const voluntarySignOutRef = useRef(false);
   const hadSessionRef = useRef(false);
+
+  const clearPasswordRecovery = useCallback(() => {
+    setIsPasswordRecovery(false);
+  }, []);
 
   const dismissSessionNotice = useCallback(() => {
     setSessionNotice(null);
@@ -271,6 +282,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsPasswordRecovery(true);
+      } else if (event === 'SIGNED_OUT') {
+        setIsPasswordRecovery(false);
+      }
       setSession(nextSession ?? null);
       if (nextSession?.user) {
         hadSessionRef.current = true;
@@ -495,6 +511,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [fetchProfile],
   );
 
+  const signInWithGoogle = useCallback(async (): Promise<AuthActionResult> => {
+    if (!isGoogleAuthEnabled) {
+      return {
+        ok: false,
+        error: 'Google sign-in is not turned on for this app.',
+      };
+    }
+    if (!supabase) {
+      return {
+        ok: false,
+        error:
+          'Supabase is not configured yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to frontend/.env.local.',
+      };
+    }
+
+    try {
+      const { error } = await withTimeout(
+        supabase.auth.signInWithOAuth({
+          provider: 'google',
+          options: {
+            redirectTo: `${window.location.origin}/auth`,
+          },
+        }),
+        15000,
+      );
+
+      if (error) {
+        return { ok: false, error: toPlainAuthError(error.message) };
+      }
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: toPlainServiceError(err, 'auth') };
+    }
+  }, []);
+
   const signOut = useCallback(async () => {
     voluntarySignOutRef.current = true;
     clearOfflineSnapshot();
@@ -541,6 +592,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       consent,
       isConsentLoading,
       consentLoadError,
+      isPasswordRecovery,
+      clearPasswordRecovery,
       retryConsentCheck,
       sessionNotice,
       dismissSessionNotice,
@@ -548,6 +601,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       saveConsent,
       signUp,
       signIn,
+      signInWithGoogle,
       signOut,
     }),
     [
@@ -557,6 +611,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       consent,
       isConsentLoading,
       consentLoadError,
+      isPasswordRecovery,
+      clearPasswordRecovery,
       retryConsentCheck,
       sessionNotice,
       dismissSessionNotice,
@@ -564,6 +620,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       saveConsent,
       signUp,
       signIn,
+      signInWithGoogle,
       signOut,
     ],
   );

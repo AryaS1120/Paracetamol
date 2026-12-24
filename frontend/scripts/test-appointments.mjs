@@ -193,12 +193,14 @@ test('ApprovedDoctorsCityMap uses public city hubs and distance bands only, neve
   assert.doesNotMatch(mapSource, /doc\.latitude|doc\.longitude|doc\.clinic_address|registration_number/);
 });
 
-test('DoctorsPage never calls search_bookable_doctors while signed out, never uses select("*") on doctor_profiles, and blocks demo bookings', () => {
+test('DoctorsPage never calls search_bookable_doctors while signed out, never uses select("*") on doctor_profiles, and filters out demo doctors', () => {
   const pageSource = readFileSync(path.join(FRONTEND_ROOT, 'src/pages/DoctorsPage.tsx'), 'utf-8');
 
   assert.doesNotMatch(pageSource, /from\(['"]doctor_profiles['"]\)[\s\S]{0,80}select\(\s*['"]\*['"]\s*\)/);
   assert.match(pageSource, /if\s*\(user\)\s*\{[\s\S]{0,180}rpc\(\s*'search_bookable_doctors'/);
-  assert.match(pageSource, /Demo doctor, cannot receive requests/);
+  assert.match(pageSource, /!Boolean\(row\.is_demo\)/);
+  assert.match(pageSource, /No doctors have joined yet\./);
+  assert.match(pageSource, /Join as a doctor/);
   assert.match(pageSource, /book_appointment/);
   assert.match(pageSource, /get_doctor_booked_slots/);
 });
@@ -302,14 +304,99 @@ test('doctor cancel with note and multi-window save RPCs are wired in UI and rea
     'utf-8',
   );
 
+  const apptsPage = readFileSync(
+    path.join(FRONTEND_ROOT, 'src/pages/AppointmentsPage.tsx'),
+    'utf-8',
+  );
+
   assert.match(docSection, /doctor_cancel_appointment/);
   assert.match(docSection, /save_my_doctor_availability/);
   assert.match(docSection, /Add time window/);
   assert.match(docSection, /Cancel with note/);
-  assert.match(patientPage, /Cancellation reason:/);
+  assert.match(apptsPage, /Doctor cancellation note:/);
+  assert.ok(!/Filter approved doctors/.test(apptsPage));
 });
 
-test('Demo data pill is shown on every demo doctor in both the directory and chatbot suggestions, and Book/Send request buttons are hidden for demo doctors', () => {
+test('time-off dates and accepting_new_bookings=false block booking, join link only opens within 15 minutes, and privacy rules hold', async () => {
+  const mod = await import('../src/lib/appointmentsExport.ts');
+  const rule = [
+    {
+      day_of_week: 1, // Monday
+      start_time: '10:00:00',
+      end_time: '12:00:00',
+      slot_length_minutes: 30,
+      is_active: true,
+    },
+  ];
+  const morningUtcMs = Date.parse('2026-12-21T02:30:00.000Z'); // Monday 8:00 AM IST
+
+  // Time-off blocks all slots on 2026-12-21
+  const blockedByLeave = mod.generateBookableSlots({
+    dateKey: '2026-12-21',
+    rules: rule,
+    bookedSlots: [],
+    timeOffRanges: [{ start_date: '2026-12-20', end_date: '2026-12-28' }],
+    isDemo: false,
+    nowMs: morningUtcMs,
+  });
+  assert.equal(blockedByLeave.length, 0);
+
+  const leaveBadge = mod.getDoctorAvailabilityBadge({
+    isDemo: false,
+    acceptingNewBookings: true,
+    timeOffRanges: [{ start_date: '2026-12-20', end_date: '2026-12-28' }],
+    rules: rule,
+    nowMs: morningUtcMs,
+  });
+  assert.equal(leaveBadge, 'On leave until 28 Dec');
+
+  // acceptingNewBookings=false blocks all slots and shows badge
+  const paused = mod.generateBookableSlots({
+    dateKey: '2026-12-21',
+    rules: rule,
+    bookedSlots: [],
+    acceptingNewBookings: false,
+    isDemo: false,
+    nowMs: morningUtcMs,
+  });
+  assert.equal(paused.length, 0);
+  assert.equal(
+    mod.getDoctorAvailabilityBadge({
+      isDemo: false,
+      acceptingNewBookings: false,
+      nowMs: morningUtcMs,
+    }),
+    'Not accepting bookings',
+  );
+
+  // Join video link strictly within 15 min before start through end
+  const startIso = '2026-12-21T05:00:00.000Z';
+  const endIso = '2026-12-21T05:30:00.000Z';
+  assert.equal(mod.isWithinJoinWindow(startIso, endIso, Date.parse('2026-12-21T04:44:59.000Z')), false);
+  assert.equal(mod.isWithinJoinWindow(startIso, endIso, Date.parse('2026-12-21T04:45:00.000Z')), true);
+  assert.equal(mod.isWithinJoinWindow(startIso, endIso, Date.parse('2026-12-21T05:30:00.000Z')), true);
+  assert.equal(mod.isWithinJoinWindow(startIso, endIso, Date.parse('2026-12-21T05:30:01.000Z')), false);
+
+  // Privacy checks on migration 015 and frontend callers
+  const migration015 = readFileSync(
+    path.resolve(FRONTEND_ROOT, '../supabase/migrations/015_doctor_time_off_and_profile.sql'),
+    'utf-8',
+  );
+  assert.match(migration015, /alter table public\.doctor_time_off enable row level security/i);
+  assert.match(migration015, /returns table \(\s*start_date date,\s*end_date date\s*\)/i);
+  assert.match(migration015, /revoke execute on function public\.get_doctor_time_off_dates/i);
+  assert.match(migration015, /char_length\(bio\) <= 300/i);
+
+  const doctorsPage = readFileSync(path.join(FRONTEND_ROOT, 'src/pages/DoctorsPage.tsx'), 'utf-8');
+  assert.ok(!doctorsPage.includes("from('doctor_time_off')"), 'Patients must never query doctor_time_off directly');
+  assert.ok(doctorsPage.includes("rpc('get_doctor_time_off_dates'"));
+
+  const appTsx = readFileSync(path.join(FRONTEND_ROOT, 'src/App.tsx'), 'utf-8');
+  assert.match(appTsx, /path="doctors" element=\{<DoctorsPage \/>\}/);
+  assert.match(appTsx, /path="appointments" element=\{<AppointmentsPage \/>\}/);
+});
+
+test('Directory, chatbot, landing, and honest limits exclude demo doctors and show real empty state with Join as a doctor', () => {
   const doctorsPage = readFileSync(
     path.join(FRONTEND_ROOT, 'src/pages/DoctorsPage.tsx'),
     'utf-8',
@@ -318,20 +405,35 @@ test('Demo data pill is shown on every demo doctor in both the directory and cha
     path.join(FRONTEND_ROOT, 'src/components/landing/HealthChatbotSection.tsx'),
     'utf-8',
   );
-
-  assert.match(doctorsPage, /\{doc\.is_demo && \([\s\S]{0,220}Demo data/);
-  // Demo doctors hide both Book appointment and Share records/Send request buttons and show exact note
-  const demoBranchMatch = doctorsPage.match(
-    /\{doc\.is_demo \? \(([\s\S]*?)\) : \(([\s\S]*?)<\/li>/,
+  const landingPage = readFileSync(
+    path.join(FRONTEND_ROOT, 'src/pages/LandingPage.tsx'),
+    'utf-8',
   );
-  assert.ok(demoBranchMatch, 'DoctorsPage must branch on doc.is_demo');
-  assert.match(demoBranchMatch[1], /Demo doctor, cannot receive requests/);
-  assert.doesNotMatch(demoBranchMatch[1], /<button/i);
-  assert.match(demoBranchMatch[2], /Book appointment/);
-  assert.match(demoBranchMatch[2], /Share records/);
-  assert.match(doctorsPage, /if \(selectedDoctorForShare\.is_demo\)/);
-  assert.match(doctorsPage, /selectedDoctorForShare && user && !selectedDoctorForShare\.is_demo/);
-  assert.match(chatbotSection, /\{doc\.is_demo && \([\s\S]{0,220}Demo data/);
+  const testingPage = readFileSync(
+    path.join(FRONTEND_ROOT, 'src/pages/TestingPage.tsx'),
+    'utf-8',
+  );
+  const heroSrc = readFileSync(
+    path.join(FRONTEND_ROOT, 'src/components/landing/HeroIllustration.tsx'),
+    'utf-8',
+  );
+
+  assert.doesNotMatch(doctorsPage, /\{doc\.is_demo && \([\s\S]{0,220}Demo data/);
+  assert.match(doctorsPage, /No doctors have joined yet\./);
+  assert.match(doctorsPage, /Join as a doctor/);
+
+  assert.doesNotMatch(chatbotSection, /\{doc\.is_demo && \([\s\S]{0,220}Demo data/);
+  assert.match(chatbotSection, /filter\(\(d\) => !d\.is_demo\)/);
+  assert.match(chatbotSection, /No doctors have joined yet\./);
+  assert.match(chatbotSection, /Join as a doctor/);
+
+  assert.doesNotMatch(landingPage, /DEMO_DOCTORS_PREVIEW/);
+  assert.match(landingPage, /For doctors/);
+  assert.match(landingPage, /Join as a doctor/);
+  assert.doesNotMatch(landingPage, /verified doctors/i);
+
+  assert.doesNotMatch(testingPage, /6 fictional sample doctors/i);
+  assert.match(heroSrc, /Today · Example/);
 
   // supabase.ts normalizes trailing /rest/v1/ paths cleanly
   const supabaseSrc = readFileSync(path.join(FRONTEND_ROOT, 'src/lib/supabase.ts'), 'utf-8');

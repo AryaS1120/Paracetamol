@@ -228,7 +228,11 @@ function SimpleFormattedText({ text }: { text: string }) {
   );
 }
 
-export function HealthChatbotSection() {
+export function HealthChatbotSection({
+  variant = 'section',
+}: {
+  variant?: 'section' | 'drawer';
+} = {}) {
   const { language: appLanguage } = useAppSettings();
   const initialLang: ChatLanguage =
     appLanguage === 'hi' || appLanguage === 'mr' ? appLanguage : 'en';
@@ -239,6 +243,13 @@ export function HealthChatbotSection() {
   const [activeWarning, setActiveWarning] = useState<WarningMatch | null>(null);
   const [warningTriggerCount, setWarningTriggerCount] = useState(0);
   const [isStreaming, setIsStreaming] = useState(false);
+
+  // Sync chatbot UI language immediately when global app language changes
+  useEffect(() => {
+    if (appLanguage === 'en' || appLanguage === 'hi' || appLanguage === 'mr') {
+      setChatLang(appLanguage);
+    }
+  }, [appLanguage]);
 
   // Transient location state: never stored, and coordinates are never sent to the AI
   const [selectedCity, setSelectedCity] = useState<string>('');
@@ -431,24 +442,50 @@ export function HealthChatbotSection() {
     setActiveWarning(null);
   };
 
+  const isDrawer = variant === 'drawer';
+  const inputId = isDrawer ? 'drawer-health-chat-input' : 'health-chat-input';
+  const citySelectId = isDrawer ? 'drawer-chat-city-select' : 'chat-city-select';
+
   return (
     <section
-      id="ask-health-question"
-      aria-labelledby="ask-health-heading"
-      className="mx-auto mt-16 max-w-6xl px-4 sm:px-6 lg:mt-24"
+      id={isDrawer ? undefined : 'ask-health-question'}
+      aria-labelledby={isDrawer ? undefined : 'ask-health-heading'}
+      aria-label={isDrawer ? 'Ask a health question' : undefined}
+      className={isDrawer ? 'w-full' : 'mx-auto max-w-6xl px-4 sm:px-6'}
     >
-      <div className="rounded-[28px] border border-ink/[0.06] bg-[#F5EEE1] p-6 sm:p-10 space-y-6">
+      <div className={isDrawer ? 'space-y-5' : 'glass-card space-y-6 p-6 sm:p-10'}>
         {/* Section header + language switch */}
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="space-y-2">
-            <h2 id="ask-health-heading" className="landing-section-title">
-              Ask a <em className="italic text-primary">health</em> question
-            </h2>
-            <p className="max-w-[60ch] type-body text-muted">
-              General physical and mental health information in English, Hindi, or Marathi. Medicine
-              pair questions run our fixed safety rules.
-            </p>
-          </div>
+          {!isDrawer && (
+            <div className="space-y-2.5">
+              <div className="inline-flex items-center gap-2.5 text-[0.78rem] font-bold uppercase tracking-[0.14em] text-accent-text">
+                <span>Health questions</span>
+                <svg
+                  width="28"
+                  height="14"
+                  viewBox="0 0 28 14"
+                  fill="none"
+                  aria-hidden="true"
+                  className="shrink-0 text-sea-green"
+                >
+                  <path
+                    d="M1 8.5C8 6.5 16 6 25 6.5M20.5 2.5C22.5 4.2 24.5 5.4 26 6.5C24 7.8 22 9.4 20.2 11.5"
+                    stroke="currentColor"
+                    strokeWidth="1.75"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </div>
+              <h2 id="ask-health-heading" className="landing-section-title">
+                Ask a <em className="italic text-accent-text">health question</em>
+              </h2>
+              <p className="max-w-[60ch] type-body text-muted">
+                General physical and mental health information in English, Hindi, or Marathi.
+                Medicine pair questions run our fixed safety rules.
+              </p>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-2">
             <div
@@ -501,6 +538,13 @@ export function HealthChatbotSection() {
           {copy.disclaimerLocal && (
             <p className="type-caption font-bold text-muted">{copy.disclaimerLocal}</p>
           )}
+          {(chatLang === 'hi' || chatLang === 'mr') && (
+            <p className="type-caption font-bold text-caution-fg">
+              {chatLang === 'hi'
+                ? 'ड्राफ्ट अनुवाद, अभी तक समीक्षा नहीं हुई (Draft translation, not yet reviewed)'
+                : 'मसुदा भाषांतर, अद्याप तपासलेले नाही (Draft translation, not yet reviewed)'}
+            </p>
+          )}
           <p className="type-caption text-muted">{copy.sessionNote}</p>
         </div>
 
@@ -508,11 +552,11 @@ export function HealthChatbotSection() {
         <div className="rounded-[20px] border border-ink/[0.08] bg-card p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
-              <label htmlFor="chat-city-select" className="type-caption font-bold text-ink">
+              <label htmlFor={citySelectId} className="type-caption font-bold text-ink">
                 City for doctor search
               </label>
               <select
-                id="chat-city-select"
+                id={citySelectId}
                 value={selectedCity}
                 onChange={(e) => setSelectedCity(e.target.value)}
                 className="min-h-[44px] rounded-full border border-ink/[0.12] bg-canvas px-4 type-caption font-bold text-ink"
@@ -744,46 +788,48 @@ export function HealthChatbotSection() {
                         </span>
                       </div>
 
-                      {msg.doctors && msg.doctors.length > 0 ? (
+                      {msg.doctors && msg.doctors.filter((d) => !d.is_demo).length > 0 ? (
                         <ul className="grid gap-3 sm:grid-cols-2">
-                          {msg.doctors.map((doc, idx) => {
-                            const distanceBand = formatDistanceBand(doc.distance_km);
-                            return (
-                              <li
-                                key={`${doc.name}-${idx}`}
-                                className="rounded-[18px] border border-ink/[0.08] bg-canvas p-4 space-y-1.5"
-                              >
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <div className="flex flex-wrap items-center gap-2">
+                          {msg.doctors
+                            .filter((d) => !d.is_demo)
+                            .map((doc, idx) => {
+                              const distanceBand = formatDistanceBand(doc.distance_km);
+                              return (
+                                <li
+                                  key={`${doc.name}-${idx}`}
+                                  className="rounded-[18px] border border-ink/[0.08] bg-canvas p-4 space-y-1.5"
+                                >
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
                                     <p className="type-body font-bold text-ink">{doc.name}</p>
-                                    {doc.is_demo && (
-                                      <span className="rounded-full border border-ink/[0.12] bg-card px-2.5 py-0.5 text-[12px] font-bold text-muted">
-                                        Demo data
+                                    {distanceBand && (
+                                      <span className="rounded-full bg-subtle px-2.5 py-0.5 text-[13px] font-bold text-primary">
+                                        {distanceBand}
                                       </span>
                                     )}
                                   </div>
-                                  {distanceBand && (
-                                    <span className="rounded-full bg-subtle px-2.5 py-0.5 text-[13px] font-bold text-primary">
-                                      {distanceBand}
-                                    </span>
-                                  )}
-                                </div>
-                                <p className="type-caption font-bold text-ink">
-                                  {doc.speciality} · {doc.city}
-                                </p>
-                                <p className="text-[14px] text-muted">
-                                  Languages: {doc.languages.join(', ') || 'Not listed'} ·{' '}
-                                  {CONSULTATION_LABELS[doc.consultation_mode] || doc.consultation_mode}
-                                </p>
-                              </li>
-                            );
-                          })}
+                                  <p className="type-caption font-bold text-ink">
+                                    {doc.speciality} · {doc.city}
+                                  </p>
+                                  <p className="text-[14px] text-muted">
+                                    Languages: {doc.languages.join(', ') || 'Not listed'} ·{' '}
+                                    {CONSULTATION_LABELS[doc.consultation_mode] || doc.consultation_mode}
+                                  </p>
+                                </li>
+                              );
+                            })}
                         </ul>
                       ) : (
-                        <p className="rounded-[16px] bg-unknown-bg px-4 py-3 type-caption font-bold text-unknown-fg">
-                          No approved doctors matched these filters. Try switching to Any city,
-                          clearing language filters, or searching for a General Physician.
-                        </p>
+                        <div className="rounded-[16px] bg-unknown-bg px-4 py-3 space-y-2">
+                          <p className="type-caption font-bold text-unknown-fg">
+                            No doctors have joined yet.
+                          </p>
+                          <a
+                            href="/auth"
+                            className="inline-flex min-h-[44px] items-center rounded-full bg-primary px-4 type-caption font-bold text-on-primary no-underline hover:bg-primary-hover"
+                          >
+                            Join as a doctor
+                          </a>
+                        </div>
                       )}
                     </div>
                   )}
@@ -795,13 +841,13 @@ export function HealthChatbotSection() {
 
         {/* Composer with 500-char cap */}
         <form onSubmit={handleSubmit} className="space-y-3">
-          <label htmlFor="health-chat-input" className="sr-only">
+          <label htmlFor={inputId} className="sr-only">
             Ask a health question
           </label>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
             <div className="flex-1 space-y-1.5">
               <textarea
-                id="health-chat-input"
+                id={inputId}
                 rows={2}
                 maxLength={MAX_MESSAGE_CHARS}
                 value={input}

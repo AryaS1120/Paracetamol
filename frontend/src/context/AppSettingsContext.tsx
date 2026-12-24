@@ -20,6 +20,7 @@ export type SupportedLanguage =
   | 'ml'
   | 'pa';
 export type TextSizeMode = 'normal' | 'large';
+export type ContrastMode = 'standard' | 'high';
 
 export interface LanguageOption {
   code: SupportedLanguage;
@@ -36,13 +37,13 @@ const CORE_LANGUAGE_OPTIONS: LanguageOption[] = [
     code: 'hi',
     label: 'Hindi',
     nativeLabel: 'हिन्दी',
-    statusNote: 'Today, Safety & Emergency (draft)',
+    statusNote: 'Full app in Hindi (draft)',
   },
   {
     code: 'mr',
     label: 'Marathi',
     nativeLabel: 'मराठी',
-    statusNote: 'Today, Safety & Emergency (draft)',
+    statusNote: 'Full app in Marathi (draft)',
   },
 ];
 
@@ -68,6 +69,9 @@ interface AppSettingsContextValue {
   textSize: TextSizeMode;
   setTextSize: (size: TextSizeMode) => void;
   toggleTextSize: () => void;
+  contrastMode: ContrastMode;
+  setContrastMode: (mode: ContrastMode) => void;
+  toggleContrastMode: () => void;
   isGuestDemo: boolean;
   enterGuestDemo: () => void;
   exitGuestDemo: () => void;
@@ -88,6 +92,7 @@ const AppSettingsContext = createContext<AppSettingsContextValue | null>(null);
 
 const STORAGE_LANG_KEY = 'paracetamol.language';
 const STORAGE_TEXT_KEY = 'paracetamol.textSize';
+const STORAGE_CONTRAST_KEY = 'paracetamol.contrastMode';
 
 export function AppSettingsProvider({ children }: { children: ReactNode }) {
   const [language, setLanguageState] = useState<SupportedLanguage>(() => {
@@ -100,6 +105,11 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
     return saved === 'large' ? 'large' : 'normal';
   });
 
+  const [contrastMode, setContrastModeState] = useState<ContrastMode>(() => {
+    const saved = localStorage.getItem(STORAGE_CONTRAST_KEY);
+    return saved === 'high' ? 'high' : 'standard';
+  });
+
   const [isGuestDemo, setIsGuestDemo] = useState<boolean>(true);
   const [emergencyOpen, setEmergencyOpen] = useState<boolean>(false);
   const [helpOpen, setHelpOpen] = useState<boolean>(false);
@@ -110,6 +120,11 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
     document.documentElement.dataset.textSize = textSize;
     localStorage.setItem(STORAGE_TEXT_KEY, textSize);
   }, [textSize]);
+
+  useEffect(() => {
+    document.documentElement.dataset.contrast = contrastMode;
+    localStorage.setItem(STORAGE_CONTRAST_KEY, contrastMode);
+  }, [contrastMode]);
 
   useEffect(() => {
     document.documentElement.lang = language;
@@ -144,6 +159,22 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
     setTextSizeState((prev) => {
       const next = prev === 'normal' ? 'large' : 'normal';
       announce(next === 'large' ? 'Larger text enabled (22px).' : 'Standard text enabled (18px).');
+      return next;
+    });
+  }, [announce]);
+
+  const setContrastMode = useCallback(
+    (mode: ContrastMode) => {
+      setContrastModeState(mode);
+      announce(mode === 'high' ? 'High-contrast mode enabled.' : 'Standard contrast mode enabled.');
+    },
+    [announce],
+  );
+
+  const toggleContrastMode = useCallback(() => {
+    setContrastModeState((prev) => {
+      const next = prev === 'standard' ? 'high' : 'standard';
+      announce(next === 'high' ? 'High-contrast mode enabled.' : 'Standard contrast mode enabled.');
       return next;
     });
   }, [announce]);
@@ -188,6 +219,9 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
       textSize,
       setTextSize,
       toggleTextSize,
+      contrastMode,
+      setContrastMode,
+      toggleContrastMode,
       isGuestDemo,
       enterGuestDemo,
       exitGuestDemo,
@@ -209,6 +243,9 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
       textSize,
       setTextSize,
       toggleTextSize,
+      contrastMode,
+      setContrastMode,
+      toggleContrastMode,
       isGuestDemo,
       enterGuestDemo,
       exitGuestDemo,

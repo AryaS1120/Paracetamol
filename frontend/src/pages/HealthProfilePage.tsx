@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { ShieldAlert } from 'lucide-react';
 import { useDemoFamily } from '../context/DemoFamilyContext';
+import { PersonChooser } from '../components/layout/PersonChooser';
+import { PageHeaderBand } from '../components/layout/PageHeaderBand';
 
 export function HealthProfilePage() {
   const { activeProfile, updateActiveProfile } = useDemoFamily();
@@ -54,42 +56,52 @@ export function HealthProfilePage() {
 
   return (
     <section aria-labelledby="profile-heading" className="space-y-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-2">
-          <h1 id="profile-heading" className="type-display text-ink">
-            My health profile
-          </h1>
-          <p className="max-w-[60ch] type-body text-muted">
-            {activeProfile.fullName} ({activeProfile.shortName}) ·{' '}
-            {activeProfile.age > 0 ? `Age ${activeProfile.age}` : 'Age not set'} ·{' '}
-            {activeProfile.roleLabel}
-          </p>
-        </div>
+      <PageHeaderBand>
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div className="space-y-1.5">
+              <h1 id="profile-heading" className="type-display text-ink">
+                My health profile
+              </h1>
+              <p className="max-w-[54ch] type-body text-muted">
+                {[
+                  activeProfile.fullName,
+                  activeProfile.age > 0 ? `Age ${activeProfile.age}` : null,
+                  activeProfile.roleLabel,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {activeProfile.isChildManaged ? (
-            <span className="inline-flex min-h-[48px] items-center rounded-full border border-caution-fg/25 bg-caution-bg px-5 type-caption font-bold text-caution-fg">
-              Parent only — managed by a parent
-            </span>
-          ) : (
-            !isEditing && (
-              <button
-                type="button"
-                onClick={() => setIsEditing(true)}
-                className="inline-flex min-h-[56px] items-center justify-center rounded-full bg-primary px-6 type-body font-bold text-on-primary hover:bg-primary-hover"
+            <div className="flex flex-wrap items-center gap-2.5">
+              {activeProfile.isChildManaged ? (
+                <span className="inline-flex min-h-[44px] items-center rounded-full bg-caution-bg px-4 type-caption font-bold text-caution-fg">
+                  Parent only
+                </span>
+              ) : (
+                !isEditing && (
+                  <button
+                    type="button"
+                    onClick={() => setIsEditing(true)}
+                    className="inline-flex min-h-[56px] items-center justify-center rounded-full bg-primary px-6 type-body font-bold text-on-primary hover:bg-primary-hover"
+                  >
+                    Edit profile
+                  </button>
+                )
+              )}
+              <Link
+                to="/app/card"
+                className="inline-flex min-h-[48px] items-center justify-center rounded-[12px] bg-subtle px-4 type-caption font-bold text-ink no-underline hover:bg-card"
               >
-                Edit profile
-              </button>
-            )
-          )}
-          <Link
-            to="/app/card"
-            className="inline-flex min-h-[56px] items-center justify-center rounded-full border border-border-subtle bg-card px-5 type-body font-bold text-ink no-underline hover:bg-subtle"
-          >
-            Open Emergency card
-          </Link>
+                Open Emergency card
+              </Link>
+            </div>
+          </div>
+
+          <PersonChooser />
         </div>
-      </div>
+      </PageHeaderBand>
 
       {isEditing && !activeProfile.isChildManaged ? (
         <form

@@ -13,6 +13,8 @@ import { useSafetyCheck } from '../context/SafetyCheckContext';
 import { useAppSettings } from '../context/AppSettingsContext';
 import { useSpeechFeedback } from '../hooks/useSpeechFeedback';
 import { AboutMedicineCard } from '../components/medicines/AboutMedicineCard';
+import { PersonChooser } from '../components/layout/PersonChooser';
+import { PageHeaderBand, type HeaderSummaryItem } from '../components/layout/PageHeaderBand';
 import type { ReasonSeverity, SafetyStatus } from '../lib/safetyApi';
 import {
   getTranslation,
@@ -71,39 +73,78 @@ export function SafetyPage() {
 
   const overall = result ? statusPalette(result.status, t) : null;
   const showDraftNotice = !t.safetyTranslationReviewed;
+  const warningCount = (result?.reasons ?? []).filter(
+    (r) => r.severity === 'red' || r.severity === 'yellow',
+  ).length;
+  const headerSummary: HeaderSummaryItem[] = [
+    {
+      label:
+        result?.status === 'red'
+          ? 'Status: Red clash'
+          : result?.status === 'yellow'
+            ? 'Status: Yellow check'
+            : result?.status === 'green'
+              ? 'Status: Green checked'
+              : 'Status: Grey unchecked',
+      tone:
+        result?.status === 'red'
+          ? 'danger'
+          : result?.status === 'yellow'
+            ? 'caution'
+            : result?.status === 'green'
+              ? 'safe'
+              : 'neutral',
+    },
+    {
+      label: `${activeProfile.medicines.length} ${activeProfile.medicines.length === 1 ? 'medicine' : 'medicines'} checked`,
+    },
+    {
+      label: `${activeProfile.allergies.length} ${activeProfile.allergies.length === 1 ? 'allergy' : 'allergies'}`,
+      tone: activeProfile.allergies.length > 0 ? 'caution' : 'neutral',
+    },
+  ];
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="type-display text-ink">{t.safety.title}</h1>
-          <p className="mt-2 max-w-[60ch] type-body text-muted">
-            {t.safety.subtitle(activeProfile.shortName)}
-          </p>
-        </div>
+      <PageHeaderBand summaryItems={headerSummary}>
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <h1 className="type-display text-ink">{t.safety.title}</h1>
+              <p className="mt-1.5 max-w-[54ch] type-body text-muted">
+                {t.safety.subtitle(activeProfile.shortName)}
+              </p>
+            </div>
 
-        <div className="flex flex-wrap gap-2.5">
-          <button
-            type="button"
-            onClick={() => void refreshCheck()}
-            disabled={isLoading}
-            className="inline-flex min-h-[48px] items-center gap-2 rounded-full border border-border-subtle bg-card px-5 type-caption font-bold text-ink hover:bg-subtle disabled:opacity-50"
-          >
-            <RefreshCw
-              className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`}
-              aria-hidden="true"
-            />
-            <span>{isLoading ? t.safety.checking : t.safety.checkAgain}</span>
-          </button>
+            <div className="flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                onClick={() => void refreshCheck()}
+                disabled={isLoading}
+                className="inline-flex min-h-[48px] items-center gap-2 rounded-[12px] bg-subtle px-4 type-caption font-bold text-ink hover:bg-card disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>{isLoading ? t.safety.checking : t.safety.checkAgain}</span>
+              </button>
 
-          <Link
-            to="/app/medicines"
-            className="inline-flex min-h-[48px] items-center justify-center rounded-full bg-primary px-5 type-caption font-bold text-on-primary no-underline hover:bg-primary-hover"
-          >
-            {t.safety.addOrEditMedicines}
-          </Link>
+              <Link
+                to="/app/medicines"
+                className="inline-flex min-h-[48px] items-center justify-center rounded-full bg-primary px-5 type-caption font-bold text-on-primary no-underline hover:bg-primary-hover"
+              >
+                {t.safety.addOrEditMedicines}
+              </Link>
+            </div>
+          </div>
+
+          <PersonChooser />
         </div>
-      </div>
+      </PageHeaderBand>
+
+      <div className="two-col-layout">
+        <div className="min-w-0 space-y-6">
 
       {speechNotice && (
         <div
@@ -453,6 +494,49 @@ export function SafetyPage() {
           </ul>
         </section>
       )}
+        </div>
+
+        {/* Right-hand context rail: checked profile allergies & quick actions */}
+        <aside aria-label="Safety context" className="space-y-4">
+          <section className="space-y-3 rounded-[24px] bg-card p-5">
+            <h2 className="type-caption font-bold text-ink">
+              Checked for {activeProfile.shortName}
+            </h2>
+            <dl className="space-y-2 type-caption">
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-muted">Warnings found</dt>
+                <dd className="font-bold text-ink">{warningCount}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-muted">Medicines listed</dt>
+                <dd className="font-bold text-ink">{activeProfile.medicines.length}</dd>
+              </div>
+              <div>
+                <dt className="text-muted">Allergies on profile</dt>
+                <dd className="mt-1 font-bold text-ink">
+                  {activeProfile.allergies.length > 0
+                    ? activeProfile.allergies.join(', ')
+                    : 'None recorded'}
+                </dd>
+              </div>
+            </dl>
+            <div className="flex flex-col gap-2 pt-1">
+              <Link
+                to="/app/profile"
+                className="inline-flex min-h-[48px] w-full items-center justify-center rounded-[12px] bg-subtle px-4 type-caption font-bold text-ink no-underline hover:bg-canvas"
+              >
+                Review health profile
+              </Link>
+              <Link
+                to="/app/card"
+                className="inline-flex min-h-[48px] w-full items-center justify-center rounded-[12px] bg-subtle px-4 type-caption font-bold text-ink no-underline hover:bg-canvas"
+              >
+                Open Emergency card
+              </Link>
+            </div>
+          </section>
+        </aside>
+      </div>
     </div>
   );
 }

@@ -458,3 +458,20 @@ def test_013_demo_doctors_inserts_6_fictional_unbookable_unloginable_rows_withou
     assert "is_demo" in ret_cols
     for private_col in ("registration_number", "clinic_address", "latitude", "longitude"):
         assert private_col not in ret_cols
+
+
+def test_016_remove_demo_doctors_deletes_demo_rows_blocks_future_inserts_and_keeps_minimal_grants():
+    mig_016 = REPO_ROOT / "supabase" / "migrations" / "016_remove_demo_doctors.sql"
+    assert mig_016.exists(), "016_remove_demo_doctors.sql must exist"
+    sql = mig_016.read_text(encoding="utf-8")
+    low = sql.lower()
+
+    assert "delete from public.doctor_profiles" in low
+    assert "where is_demo = true" in low
+    assert "if new.is_demo = true then" in low
+    assert "raise exception" in low
+    assert "before insert or update on public.doctor_profiles" in low
+    assert "and dp.is_demo = false" in low
+    assert "grant all" not in low
+    assert "enable row level security" in low
+    assert "registration_number" not in low.split("grant select (")[1].split(")")[0]

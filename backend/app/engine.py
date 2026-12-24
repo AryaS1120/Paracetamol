@@ -42,6 +42,30 @@ _NEGATION_PREFIX_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Leading dosage-form prefixes commonly printed on Indian prescriptions
+# (only stripped when followed by whitespace and a medicine name).
+_FORM_PREFIX_RE = re.compile(
+    r"^\s*(?:tab(?:let)?s?|cap(?:sule)?s?|syp|syrup|inj(?:ection)?)\.?\s+(?=\S)",
+    re.IGNORECASE,
+)
+
+# Extract leading numeric strength (e.g. "650 mg" -> "650", "500mg" -> "500")
+_STRENGTH_NUMBER_RE = re.compile(
+    r"^\s*(\d+(?:\.\d+)?)\s*(?:mg|mcg|g|gm|ml|iu|%)?\b",
+    re.IGNORECASE,
+)
+
+
+def strip_form_prefix(raw: str) -> str:
+    """Strip leading dosage-form prefixes (Tab., Cap., Syp., Inj., Tablet, Capsule)."""
+    cleaned = re.sub(r"\s+", " ", (raw or "").strip())
+    while True:
+        updated = _FORM_PREFIX_RE.sub("", cleaned, count=1).strip()
+        if not updated or updated == cleaned:
+            break
+        cleaned = updated
+    return cleaned
+
 
 def normalize_name(raw: str) -> str:
     """Normalize a medicine or allergy string for deterministic lookup."""
@@ -165,6 +189,7 @@ class MedicineInputItem:
     name: str
     confirmed: bool = True
     confidence: float | None = None
+    strength: str = ""
 
 
 @dataclass(frozen=True)
@@ -393,13 +418,58 @@ class SafetyRulesEngine:
             "This is not a complete check."
         )
 
+    def normalize_scanned_medicine_name(
+        self,
+        raw_name: str,
+        strength: str = "",
+    ) -> tuple[str, str | None, bool]:
+        """Deterministically normalise a scanned medicine name against brands.csv and known ingredients.
+
+        1. Strip leading form prefixes (Tab., Cap., Syp., Inj., Tablet, Capsule).
+        2. Try exact match on the stripped name.
+        3. If unmatched and strength is provided separately, try exact match on
+           `<name> <strength>` and `<name> <numeric strength>` (e.g. "Dolo" + "650 mg" -> "Dolo 650").
+        4. Never fuzzy-match or guess: if unmatched, return `(stripped_name, None, False)`
+           so the safety engine treats it as grey.
+        """
+        base = strip_form_prefix(raw_name)
+        base_norm = normalize_name(base)
+        if not base_norm:
+            return "", None, False
+
+        if base_norm in self.brands:
+            rule = self.brands[base_norm]
+            return rule.brand, rule.ingredient, True
+
+        if base_norm in self.known_ingredients:
+            return base, base_norm, True
+
+        strength_clean = re.sub(r"\s+", " ", (strength or "").strip())
+        if strength_clean:
+            candidates: list[str] = [f"{base} {strength_clean}"]
+            num_match = _STRENGTH_NUMBER_RE.match(strength_clean)
+            if num_match:
+                num_str = num_match.group(1)
+                if num_str.lower() != strength_clean.lower():
+                    candidates.append(f"{base} {num_str}")
+
+            for cand in candidates:
+                cand_norm = normalize_name(cand)
+                if cand_norm in self.brands:
+                    rule = self.brands[cand_norm]
+                    return rule.brand, rule.ingredient, True
+                if cand_norm in self.known_ingredients:
+                    return cand, cand_norm, True
+
+        return base, None, False
+
     def _resolve_medicine(self, item: MedicineInputItem) -> ResolvedMedicine:
-        norm = normalize_name(item.name)
+        cleaned_input = item.name.strip()
         is_confirmed = item.confirmed and (
             item.confidence is None or item.confidence >= CONFIDENCE_THRESHOLD
         )
 
-        if not norm:
+        if not cleaned_input:
             return ResolvedMedicine(
                 input_name=item.name,
                 ingredient=None,
@@ -407,24 +477,20 @@ class SafetyRulesEngine:
                 confirmed=False,
             )
 
-        if norm in self.brands:
+        _check_name, ingredient, known = self.normalize_scanned_medicine_name(
+            cleaned_input,
+            item.strength,
+        )
+        if known and ingredient is not None:
             return ResolvedMedicine(
-                input_name=item.name.strip(),
-                ingredient=self.brands[norm].ingredient,
-                known=True,
-                confirmed=is_confirmed,
-            )
-
-        if norm in self.known_ingredients:
-            return ResolvedMedicine(
-                input_name=item.name.strip(),
-                ingredient=norm,
+                input_name=cleaned_input,
+                ingredient=ingredient,
                 known=True,
                 confirmed=is_confirmed,
             )
 
         return ResolvedMedicine(
-            input_name=item.name.strip(),
+            input_name=cleaned_input,
             ingredient=None,
             known=False,
             confirmed=is_confirmed,

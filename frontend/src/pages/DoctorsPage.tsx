@@ -1,53 +1,44 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
-  Bell,
-  Calendar,
-  Download,
   MapPin,
   RefreshCw,
   Search,
-  Video,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
+import { usePageSpeechData } from '../context/PageSpeechContext';
 import { ApprovedDoctorsCityMap } from '../components/doctors/ApprovedDoctorsCityMap';
+import { PageHeaderBand, type HeaderSummaryItem } from '../components/layout/PageHeaderBand';
 import {
   isSessionExpiredError,
   toPlainServiceError,
   withTimeout,
 } from '../lib/plainErrors';
 import {
-  buildAppointmentIcs,
-  buildAppointmentsListIcs,
   countUpcomingPatientAppointments,
   DAY_OF_WEEK_LABELS,
   formatBookingError,
   formatClockLabel,
   formatDistanceBand,
-  formatIstDateTime,
-  formatIstTimeOnly,
+  formatShortDateKey,
   GENDER_LABELS,
   generateBookableSlots,
+  getActiveTimeOffRange,
+  getDoctorAvailabilityBadge,
   getIstDateKey,
   getUpcomingAppointmentDates,
   MAX_BOOKING_HORIZON_DAYS,
   MAX_UPCOMING_APPOINTMENTS,
   parseTimeToMinutes,
   VISIT_TYPE_LABELS,
-  type AppointmentExportItem,
   type AppointmentStatus,
   type BookedSlotRange,
   type DoctorGender,
+  type TimeOffDateRange,
   type VisitType,
   type WeeklyAvailabilityRule,
 } from '../lib/appointmentsExport';
-import { triggerFileDownload } from '../lib/reportsExport';
-
-function getBrowserNotificationPermission(): NotificationPermission | 'unsupported' {
-  if (typeof Notification === 'undefined') return 'unsupported';
-  return Notification.permission;
-}
 
 interface DirectoryDoctor {
   doctor_user_id: string | null;
@@ -62,6 +53,8 @@ interface DirectoryDoctor {
   online_available: boolean;
   same_day_available: boolean;
   slot_length_minutes: number;
+  bio?: string;
+  accepting_new_bookings?: boolean;
 }
 
 interface PatientShareRequest {
@@ -104,10 +97,20 @@ const DURATION_OPTIONS = [
 
 export function DoctorsPage() {
   const { user, handleSessionExpired } = useAuth();
+  const { updatePageSpeechData } = usePageSpeechData();
+  const [searchParams] = useSearchParams();
+  const followUpFromScan = useMemo(() => {
+    const visitType = searchParams.get('visitType');
+    const followUpDate = (searchParams.get('followUpDate') || '').trim();
+    const doctor = (searchParams.get('doctor') || '').trim();
+    const note = (searchParams.get('note') || '').trim();
+    if (visitType !== 'follow_up' && !followUpDate) return null;
+    return { followUpDate, doctor, note };
+  }, [searchParams]);
   const [doctors, setDoctors] = useState<DirectoryDoctor[]>([]);
-  const [requests, setRequests] = useState<PatientShareRequest[]>([]);
+  const [, setRequests] = useState<PatientShareRequest[]>([]);
   const [appointments, setAppointments] = useState<PatientAppointmentRow[]>([]);
-  const [doctorLookup, setDoctorLookup] = useState<
+  const [, setDoctorLookup] = useState<
     Record<string, { name: string; speciality: string; city: string }>
   >({});
   const [loading, setLoading] = useState(true);
@@ -136,23 +139,20 @@ export function DoctorsPage() {
   const [durationHours, setDurationHours] = useState(24 * 7);
   const [requestNote, setRequestNote] = useState('');
 
-  // Booking panel state
+  // Doctor profile preview & booking panel state
+  const [profileDoctor, setProfileDoctor] = useState<DirectoryDoctor | null>(null);
   const [bookingDoctor, setBookingDoctor] = useState<DirectoryDoctor | null>(null);
-  const [bookingVisitType, setBookingVisitType] = useState<VisitType>('clinic');
+  const [bookingVisitType, setBookingVisitType] = useState<VisitType>(
+    followUpFromScan ? 'follow_up' : 'clinic',
+  );
   const [bookingDateKey, setBookingDateKey] = useState(() => getIstDateKey());
   const [bookingRules, setBookingRules] = useState<WeeklyAvailabilityRule[]>([]);
   const [bookingBookedSlots, setBookingBookedSlots] = useState<BookedSlotRange[]>([]);
+  const [bookingTimeOff, setBookingTimeOff] = useState<TimeOffDateRange[]>([]);
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [selectedSlotStartIso, setSelectedSlotStartIso] = useState('');
-  const [bookingNote, setBookingNote] = useState('');
+  const [bookingNote, setBookingNote] = useState(() => followUpFromScan?.note ?? '');
   const [bookingSubmitting, setBookingSubmitting] = useState(false);
-
-  // Appointment reminders (browser notification permission)
-  const [notifPermission, setNotifPermission] = useState(() =>
-    getBrowserNotificationPermission(),
-  );
-  const [showReminderExplain, setShowReminderExplain] = useState(false);
-  const [reminderNotice, setReminderNotice] = useState<string | null>(null);
 
   const upcomingDates = useMemo(() => getUpcomingAppointmentDates(MAX_BOOKING_HORIZON_DAYS), []);
   const minBookingDateKey = upcomingDates[0]?.dateKey ?? getIstDateKey();
@@ -203,21 +203,23 @@ export function DoctorsPage() {
           usedSignedInSearch = true;
           setUsingFallbackSearch(false);
           setDoctors(
-            bookableRows.map((row: Record<string, unknown>) => ({
-              doctor_user_id: typeof row.doctor_user_id === 'string' ? row.doctor_user_id : null,
-              name: String(row.name || ''),
-              speciality: String(row.speciality || ''),
-              city: String(row.city || ''),
-              languages: Array.isArray(row.languages) ? (row.languages as string[]) : [],
-              consultation_mode:
-                (row.consultation_mode as DirectoryDoctor['consultation_mode']) || 'both',
-              gender: (row.gender as DoctorGender) || 'not_specified',
-              distance_km: typeof row.distance_km === 'number' ? row.distance_km : null,
-              is_demo: Boolean(row.is_demo),
-              online_available: Boolean(row.online_available),
-              same_day_available: Boolean(row.same_day_available),
-              slot_length_minutes: Number(row.slot_length_minutes || 30),
-            })),
+            bookableRows
+              .filter((row: Record<string, unknown>) => !Boolean(row.is_demo))
+              .map((row: Record<string, unknown>) => ({
+                doctor_user_id: typeof row.doctor_user_id === 'string' ? row.doctor_user_id : null,
+                name: String(row.name || ''),
+                speciality: String(row.speciality || ''),
+                city: String(row.city || ''),
+                languages: Array.isArray(row.languages) ? (row.languages as string[]) : [],
+                consultation_mode:
+                  (row.consultation_mode as DirectoryDoctor['consultation_mode']) || 'both',
+                gender: (row.gender as DoctorGender) || 'not_specified',
+                distance_km: typeof row.distance_km === 'number' ? row.distance_km : null,
+                is_demo: false,
+                online_available: Boolean(row.online_available),
+                same_day_available: Boolean(row.same_day_available),
+                slot_length_minutes: Number(row.slot_length_minutes || 30),
+              })),
           );
         }
       }
@@ -242,8 +244,9 @@ export function DoctorsPage() {
           setErrorMsg(toPlainServiceError(fallbackErr, 'database'));
           setDoctors([]);
         } else {
-          const mapped: DirectoryDoctor[] = (fallbackRows ?? []).map(
-            (row: Record<string, unknown>) => {
+          const mapped: DirectoryDoctor[] = (fallbackRows ?? [])
+            .filter((row: Record<string, unknown>) => !Boolean(row.is_demo))
+            .map((row: Record<string, unknown>) => {
               const mode = (row.consultation_mode as DirectoryDoctor['consultation_mode']) || 'both';
               return {
                 doctor_user_id: null,
@@ -254,13 +257,12 @@ export function DoctorsPage() {
                 consultation_mode: mode,
                 gender: 'not_specified',
                 distance_km: typeof row.distance_km === 'number' ? row.distance_km : null,
-                is_demo: Boolean(row.is_demo),
+                is_demo: false,
                 online_available: mode === 'online' || mode === 'both',
                 same_day_available: false,
                 slot_length_minutes: 30,
               };
-            },
-          );
+            });
           setDoctors(
             mapped.filter(
               (d) => (!onlineOnly || d.online_available) && (!sameDayOnly || d.same_day_available),
@@ -355,11 +357,12 @@ export function DoctorsPage() {
     void loadDirectory();
   }, [loadDirectory]);
 
-  // Load weekly availability + privacy-safe booked slot ranges for the full 60-day horizon
+  // Load weekly availability + privacy-safe booked slot ranges + leave dates ONLY (never notes)
   const loadDoctorSlots = useCallback(async (doc: DirectoryDoctor) => {
     if (!supabase || !doc.doctor_user_id || doc.is_demo) {
       setBookingRules([]);
       setBookingBookedSlots([]);
+      setBookingTimeOff([]);
       return;
     }
     setLoadingSlots(true);
@@ -368,25 +371,37 @@ export function DoctorsPage() {
       const toIso = new Date(
         Date.now() + (MAX_BOOKING_HORIZON_DAYS + 1) * 24 * 60 * 60 * 1000,
       ).toISOString();
+      const fromDate = getIstDateKey();
+      const toDate = getIstDateKey(
+        Date.now() + (MAX_BOOKING_HORIZON_DAYS + 1) * 24 * 60 * 60 * 1000,
+      );
 
-      const [{ data: availRows, error: availErr }, { data: bookedRows, error: bookedErr }] =
-        await withTimeout(
-          Promise.all([
-            supabase
-              .from('doctor_availability')
-              .select('day_of_week, start_time, end_time, slot_length_minutes, is_active')
-              .eq('doctor_user_id', doc.doctor_user_id)
-              .eq('is_active', true)
-              .order('day_of_week', { ascending: true })
-              .order('start_time', { ascending: true }),
-            supabase.rpc('get_doctor_booked_slots', {
-              p_doctor_user_id: doc.doctor_user_id,
-              p_from: fromIso,
-              p_to: toIso,
-            }),
-          ]),
-          12000,
-        );
+      const [
+        { data: availRows, error: availErr },
+        { data: bookedRows, error: bookedErr },
+        { data: timeOffRows },
+      ] = await withTimeout(
+        Promise.all([
+          supabase
+            .from('doctor_availability')
+            .select('day_of_week, start_time, end_time, slot_length_minutes, is_active')
+            .eq('doctor_user_id', doc.doctor_user_id)
+            .eq('is_active', true)
+            .order('day_of_week', { ascending: true })
+            .order('start_time', { ascending: true }),
+          supabase.rpc('get_doctor_booked_slots', {
+            p_doctor_user_id: doc.doctor_user_id,
+            p_from: fromIso,
+            p_to: toIso,
+          }),
+          supabase.rpc('get_doctor_time_off_dates', {
+            p_doctor_user_id: doc.doctor_user_id,
+            p_from: fromDate,
+            p_to: toDate,
+          }),
+        ]),
+        12000,
+      );
 
       if (isSessionExpiredError(availErr) || isSessionExpiredError(bookedErr)) {
         void handleSessionExpired();
@@ -399,6 +414,14 @@ export function DoctorsPage() {
 
       setBookingRules((availRows ?? []) as WeeklyAvailabilityRule[]);
       setBookingBookedSlots((bookedRows ?? []) as BookedSlotRange[]);
+      setBookingTimeOff(
+        Array.isArray(timeOffRows)
+          ? (timeOffRows as TimeOffDateRange[]).map((r) => ({
+              start_date: String(r.start_date),
+              end_date: String(r.end_date),
+            }))
+          : [],
+      );
     } catch (err) {
       setErrorMsg(toPlainServiceError(err, 'booking'));
     } finally {
@@ -406,10 +429,24 @@ export function DoctorsPage() {
     }
   }, [handleSessionExpired]);
 
+  const handleOpenProfile = (doc: DirectoryDoctor) => {
+    setProfileDoctor(doc);
+    setBookingDoctor(null);
+    setSelectedDoctorForShare(null);
+    if (!doc.is_demo && doc.doctor_user_id && user) {
+      void loadDoctorSlots(doc);
+    } else {
+      setBookingRules([]);
+      setBookingBookedSlots([]);
+      setBookingTimeOff([]);
+    }
+  };
+
   const handleOpenBooking = (doc: DirectoryDoctor) => {
-    if (doc.is_demo) return;
+    if (doc.is_demo || doc.accepting_new_bookings === false) return;
     setSelectedDoctorForShare(null);
     setBookingDoctor(doc);
+    setProfileDoctor(doc);
     setSelectedSlotStartIso('');
     setBookingNote('');
     setBookingVisitType(doc.consultation_mode === 'online' ? 'online' : 'clinic');
@@ -422,9 +459,16 @@ export function DoctorsPage() {
       dateKey: bookingDateKey,
       rules: bookingRules,
       bookedSlots: bookingBookedSlots,
+      timeOffRanges: bookingTimeOff,
+      acceptingNewBookings: bookingDoctor.accepting_new_bookings ?? true,
       isDemo: bookingDoctor.is_demo,
     });
-  }, [bookingDoctor, bookingDateKey, bookingRules, bookingBookedSlots]);
+  }, [bookingDoctor, bookingDateKey, bookingRules, bookingBookedSlots, bookingTimeOff]);
+
+  const selectedDateLeave = useMemo(
+    () => getActiveTimeOffRange(bookingDateKey, bookingTimeOff),
+    [bookingDateKey, bookingTimeOff],
+  );
 
   const handleBookSlot = async (event: FormEvent) => {
     event.preventDefault();
@@ -480,56 +524,6 @@ export function DoctorsPage() {
     }
   };
 
-  const handleAcceptSuggestedTime = async (apptId: string) => {
-    if (!supabase) return;
-    setErrorMsg(null);
-    setStatusMsg(null);
-    try {
-      const { error } = await withTimeout(
-        supabase.rpc('accept_suggested_appointment_time', {
-          p_appointment_id: apptId,
-        }),
-        12000,
-      );
-      if (error) {
-        if (isSessionExpiredError(error)) {
-          void handleSessionExpired();
-        }
-        setErrorMsg(formatBookingError(error.message));
-        return;
-      }
-      setStatusMsg('New appointment time confirmed.');
-      await loadDirectory();
-    } catch (err) {
-      setErrorMsg(toPlainServiceError(err, 'booking'));
-    }
-  };
-
-  const handleCancelAppointment = async (apptId: string) => {
-    if (!supabase) return;
-    setErrorMsg(null);
-    setStatusMsg(null);
-    try {
-      const { error } = await withTimeout(
-        supabase.rpc('cancel_my_appointment', {
-          p_appointment_id: apptId,
-        }),
-        12000,
-      );
-      if (error) {
-        if (isSessionExpiredError(error)) {
-          void handleSessionExpired();
-        }
-        setErrorMsg(formatBookingError(error.message));
-        return;
-      }
-      setStatusMsg('Appointment cancelled.');
-      await loadDirectory();
-    } catch (err) {
-      setErrorMsg(toPlainServiceError(err, 'booking'));
-    }
-  };
-
   const handleUseMyLocation = () => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       setErrorMsg('Browser location is not available on this device. Choose a city instead.');
@@ -554,79 +548,15 @@ export function DoctorsPage() {
     );
   };
 
-  const handleEnableAppointmentReminders = async () => {
-    if (typeof Notification === 'undefined') {
-      setReminderNotice(
-        'Browser notifications are not supported here. Download the .ics calendar file for phone reminders.',
-      );
-      return;
-    }
-    const perm = await Notification.requestPermission();
-    setNotifPermission(perm);
-    setShowReminderExplain(false);
-    if (perm === 'granted') {
-      setReminderNotice('Appointment reminders enabled while the app is open.');
-    } else {
-      setReminderNotice(
-        'Notifications were not enabled. You can still export any appointment as an .ics file.',
-      );
-    }
-  };
-
-  const handleTestAppointmentReminder = () => {
-    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
-      setReminderNotice('Enable browser notifications first to send a test reminder.');
-      return;
-    }
-    new Notification('Paracetamol appointment reminder', {
-      body: 'Test reminder: check your upcoming visit details and Jitsi link in Paracetamol.',
-      tag: 'paracetamol-appt-test',
-    });
-    setReminderNotice('Sent a test appointment notification.');
-  };
-
-  const toExportItem = (appt: PatientAppointmentRow): AppointmentExportItem => {
-    const info = doctorLookup[appt.doctor_user_id];
-    return {
-      id: appt.id,
-      doctorName: info?.name || 'Doctor',
-      doctorSpeciality: info?.speciality,
-      doctorCity: info?.city,
-      visitType: appt.visit_type,
-      status: appt.status,
-      slotStart: appt.slot_start,
-      slotEnd: appt.slot_end,
-      patientNote: appt.patient_note,
-      doctorNote: appt.doctor_note,
-      jitsiMeetingUrl: appt.jitsi_meeting_url,
-    };
-  };
-
-  const handleExportSingleIcs = (appt: PatientAppointmentRow) => {
-    const ics = buildAppointmentIcs(toExportItem(appt));
-    triggerFileDownload(
-      `paracetamol-appointment-${appt.id.slice(0, 8)}.ics`,
-      ics,
-      'text/calendar;charset=utf-8',
-    );
-  };
-
-  const handleExportAllUpcomingIcs = () => {
-    const upcoming = appointments.filter(
-      (a) =>
-        (a.status === 'pending' || a.status === 'accepted' || a.status === 'reschedule_suggested') &&
-        new Date(a.slot_end).getTime() > Date.now(),
-    );
-    if (upcoming.length === 0) return;
-    const ics = buildAppointmentsListIcs(upcoming.map(toExportItem));
-    triggerFileDownload('paracetamol-appointments.ics', ics, 'text/calendar;charset=utf-8');
-  };
-
   const filteredDoctors = useMemo(() => {
     const n = nameQuery.trim().toLowerCase();
     if (!n) return doctors;
     return doctors.filter((doc) => doc.name.toLowerCase().includes(n));
   }, [doctors, nameQuery]);
+
+  useEffect(() => {
+    updatePageSpeechData({ matchingDoctorsCount: loading ? null : filteredDoctors.length });
+  }, [filteredDoctors.length, loading, updatePageSpeechData]);
 
   const handleSendRequest = async (event: FormEvent) => {
     event.preventDefault();
@@ -708,40 +638,6 @@ export function DoctorsPage() {
     }
   };
 
-  const handleWithdrawRequest = async (req: PatientShareRequest) => {
-    if (!supabase || !user) return;
-    if (req.status === 'withdrawn' || req.status === 'declined') {
-      setErrorMsg('This request is already closed.');
-      return;
-    }
-    setErrorMsg(null);
-    setStatusMsg(null);
-
-    try {
-      const { error } = await withTimeout(
-        supabase
-          .from('doctor_share_requests')
-          .update({ status: 'withdrawn' })
-          .eq('id', req.id)
-          .eq('patient_user_id', user.id),
-        12000,
-      );
-
-      if (error) {
-        if (isSessionExpiredError(error)) {
-          void handleSessionExpired();
-        }
-        setErrorMsg(toPlainServiceError(error, 'database'));
-        return;
-      }
-
-      setStatusMsg('Sharing withdrawn. The doctor can no longer view your data.');
-      await loadDirectory();
-    } catch (err) {
-      setErrorMsg(toPlainServiceError(err, 'database'));
-    }
-  };
-
   const upcomingCount = countUpcomingPatientAppointments(appointments);
   const reachedBookingLimit = upcomingCount >= MAX_UPCOMING_APPOINTMENTS;
 
@@ -772,28 +668,64 @@ export function DoctorsPage() {
       });
   }, [bookingRules]);
 
+  const headerSummary: HeaderSummaryItem[] = [
+    {
+      label: `${filteredDoctors.length} approved ${filteredDoctors.length === 1 ? 'doctor' : 'doctors'}`,
+    },
+    {
+      label: `${upcomingCount} upcoming ${upcomingCount === 1 ? 'visit' : 'visits'}`,
+    },
+  ];
+
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="type-display text-ink">Doctors and appointments</h1>
-          <p className="mt-2 max-w-[60ch] type-body text-muted">
-            Find admin-approved doctors by city, speciality, language, gender, online visits, or
-            same-day slots. Book clinic, Jitsi online, or follow-up visits with real approved
-            doctors.
-          </p>
-        </div>
+      <PageHeaderBand summaryItems={headerSummary}>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="type-display text-ink">Find a doctor</h1>
+            <p className="mt-2 max-w-[54ch] type-body text-muted">
+              Search approved doctors by speciality, city, and language.
+            </p>
+          </div>
 
-        <button
-          type="button"
-          onClick={() => void loadDirectory()}
-          disabled={loading}
-          className="inline-flex min-h-[48px] items-center gap-2 rounded-full border border-border-subtle bg-card px-4 type-caption font-bold text-ink hover:bg-subtle"
+          <div className="flex flex-wrap gap-2">
+            <Link
+              to="/app/appointments"
+              className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-border-subtle bg-card px-5 type-caption font-bold text-ink no-underline hover:bg-subtle"
+            >
+              My appointments
+            </Link>
+            <button
+              type="button"
+              onClick={() => void loadDirectory()}
+              disabled={loading}
+              className="inline-flex min-h-[48px] items-center gap-2 rounded-[12px] bg-subtle px-4 type-caption font-bold text-ink hover:bg-card"
+            >
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+              <span>Refresh</span>
+            </button>
+          </div>
+        </div>
+      </PageHeaderBand>
+
+      {followUpFromScan && (
+        <div
+          role="note"
+          className="rounded-[24px] border border-primary/35 bg-subtle p-5 space-y-1.5"
         >
-          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
-          <span>Refresh</span>
-        </button>
-      </div>
+          <p className="type-caption font-bold text-primary">
+            Follow-up from prescription{followUpFromScan.followUpDate ? ` · ${followUpFromScan.followUpDate}` : ''}
+          </p>
+          <p className="max-w-[64ch] type-body text-ink">
+            No appointment has been booked yet. Choose an approved doctor below and pick an open
+            follow-up slot yourself.
+            {followUpFromScan.doctor ? ` Prescription mentions: ${followUpFromScan.doctor}.` : ''}
+          </p>
+          {followUpFromScan.note && (
+            <p className="type-caption text-muted">Note: {followUpFromScan.note}</p>
+          )}
+        </div>
+      )}
 
       {!user && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-[24px] border border-caution-fg/25 bg-caution-bg p-5">
@@ -1060,6 +992,13 @@ export function DoctorsPage() {
               </p>
               {loadingSlots ? (
                 <p className="type-caption text-muted">Loading open slots...</p>
+              ) : selectedDateLeave ? (
+                <p
+                  role="note"
+                  className="rounded-[16px] border border-caution-fg/30 bg-caution-bg p-4 type-caption font-bold text-caution-fg"
+                >
+                  On leave until {formatShortDateKey(selectedDateLeave.end_date)}. Please choose another date.
+                </p>
               ) : availableSlots.length === 0 ? (
                 <p className="rounded-[16px] border border-border-subtle bg-card p-4 type-caption text-muted">
                   No open slots on this date within the doctor&apos;s weekly hours (India time). Try
@@ -1216,6 +1155,94 @@ export function DoctorsPage() {
         </section>
       )}
 
+      {/* Doctor profile view panel */}
+      {profileDoctor && !bookingDoctor && !selectedDoctorForShare && (
+        <section
+          aria-labelledby="doctor-profile-view-heading"
+          className="glass-card space-y-4 p-6"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 id="doctor-profile-view-heading" className="type-heading text-ink">
+                  {profileDoctor.name}
+                </h2>
+                <span className="rounded-full bg-subtle px-3 py-0.5 type-caption font-bold text-accent-text">
+                  {getDoctorAvailabilityBadge({
+                    isDemo: profileDoctor.is_demo,
+                    acceptingNewBookings: profileDoctor.accepting_new_bookings ?? true,
+                    sameDayAvailable: profileDoctor.same_day_available,
+                    timeOffRanges: bookingTimeOff,
+                    rules: bookingRules,
+                    bookedSlots: bookingBookedSlots,
+                  })}
+                </span>
+              </div>
+              <p className="type-body text-ink">
+                {profileDoctor.speciality} · {profileDoctor.city}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setProfileDoctor(null)}
+              className="inline-flex min-h-[44px] items-center rounded-full border border-border-subtle bg-card px-4 type-caption font-bold text-ink"
+            >
+              Close profile
+            </button>
+          </div>
+
+          {profileDoctor.bio && (
+            <p className="max-w-[62ch] type-body text-muted">{profileDoctor.bio}</p>
+          )}
+
+          <dl className="grid gap-3 sm:grid-cols-2 type-caption">
+            <div className="rounded-[16px] bg-subtle p-3.5">
+              <dt className="font-bold text-muted">Languages</dt>
+              <dd className="mt-0.5 text-ink">{profileDoctor.languages.join(', ')}</dd>
+            </div>
+            <div className="rounded-[16px] bg-subtle p-3.5">
+              <dt className="font-bold text-muted">Visit types</dt>
+              <dd className="mt-0.5 text-ink">
+                {MODE_LABELS[profileDoctor.consultation_mode] || profileDoctor.consultation_mode}
+              </dd>
+            </div>
+          </dl>
+
+          {profileDoctor.is_demo ? (
+            <span className="inline-flex min-h-[44px] items-center rounded-full border border-border-subtle bg-canvas px-4 type-caption font-bold text-muted">
+              Demo doctor, cannot receive requests
+            </span>
+          ) : profileDoctor.accepting_new_bookings === false ? (
+            <span className="inline-flex min-h-[44px] items-center rounded-full bg-caution-bg px-4 type-caption font-bold text-caution-fg">
+              Not accepting bookings
+            </span>
+          ) : (
+            user &&
+            profileDoctor.doctor_user_id && (
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleOpenBooking(profileDoctor)}
+                  className="inline-flex min-h-[52px] items-center justify-center rounded-full bg-primary px-5 type-caption font-bold text-on-primary hover:bg-primary-hover"
+                >
+                  Book
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBookingDoctor(null);
+                    setSelectedDoctorForShare(profileDoctor);
+                  }}
+                  className="inline-flex min-h-[52px] items-center justify-center rounded-full border border-border-subtle bg-card px-5 type-caption font-bold text-ink hover:bg-subtle"
+                >
+                  Share records
+                </button>
+              </div>
+            )
+          )}
+        </section>
+      )}
+
       {/* Approved doctors list */}
       <section aria-labelledby="doctors-list-heading" className="space-y-4">
         <h2 id="doctors-list-heading" className="type-heading text-ink">
@@ -1223,16 +1250,38 @@ export function DoctorsPage() {
         </h2>
 
         {filteredDoctors.length === 0 ? (
-          <div className="rounded-[28px] border border-border-subtle bg-card p-6">
-            <p className="type-body text-muted">
-              No approved doctors match these filters. Try widening the city, gender, or same-day
-              filter. Pending doctors stay hidden until an admin approves them.
+          <div className="rounded-[28px] border border-border-subtle bg-card p-6 space-y-4">
+            <p className="type-body font-bold text-ink">No doctors have joined yet.</p>
+            <p className="type-caption text-muted">
+              Only real approved doctors appear in this directory. Pending doctor profiles stay
+              hidden until reviewed by a person.
             </p>
+            <div>
+              <Link
+                to="/auth"
+                state={{ openDoctorSignUp: true }}
+                className="inline-flex min-h-[48px] items-center justify-center rounded-full bg-primary px-6 type-caption font-bold text-on-primary no-underline hover:bg-primary-hover"
+              >
+                Join as a doctor
+              </Link>
+            </div>
           </div>
         ) : (
           <ul className="space-y-3">
             {filteredDoctors.map((doc, idx) => {
               const distBand = formatDistanceBand(doc.distance_km);
+              const availabilityBadge = getDoctorAvailabilityBadge({
+                isDemo: false,
+                acceptingNewBookings: doc.accepting_new_bookings ?? true,
+                sameDayAvailable: doc.same_day_available,
+                timeOffRanges:
+                  profileDoctor?.doctor_user_id === doc.doctor_user_id ? bookingTimeOff : [],
+                rules:
+                  profileDoctor?.doctor_user_id === doc.doctor_user_id ? bookingRules : [],
+                bookedSlots:
+                  profileDoctor?.doctor_user_id === doc.doctor_user_id ? bookingBookedSlots : [],
+              });
+
               return (
                 <li
                   key={`${doc.doctor_user_id || doc.name}-${doc.city}-${idx}`}
@@ -1244,16 +1293,9 @@ export function DoctorsPage() {
                       <span className="rounded-full bg-safe-bg px-3 py-0.5 type-caption font-bold text-safe-fg">
                         Approved
                       </span>
-                      {doc.is_demo && (
-                        <span className="rounded-full border border-border-subtle bg-canvas px-3 py-0.5 text-[13px] font-bold text-muted">
-                          Demo data
-                        </span>
-                      )}
-                      {doc.same_day_available && !doc.is_demo && (
-                        <span className="rounded-full bg-subtle px-3 py-0.5 text-[13px] font-bold text-primary">
-                          Same-day slots
-                        </span>
-                      )}
+                      <span className="rounded-full bg-subtle px-3 py-0.5 text-[13px] font-bold text-primary">
+                        {availabilityBadge}
+                      </span>
                       {distBand && (
                         <span className="rounded-full border border-border-subtle bg-canvas px-3 py-0.5 text-[13px] font-bold text-ink">
                           {distBand}
@@ -1270,20 +1312,24 @@ export function DoctorsPage() {
                     </p>
                   </div>
 
-                  {doc.is_demo ? (
-                    <span className="inline-flex min-h-[44px] items-center rounded-full border border-border-subtle bg-canvas px-4 type-caption font-bold text-muted">
-                      Demo doctor, cannot receive requests
-                    </span>
-                  ) : (
-                    user && (
-                      <div className="flex flex-wrap gap-2">
-                        {doc.doctor_user_id && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenProfile(doc)}
+                      className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-border-subtle bg-card px-4 type-caption font-bold text-ink hover:bg-subtle"
+                    >
+                      View profile
+                    </button>
+
+                    {user && (
+                      <>
+                        {doc.doctor_user_id && doc.accepting_new_bookings !== false && (
                           <button
                             type="button"
                             onClick={() => handleOpenBooking(doc)}
                             className="inline-flex min-h-[52px] items-center justify-center rounded-full bg-primary px-5 type-caption font-bold text-on-primary hover:bg-primary-hover"
                           >
-                            Book appointment
+                            Book
                           </button>
                         )}
                         <button
@@ -1296,9 +1342,9 @@ export function DoctorsPage() {
                         >
                           Share records
                         </button>
-                      </div>
-                    )
-                  )}
+                      </>
+                    )}
+                  </div>
                 </li>
               );
             })}
@@ -1306,266 +1352,21 @@ export function DoctorsPage() {
         )}
       </section>
 
-      {/* My Appointments (strictly isolated to the signed-in patient via RLS) + Reminders + .ics export */}
-      {user && (
-        <section id="appointments" aria-labelledby="my-appointments-heading" className="space-y-4">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2">
-                <Calendar className="h-5 w-5 text-primary" aria-hidden="true" />
-                <h2 id="my-appointments-heading" className="type-heading text-ink">
-                  My appointments ({appointments.length})
-                </h2>
-              </div>
-              <p className="mt-1 max-w-[60ch] type-caption text-muted">
-                Only you and the booked doctor can see your appointments. Download any visit as an
-                .ics calendar file with 24-hour and 30-minute reminders.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              {notifPermission === 'granted' ? (
-                <button
-                  type="button"
-                  onClick={handleTestAppointmentReminder}
-                  className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-border-subtle bg-card px-4 type-caption font-bold text-ink hover:bg-subtle"
-                >
-                  <Bell className="h-4 w-4 text-primary" aria-hidden="true" />
-                  <span>Test reminder</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setShowReminderExplain((prev) => !prev)}
-                  className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-border-subtle bg-card px-4 type-caption font-bold text-ink hover:bg-subtle"
-                >
-                  <Bell className="h-4 w-4 text-primary" aria-hidden="true" />
-                  <span>Appointment reminders</span>
-                </button>
-              )}
-
-              {upcomingCount > 0 && (
-                <button
-                  type="button"
-                  onClick={handleExportAllUpcomingIcs}
-                  className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full bg-primary px-4 type-caption font-bold text-on-primary hover:bg-primary-hover"
-                >
-                  <Download className="h-4 w-4" aria-hidden="true" />
-                  <span>Export all (.ics)</span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          {showReminderExplain && notifPermission !== 'granted' && (
-            <div className="rounded-[24px] border border-border-subtle bg-subtle p-5 space-y-3">
-              <p className="max-w-[60ch] type-caption text-ink">
-                Paracetamol can show browser notifications for upcoming visits while the app is
-                open. For reliable alarms when the browser is closed or on iPhone, download the .ics
-                calendar file instead.
-              </p>
-              <button
-                type="button"
-                onClick={() => void handleEnableAppointmentReminders()}
-                className="inline-flex min-h-[48px] items-center rounded-full bg-primary px-5 type-caption font-bold text-on-primary"
-              >
-                Enable browser reminders
-              </button>
-            </div>
-          )}
-
-          {reminderNotice && (
-            <div
-              role="status"
-              className="rounded-[20px] border border-border-subtle bg-subtle px-4 py-3 type-caption font-bold text-ink"
-            >
-              {reminderNotice}
-            </div>
-          )}
-
-          {appointments.length === 0 ? (
-            <div className="rounded-[28px] border border-border-subtle bg-card p-6">
-              <p className="type-body text-muted">
-                You have no appointments booked yet. Choose an approved real doctor above to request
-                a clinic, online (Jitsi), or follow-up slot.
-              </p>
-            </div>
-          ) : (
-            <ul className="space-y-3">
-              {appointments.map((appt) => {
-                const docInfo = doctorLookup[appt.doctor_user_id];
-                const isOpen =
-                  appt.status === 'pending' ||
-                  appt.status === 'accepted' ||
-                  appt.status === 'reschedule_suggested';
-                const statusBadge =
-                  appt.status === 'accepted'
-                    ? 'bg-safe-bg text-safe-fg'
-                    : appt.status === 'declined' || appt.status === 'cancelled'
-                      ? 'bg-unknown-bg text-unknown-fg'
-                      : 'bg-caution-bg text-caution-fg';
-
-                return (
-                  <li
-                    key={appt.id}
-                    className="space-y-3 rounded-[28px] border border-border-subtle bg-card p-6"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-4">
-                      <div className="space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="type-heading text-ink">{docInfo?.name || 'Doctor'}</h3>
-                          <span
-                            className={`rounded-full px-3 py-0.5 type-caption font-bold capitalize ${statusBadge}`}
-                          >
-                            {appt.status.replace('_', ' ')}
-                          </span>
-                          <span className="rounded-full bg-subtle px-3 py-0.5 type-caption font-bold text-ink">
-                            {VISIT_TYPE_LABELS[appt.visit_type]}
-                          </span>
-                        </div>
-                        <p className="type-body text-ink">
-                          {formatIstDateTime(appt.slot_start)} – {formatIstTimeOnly(appt.slot_end)}
-                        </p>
-                        {appt.doctor_note && (
-                          <p
-                            className={
-                              appt.status === 'cancelled'
-                                ? 'type-caption font-bold text-danger-fg'
-                                : 'type-caption text-muted'
-                            }
-                          >
-                            {appt.status === 'cancelled'
-                              ? `Cancellation reason: ${appt.doctor_note}`
-                              : `Doctor note: ${appt.doctor_note}`}
-                          </p>
-                        )}
-                        {appt.status === 'reschedule_suggested' && appt.suggested_start && (
-                          <p className="type-caption font-bold text-primary">
-                            Doctor suggested a new time: {formatIstDateTime(appt.suggested_start)}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap gap-2">
-                        {appt.visit_type === 'online' &&
-                          appt.jitsi_meeting_url &&
-                          isOpen && (
-                            <a
-                              href={appt.jitsi_meeting_url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full bg-primary px-4 type-caption font-bold text-on-primary no-underline hover:bg-primary-hover"
-                            >
-                              <Video className="h-4 w-4" aria-hidden="true" />
-                              <span>Join Jitsi call</span>
-                            </a>
-                          )}
-
-                        {appt.status === 'reschedule_suggested' && (
-                          <button
-                            type="button"
-                            onClick={() => void handleAcceptSuggestedTime(appt.id)}
-                            className="inline-flex min-h-[48px] items-center rounded-full bg-primary px-4 type-caption font-bold text-on-primary"
-                          >
-                            Accept suggested time
-                          </button>
-                        )}
-
-                        {isOpen && (
-                          <button
-                            type="button"
-                            onClick={() => handleExportSingleIcs(appt)}
-                            className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-4 type-caption font-bold text-ink hover:bg-subtle"
-                          >
-                            <Download className="h-4 w-4 text-primary" aria-hidden="true" />
-                            <span>Add to calendar (.ics)</span>
-                          </button>
-                        )}
-
-                        {isOpen && (
-                          <button
-                            type="button"
-                            onClick={() => void handleCancelAppointment(appt.id)}
-                            className="inline-flex min-h-[48px] items-center rounded-full border border-danger-fg/30 bg-danger-bg px-4 type-caption font-bold text-danger-fg"
-                          >
-                            Cancel
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-      )}
-
-      {/* Patient's sent sharing requests */}
-      {user && (
-        <section aria-labelledby="my-requests-heading" className="space-y-4">
-          <div>
-            <h2 id="my-requests-heading" className="type-heading text-ink">
-              My doctor sharing requests ({requests.length})
-            </h2>
-            <p className="mt-1 type-caption text-muted">
-              A doctor only sees your selected data after accepting. You can withdraw an open
-              request at any time; closed requests cannot be reopened.
-            </p>
-          </div>
-
-          {requests.length === 0 ? (
-            <div className="rounded-[28px] border border-border-subtle bg-card p-6">
-              <p className="type-body text-muted">
-                You have not shared your data with any doctor.
-              </p>
-            </div>
-          ) : (
-            <ul className="space-y-3">
-              {requests.map((req) => {
-                const isOpenStatus = req.status === 'pending' || req.status === 'accepted';
-                const expired = new Date(req.expires_at).getTime() <= Date.now();
-                const canWithdraw = isOpenStatus && !expired;
-                const displayStatus = isOpenStatus && expired ? 'expired' : req.status;
-                const sharedList = [
-                  req.share_profile && 'Profile',
-                  req.share_medicines && 'Medicines',
-                  req.share_dose_logs && 'Dose logs',
-                ].filter(Boolean);
-
-                return (
-                  <li
-                    key={req.id}
-                    className="flex flex-wrap items-center justify-between gap-4 rounded-[28px] border border-border-subtle bg-card p-5"
-                  >
-                    <div className="space-y-1">
-                      <p className="type-body font-bold text-ink">
-                        {doctorLookup[req.doctor_user_id]?.name || 'Doctor'} ·{' '}
-                        <span className="capitalize">{displayStatus}</span>
-                      </p>
-                      <p className="type-caption text-muted">
-                        Shared: {sharedList.join(', ') || 'None'} · Expires{' '}
-                        {new Date(req.expires_at).toLocaleString()}
-                      </p>
-                      {req.note && <p className="type-caption text-muted">Note: {req.note}</p>}
-                    </div>
-
-                    {canWithdraw && (
-                      <button
-                        type="button"
-                        onClick={() => void handleWithdrawRequest(req)}
-                        className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-danger-fg/30 bg-danger-bg px-4 type-caption font-bold text-danger-fg hover:opacity-90"
-                      >
-                        Withdraw sharing
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-      )}
+      <section className="glass-card flex flex-wrap items-center justify-between gap-4 p-6">
+        <div className="space-y-1">
+          <h2 className="type-heading text-ink">Looking for a booked visit?</h2>
+          <p className="type-caption text-muted">
+            View upcoming and past visits, join online calls, export calendar files, or withdraw
+            shared records.
+          </p>
+        </div>
+        <Link
+          to="/app/appointments"
+          className="inline-flex min-h-[48px] items-center justify-center rounded-full bg-primary px-5 type-caption font-bold text-on-primary no-underline hover:bg-primary-hover"
+        >
+          Open My appointments
+        </Link>
+      </section>
     </div>
   );
 }

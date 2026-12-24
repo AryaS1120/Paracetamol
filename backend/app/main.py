@@ -37,7 +37,8 @@ from app.prescription_scanner import (
     SlidingWindowRateLimiter,
     UploadValidationError,
     load_backend_env,
-    scan_prescription_image,
+    scan_prescription_file,
+    scan_prescription_text,
 )
 from app.warning_signs import check_warning_signs
 
@@ -81,6 +82,7 @@ class MedicineItemPayload(BaseModel):
     name: str
     confirmed: bool = True
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    strength: str = ""
 
 
 class CheckRequest(BaseModel):
@@ -195,27 +197,35 @@ DEFAULT_LOCALHOST_ORIGIN_REGEX = r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
 def parse_cors_settings(
     env: Mapping[str, str] | None = None,
 ) -> tuple[list[str], str | None]:
-    """Read allowed CORS origins from CORS_ALLOWED_ORIGINS (comma-separated)
-    and optional CORS_ALLOW_ORIGIN_REGEX.
+    """Read allowed CORS origins from ALLOWED_ORIGINS and/or CORS_ALLOWED_ORIGINS
+    (comma-separated) plus optional CORS_ALLOW_ORIGIN_REGEX.
 
-    Rejects wildcard '*' because credentials are enabled. Falls back to
-    localhost-only regex when neither variable is set (local development).
+    Rejects wildcard '*' because credentials are enabled. Always keeps localhost
+    when ALLOWED_ORIGINS is used for team preview, or when neither variable is set.
     """
     source = os.environ if env is None else env
-    raw_origins = (source.get("CORS_ALLOWED_ORIGINS") or "").strip()
+    raw_allowed = (source.get("ALLOWED_ORIGINS") or "").strip()
+    raw_cors_allowed = (source.get("CORS_ALLOWED_ORIGINS") or "").strip()
     raw_regex = (source.get("CORS_ALLOW_ORIGIN_REGEX") or "").strip()
 
     origins: list[str] = []
-    if raw_origins:
-        for item in raw_origins.split(","):
+    seen: set[str] = set()
+    for raw_block in (raw_allowed, raw_cors_allowed):
+        if not raw_block:
+            continue
+        for item in raw_block.split(","):
             cleaned = item.strip().rstrip("/")
             if not cleaned or cleaned == "*":
                 continue
-            if cleaned.startswith("http://") or cleaned.startswith("https://"):
+            if (cleaned.startswith("http://") or cleaned.startswith("https://")) and cleaned not in seen:
+                seen.add(cleaned)
                 origins.append(cleaned)
 
     origin_regex: str | None = raw_regex or None
     if not origins and not origin_regex:
+        origin_regex = DEFAULT_LOCALHOST_ORIGIN_REGEX
+    elif raw_allowed and not raw_cors_allowed and not origin_regex:
+        # Team preview ALLOWED_ORIGINS keeps localhost working alongside shared preview origins
         origin_regex = DEFAULT_LOCALHOST_ORIGIN_REGEX
 
     return origins, origin_regex
@@ -235,15 +245,28 @@ def _parse_valid_ip(raw: str | None) -> str | None:
         return None
 
 
+def _is_loopback_peer(host: str | None) -> bool:
+    if not host:
+        return False
+    try:
+        return ipaddress.ip_address(host.strip()).is_loopback
+    except ValueError:
+        return host.strip().lower() == "localhost"
+
+
 def get_client_ip(
     request: Request,
     env: Mapping[str, str] | None = None,
 ) -> str:
-    """Resolve the real client IP for per-IP rate limiting behind Render's proxy.
+    """Resolve the real client IP for per-IP rate limiting behind Render or a local proxy.
 
-    When TRUST_PROXY_HEADERS is explicitly set, that controls proxy header trust.
-    Otherwise, proxy headers are trusted automatically when running on Render
-    (Render sets RENDER=true on all Web Services) and ignored in local/direct mode.
+    Trust rules:
+      - If TRUST_PROXY_HEADERS is explicitly set, that controls proxy header trust.
+      - Otherwise, trust proxy headers when running on Render (RENDER=true) OR when
+        the immediate socket peer is a local loopback proxy (127.0.0.1 / ::1, e.g.
+        Vite dev/preview proxy or local cloudflared tunnel).
+      - Direct requests from non-loopback peers cannot spoof X-Forwarded-For unless
+        TRUST_PROXY_HEADERS=true is explicitly enabled.
 
     When trusted:
       1. Prefer edge-overwritten single-IP headers (`True-Client-IP`, `CF-Connecting-IP`)
@@ -252,12 +275,12 @@ def get_client_ip(
          from the right (default 1) so prepended spoofed IPs are ignored.
     """
     source = os.environ if env is None else env
+    peer_host = request.client.host if request.client and request.client.host else None
     raw_trust = source.get("TRUST_PROXY_HEADERS")
-    trust_proxy = (
-        _is_truthy_env(raw_trust)
-        if raw_trust is not None and raw_trust.strip() != ""
-        else _is_truthy_env(source.get("RENDER"))
-    )
+    if raw_trust is not None and raw_trust.strip() != "":
+        trust_proxy = _is_truthy_env(raw_trust)
+    else:
+        trust_proxy = _is_truthy_env(source.get("RENDER")) or _is_loopback_peer(peer_host)
 
     if trust_proxy:
         for header_name in ("true-client-ip", "cf-connecting-ip"):
@@ -278,8 +301,8 @@ def get_client_ip(
                 idx = max(0, len(valid_ips) - hops)
                 return valid_ips[idx]
 
-    if request.client and request.client.host:
-        return request.client.host
+    if peer_host:
+        return peer_host
     return "unknown"
 
 
@@ -306,6 +329,7 @@ app = FastAPI(
     debug=False,
 )
 app.state.scan_extractor = None
+app.state.scan_text_extractor = None
 app.state.chat_responder = None
 app.state.doctor_search_fn = None
 app.state.medicine_info_responder = None
@@ -444,6 +468,7 @@ def check_medicines(payload: CheckRequest) -> CheckResponse:
                     name=entry.name,
                     confirmed=entry.confirmed,
                     confidence=entry.confidence,
+                    strength=entry.strength,
                 )
             )
 
@@ -498,11 +523,11 @@ def medicine_info(
     )
 
 
-@app.post("/scan-prescription", response_model=ScanPrescriptionResponse)
-async def scan_prescription(
-    request: Request,
-    file: UploadFile = File(...),
-) -> ScanPrescriptionResponse:
+class ScanPrescriptionTextRequest(BaseModel):
+    text: str
+
+
+def _enforce_scan_limits(request: Request) -> None:
     client_ip = get_client_ip(request)
     allowed, retry_after = scan_rate_limiter.check(client_ip)
     if not allowed:
@@ -517,15 +542,43 @@ async def scan_prescription(
             detail=GLOBAL_DAILY_CAP_MESSAGE,
         )
 
-    # Read at most MAX_UPLOAD_BYTES + 1 byte to reject oversized uploads safely
-    image_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
-    await file.close()
+
+@app.post("/scan-prescription", response_model=ScanPrescriptionResponse)
+async def scan_prescription(
+    request: Request,
+    file: UploadFile = File(...),
+) -> ScanPrescriptionResponse:
+    _enforce_scan_limits(request)
+
+    # Read at most MAX_UPLOAD_BYTES + 1 byte in memory and close/unlink upload stream immediately
+    try:
+        file_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
+    finally:
+        await file.close()
 
     try:
-        return scan_prescription_image(
-            image_bytes=image_bytes,
+        return scan_prescription_file(
+            file_bytes=file_bytes,
             declared_content_type=file.content_type,
             extractor=getattr(app.state, "scan_extractor", None),
+            engine=engine,
+        )
+    except UploadValidationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+@app.post("/scan-prescription/text", response_model=ScanPrescriptionResponse)
+def scan_prescription_pasted_text(
+    request: Request,
+    payload: ScanPrescriptionTextRequest,
+) -> ScanPrescriptionResponse:
+    _enforce_scan_limits(request)
+
+    try:
+        return scan_prescription_text(
+            raw_text=payload.text,
+            extractor=getattr(app.state, "scan_text_extractor", None),
+            engine=engine,
         )
     except UploadValidationError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc

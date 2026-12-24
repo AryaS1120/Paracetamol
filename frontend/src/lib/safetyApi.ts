@@ -123,13 +123,45 @@ function buildUnreachableFallback(
   };
 }
 
+export type MedicineCheckInput =
+  | string
+  | {
+      name: string;
+      strength?: string;
+      confirmed?: boolean;
+      confidence?: number | null;
+    };
+
 export async function checkMedicinesSafety(
-  medicines: string[],
+  medicines: MedicineCheckInput[],
   allergies: string[],
   signal?: AbortSignal,
   patientContext?: PatientCheckContext,
 ): Promise<SafetyCheckResponse> {
-  const cleanedMedicines = medicines.map((m) => m.trim()).filter(Boolean);
+  const cleanedMedicines = medicines
+    .map((entry) => {
+      if (typeof entry === 'string') {
+        const trimmed = entry.trim();
+        return trimmed || null;
+      }
+      const trimmedName = entry.name.trim();
+      if (!trimmedName) return null;
+      const item: Record<string, unknown> = {
+        name: trimmedName,
+        confirmed: entry.confirmed ?? true,
+      };
+      if (entry.strength?.trim()) {
+        item.strength = entry.strength.trim();
+      }
+      if (typeof entry.confidence === 'number') {
+        item.confidence = entry.confidence;
+      }
+      return item;
+    })
+    .filter((m): m is string | Record<string, unknown> => m !== null);
+  const cleanedMedicineNames = cleanedMedicines.map((entry) =>
+    typeof entry === 'string' ? entry : String(entry.name),
+  );
   const cleanedAllergies = normalizeAllergiesForApi(allergies);
 
   const controller = new AbortController();
@@ -179,7 +211,7 @@ export async function checkMedicinesSafety(
     });
 
     if (!response.ok) {
-      return buildUnreachableFallback(cleanedMedicines);
+      return buildUnreachableFallback(cleanedMedicineNames);
     }
 
     const data = (await response.json()) as Omit<SafetyCheckResponse, 'backendReachable'>;
@@ -188,7 +220,7 @@ export async function checkMedicinesSafety(
       !['red', 'yellow', 'green', 'grey'].includes(data.status) ||
       !Array.isArray(data.reasons)
     ) {
-      return buildUnreachableFallback(cleanedMedicines);
+      return buildUnreachableFallback(cleanedMedicineNames);
     }
 
     return {
@@ -202,7 +234,7 @@ export async function checkMedicinesSafety(
       backendReachable: true,
     };
   } catch {
-    return buildUnreachableFallback(cleanedMedicines, timedOut);
+    return buildUnreachableFallback(cleanedMedicineNames, timedOut);
   } finally {
     window.clearTimeout(timeoutId);
     signal?.removeEventListener('abort', onExternalAbort);
@@ -232,8 +264,16 @@ export async function lookupMedicineIngredient(
 }
 
 export const SCAN_MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
-export const SCAN_ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png'] as const;
+export const SCAN_MAX_PASTED_TEXT_CHARS = 8000;
+export const SCAN_ALLOWED_MIME_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'application/pdf',
+] as const;
 export const SCAN_FAILURE_MESSAGE = 'We could not read this. Please type the medicine';
+
+export type SignatureStatus = 'present' | 'missing' | 'unclear';
 
 export interface ScannedField {
   value: string;
@@ -246,7 +286,25 @@ export interface ScannedMedicineItem {
   strength: ScannedField;
   timing: ScannedField;
   food_instruction: ScannedField;
+  duration: ScannedField;
+  quantity: ScannedField;
+  check_name: string;
+  matched_in_checked_list: boolean;
+  matched_ingredient: string | null;
   needs_review: boolean;
+}
+
+export interface PrescriptionDoctorDetails {
+  doctor_name: ScannedField;
+  clinic_name: ScannedField;
+  registration_number: ScannedField;
+  prescription_date: ScannedField;
+  signature_status: SignatureStatus;
+}
+
+export interface PrescriptionFollowUp {
+  follow_up_date: ScannedField;
+  follow_up_instructions: ScannedField;
 }
 
 export interface ScanPrescriptionResponse {
@@ -254,10 +312,129 @@ export interface ScanPrescriptionResponse {
   error: string | null;
   low_confidence_threshold: number;
   items: ScannedMedicineItem[];
+  doctor_details: PrescriptionDoctorDetails;
+  follow_up: PrescriptionFollowUp;
+  review_label: 'Needs review';
+  unsigned_or_unclear: boolean;
+  review_reasons: string[];
+  source_type: 'image' | 'pdf' | 'text';
   note: string;
 }
 
+function emptyScannedField(): ScannedField {
+  return { value: '', confidence: 0, low_confidence: true };
+}
+
+function emptyDoctorDetails(sourceType: 'image' | 'pdf' | 'text' = 'image'): PrescriptionDoctorDetails {
+  return {
+    doctor_name: emptyScannedField(),
+    clinic_name: emptyScannedField(),
+    registration_number: emptyScannedField(),
+    prescription_date: emptyScannedField(),
+    signature_status: sourceType === 'text' ? 'missing' : 'unclear',
+  };
+}
+
+function emptyFollowUp(): PrescriptionFollowUp {
+  return {
+    follow_up_date: emptyScannedField(),
+    follow_up_instructions: emptyScannedField(),
+  };
+}
+
+function buildScanErrorResponse(
+  error: string,
+  sourceType: 'image' | 'pdf' | 'text' = 'image',
+  lowConfidenceThreshold = 0.75,
+): ScanPrescriptionResponse {
+  return {
+    ok: false,
+    error,
+    low_confidence_threshold: lowConfidenceThreshold,
+    items: [],
+    doctor_details: emptyDoctorDetails(sourceType),
+    follow_up: emptyFollowUp(),
+    review_label: 'Needs review',
+    unsigned_or_unclear: true,
+    review_reasons: [],
+    source_type: sourceType,
+    note: '',
+  };
+}
+
+function normalizeScanResponse(
+  raw: Partial<ScanPrescriptionResponse> | null | undefined,
+  sourceType: 'image' | 'pdf' | 'text',
+): ScanPrescriptionResponse {
+  if (!raw || typeof raw.ok !== 'boolean' || !Array.isArray(raw.items)) {
+    return buildScanErrorResponse(SCAN_FAILURE_MESSAGE, sourceType);
+  }
+  if (!raw.ok || raw.items.length === 0) {
+    return buildScanErrorResponse(
+      raw.error || SCAN_FAILURE_MESSAGE,
+      sourceType,
+      raw.low_confidence_threshold ?? 0.75,
+    );
+  }
+
+  const normalizedItems: ScannedMedicineItem[] = raw.items.map((item) => ({
+    medicine_name: item.medicine_name ?? emptyScannedField(),
+    strength: item.strength ?? emptyScannedField(),
+    timing: item.timing ?? emptyScannedField(),
+    food_instruction: item.food_instruction ?? emptyScannedField(),
+    duration: item.duration ?? emptyScannedField(),
+    quantity: item.quantity ?? emptyScannedField(),
+    check_name:
+      typeof item.check_name === 'string' && item.check_name.trim()
+        ? item.check_name.trim()
+        : (item.medicine_name?.value ?? '').trim(),
+    matched_in_checked_list: Boolean(item.matched_in_checked_list),
+    matched_ingredient:
+      typeof item.matched_ingredient === 'string' && item.matched_ingredient.trim()
+        ? item.matched_ingredient.trim()
+        : null,
+    needs_review: true,
+  }));
+
+  const rawDoc = raw.doctor_details;
+  const doctorDetails: PrescriptionDoctorDetails = {
+    doctor_name: rawDoc?.doctor_name ?? emptyScannedField(),
+    clinic_name: rawDoc?.clinic_name ?? emptyScannedField(),
+    registration_number: rawDoc?.registration_number ?? emptyScannedField(),
+    prescription_date: rawDoc?.prescription_date ?? emptyScannedField(),
+    signature_status:
+      rawDoc?.signature_status === 'present' ||
+      rawDoc?.signature_status === 'missing' ||
+      rawDoc?.signature_status === 'unclear'
+        ? rawDoc.signature_status
+        : sourceType === 'text'
+          ? 'missing'
+          : 'unclear',
+  };
+
+  const rawFollowUp = raw.follow_up;
+  const followUp: PrescriptionFollowUp = {
+    follow_up_date: rawFollowUp?.follow_up_date ?? emptyScannedField(),
+    follow_up_instructions: rawFollowUp?.follow_up_instructions ?? emptyScannedField(),
+  };
+
+  return {
+    ok: true,
+    error: null,
+    low_confidence_threshold: raw.low_confidence_threshold ?? 0.75,
+    items: normalizedItems,
+    doctor_details: doctorDetails,
+    follow_up: followUp,
+    review_label: 'Needs review',
+    unsigned_or_unclear: Boolean(raw.unsigned_or_unclear),
+    review_reasons: Array.isArray(raw.review_reasons) ? raw.review_reasons : [],
+    source_type: raw.source_type ?? sourceType,
+    note: raw.note || '',
+  };
+}
+
 export async function scanPrescriptionFile(file: File): Promise<ScanPrescriptionResponse> {
+  const sourceType: 'image' | 'pdf' = file.type === 'application/pdf' ? 'pdf' : 'image';
   const formData = new FormData();
   formData.append('file', file);
 
@@ -266,7 +443,7 @@ export async function scanPrescriptionFile(file: File): Promise<ScanPrescription
   const timeoutId = window.setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, 30000);
+  }, 35000);
 
   try {
     const response = await fetch(`${API_BASE_URL}/scan-prescription`, {
@@ -285,57 +462,80 @@ export async function scanPrescriptionFile(file: File): Promise<ScanPrescription
       } catch {
         // Keep fallback
       }
-      return {
-        ok: false,
-        error: detail,
-        low_confidence_threshold: 0.75,
-        items: [],
-        note: '',
-      };
+      return buildScanErrorResponse(detail, sourceType);
     }
 
     if (!response.ok) {
-      return {
-        ok: false,
-        error: SCAN_FAILURE_MESSAGE,
-        low_confidence_threshold: 0.75,
-        items: [],
-        note: '',
-      };
+      return buildScanErrorResponse(SCAN_FAILURE_MESSAGE, sourceType);
     }
 
-    const data = (await response.json()) as ScanPrescriptionResponse;
-    if (!data || typeof data.ok !== 'boolean' || !Array.isArray(data.items)) {
-      return {
-        ok: false,
-        error: SCAN_FAILURE_MESSAGE,
-        low_confidence_threshold: 0.75,
-        items: [],
-        note: '',
-      };
-    }
-
-    if (!data.ok || data.items.length === 0) {
-      return {
-        ok: false,
-        error: data.error || SCAN_FAILURE_MESSAGE,
-        low_confidence_threshold: data.low_confidence_threshold ?? 0.75,
-        items: [],
-        note: '',
-      };
-    }
-
-    return data;
+    const data = (await response.json()) as Partial<ScanPrescriptionResponse>;
+    return normalizeScanResponse(data, sourceType);
   } catch {
-    return {
-      ok: false,
-      error: timedOut
+    return buildScanErrorResponse(
+      timedOut
         ? 'The connection is slow and the scan timed out. Please try again or type the medicine.'
         : SCAN_FAILURE_MESSAGE,
-      low_confidence_threshold: 0.75,
-      items: [],
-      note: '',
-    };
+      sourceType,
+    );
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+}
+
+export async function scanPrescriptionText(rawText: string): Promise<ScanPrescriptionResponse> {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    return buildScanErrorResponse('Please paste prescription text before reading.', 'text');
+  }
+  if (trimmed.length > SCAN_MAX_PASTED_TEXT_CHARS) {
+    return buildScanErrorResponse(
+      `Pasted text is too long. Please keep it under ${SCAN_MAX_PASTED_TEXT_CHARS} characters.`,
+      'text',
+    );
+  }
+
+  const controller = new AbortController();
+  let timedOut = false;
+  const timeoutId = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 30000);
+
+  try {
+    const response = await fetch(`${API_BASE_URL}/scan-prescription/text`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: trimmed }),
+      signal: controller.signal,
+    });
+
+    if (response.status === 400 || response.status === 413 || response.status === 429) {
+      let detail = SCAN_FAILURE_MESSAGE;
+      try {
+        const body = (await response.json()) as { detail?: string };
+        if (typeof body.detail === 'string' && body.detail.trim()) {
+          detail = body.detail.trim();
+        }
+      } catch {
+        // Keep fallback
+      }
+      return buildScanErrorResponse(detail, 'text');
+    }
+
+    if (!response.ok) {
+      return buildScanErrorResponse(SCAN_FAILURE_MESSAGE, 'text');
+    }
+
+    const data = (await response.json()) as Partial<ScanPrescriptionResponse>;
+    return normalizeScanResponse(data, 'text');
+  } catch {
+    return buildScanErrorResponse(
+      timedOut
+        ? 'The connection is slow and reading timed out. Please try again or type the medicine.'
+        : SCAN_FAILURE_MESSAGE,
+      'text',
+    );
   } finally {
     window.clearTimeout(timeoutId);
   }

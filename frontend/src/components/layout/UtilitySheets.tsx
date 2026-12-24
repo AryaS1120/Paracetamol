@@ -1,4 +1,4 @@
-import { Check, Type } from 'lucide-react';
+import { Check, Contrast, Type } from 'lucide-react';
 import { BottomSheet } from '../ui/BottomSheet';
 import { EmergencySheet } from '../emergency/EmergencySheet';
 import { LANGUAGE_OPTIONS, useAppSettings } from '../../context/AppSettingsContext';
@@ -9,6 +9,8 @@ export function UtilitySheets() {
     setLanguage,
     textSize,
     setTextSize,
+    contrastMode,
+    setContrastMode,
     languageOpen,
     closeLanguage,
     helpOpen,
@@ -63,8 +65,8 @@ export function UtilitySheets() {
       <BottomSheet
         open={helpOpen}
         onClose={closeHelp}
-        title="Help & reading size"
-        description="Make text larger or learn how Paracetamol keeps you safe."
+        title="Help & display settings"
+        description="Adjust text size, turn on high-contrast mode, or learn how Paracetamol keeps you safe."
       >
         <div className="space-y-5">
           <div className="rounded-2xl border border-border-subtle bg-canvas p-4">
@@ -103,6 +105,52 @@ export function UtilitySheets() {
                 Large (22px)
               </button>
             </div>
+          </div>
+
+          <div className="rounded-2xl border border-border-subtle bg-canvas p-4">
+            <div className="flex items-center gap-2 font-bold text-ink">
+              <Contrast className="h-5 w-5 text-primary" aria-hidden="true" />
+              <span>Display contrast</span>
+            </div>
+            <p className="mt-1 text-sm text-muted">
+              High-contrast mode uses crisp white backgrounds, darker text, and stronger borders.
+            </p>
+            <div className="mt-3 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setContrastMode('standard')}
+                aria-pressed={contrastMode === 'standard'}
+                className={[
+                  'min-h-[56px] rounded-full border px-4 text-base font-bold',
+                  contrastMode === 'standard'
+                    ? 'border-primary bg-primary text-on-primary'
+                    : 'border-border-subtle bg-card text-ink hover:bg-subtle',
+                ].join(' ')}
+              >
+                Standard
+              </button>
+              <button
+                type="button"
+                onClick={() => setContrastMode('high')}
+                aria-pressed={contrastMode === 'high'}
+                className={[
+                  'min-h-[56px] rounded-full border px-4 text-base font-bold',
+                  contrastMode === 'high'
+                    ? 'border-primary bg-primary text-on-primary'
+                    : 'border-border-subtle bg-card text-ink hover:bg-subtle',
+                ].join(' ')}
+              >
+                High contrast
+              </button>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-border-subtle bg-canvas p-4 text-sm text-muted space-y-2">
+            <p className="font-bold text-ink">Voice</p>
+            <p>
+              Read-aloud voices depend on your device and browser. Microsoft Edge often has more
+              Indian-language voices than other browsers.
+            </p>
           </div>
 
           <div className="rounded-2xl border border-border-subtle bg-canvas p-4 text-sm text-muted space-y-2">

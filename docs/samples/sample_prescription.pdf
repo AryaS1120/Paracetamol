@@ -1,0 +1,51 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+6 0 obj
+<< /Length 1365 >>
+stream
+0.66 0.29 0.17 RG 2 w 36 36 540 720 re S
+0.66 0.29 0.17 RG 1 w 54 662 m 558 662 l S
+BT /F2 16 Tf 0.12 0.12 0.12 rg 54 718 Td (SAMPLE DEMO CLINIC \(SYNTHETIC PDF - NOT REAL\)) Tj ET
+BT /F1 11 Tf 0.12 0.12 0.12 rg 54 694 Td (Doctor: Dr. Meenakshi Kulkarni \(Synthetic\)   |   Reg No: DEMO-REG-0042) Tj ET
+BT /F1 11 Tf 0.12 0.12 0.12 rg 54 676 Td (Patient: Demo Adult \(Made-up Sample\)   |   Date: 2026-03-10) Tj ET
+BT /F2 15 Tf 0.12 0.12 0.12 rg 54 630 Td (Rx) Tj ET
+BT /F2 14 Tf 0.12 0.12 0.12 rg 64 598 Td (1. Tab. Crocin 650 mg) Tj ET
+BT /F1 11 Tf 0.12 0.12 0.12 rg 80 578 Td (Timing: Morning and night \(1-0-1\)   |   After food) Tj ET
+BT /F1 11 Tf 0.12 0.12 0.12 rg 80 560 Td (Duration: 5 days   |   Quantity: 10 tablets) Tj ET
+BT /F2 14 Tf 0.12 0.12 0.12 rg 64 518 Td (2. Cap. Amoxicillin 500 mg) Tj ET
+BT /F1 11 Tf 0.12 0.12 0.12 rg 80 498 Td (Timing: Morning, afternoon and night \(1-1-1\)   |   After food) Tj ET
+BT /F1 11 Tf 0.12 0.12 0.12 rg 80 480 Td (Duration: 7 days) Tj ET
+BT /F1 13 Tf 0.12 0.12 0.12 rg 54 424 Td (Follow-up Instructions) Tj ET
+BT /F1 11 Tf 0.12 0.12 0.12 rg 64 402 Td (Follow-up date: 2026-03-18) Tj ET
+BT /F1 11 Tf 0.12 0.12 0.12 rg 64 384 Td (Instructions: Review on 2026-03-18 with CBC blood test report.) Tj ET
+BT /F1 10 Tf 0.12 0.12 0.12 rg 54 110 Td (UNSIGNED SYNTHETIC PDF TEST FIXTURE FOR PARACETAMOL DEVELOPMENT ONLY) Tj ET
+endstream
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000251 00000 n 
+0000000321 00000 n 
+0000000396 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+1812
+%%EOF

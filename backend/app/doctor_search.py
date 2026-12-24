@@ -69,10 +69,13 @@ def to_coarse_distance_band(raw_km: Any) -> float | None:
 
 
 def sanitize_public_doctor_rows(raw_rows: list[dict[str, Any]]) -> list[PublicDoctorCard]:
-    """Strictly project only public fields — defensively strip registration_number, address, coords."""
+    """Strictly project only public fields for real approved doctors — defensively strip demo rows, registration_number, address, coords."""
     cards: list[PublicDoctorCard] = []
     for row in raw_rows:
         if not isinstance(row, dict):
+            continue
+        # Never return fictional demo doctors in real search results
+        if bool(row.get("is_demo", False)):
             continue
         # Never allow unapproved rows if a test/source ever supplies a status column
         status_val = row.get("status")

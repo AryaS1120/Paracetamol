@@ -1,20 +1,21 @@
 import { NavLink } from 'react-router-dom';
-import { PRIMARY_NAV_ITEMS } from './navItems';
+import { MOBILE_BOTTOM_TABS } from './navItems';
 
 export function BottomTabBar() {
   return (
     <nav
       aria-label="Primary sections"
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-border-subtle bg-card md:hidden print:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-border-subtle bg-card pb-[env(safe-area-inset-bottom)] md:hidden print:hidden"
     >
-      <ul className="mx-auto grid max-w-xl grid-cols-5 gap-0.5 px-1 py-1.5">
-        {PRIMARY_NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+      <ul className="mx-auto grid w-full max-w-xl grid-cols-5 gap-1 px-2 py-1.5">
+        {MOBILE_BOTTOM_TABS.map(({ to, label, icon: Icon, end }) => (
           <li key={to} className="min-w-0">
             <NavLink
               to={to}
+              end={end}
               className={({ isActive }) =>
                 [
-                  'flex min-h-[56px] w-full flex-col items-center justify-center gap-0.5 rounded-[18px] px-1 py-1 text-center text-[11px] font-bold leading-tight no-underline transition-colors',
+                  'flex min-h-[48px] w-full flex-col items-center justify-center gap-0.5 rounded-full px-1 py-1 text-center text-[11px] font-bold leading-tight no-underline transition-colors',
                   isActive
                     ? 'bg-primary text-on-primary'
                     : 'text-ink hover:bg-subtle',

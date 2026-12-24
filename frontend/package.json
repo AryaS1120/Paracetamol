@@ -13,7 +13,15 @@
     "test:offline": "node --test scripts/test-reminders-offline.mjs",
     "test:appointments": "node --test scripts/test-appointments.mjs",
     "test:security": "node --test scripts/test-security-hardening.mjs",
-    "test:a11y": "node --test scripts/test-accessibility-limits.mjs"
+    "test:a11y": "node --test scripts/test-accessibility-limits.mjs",
+    "test:scanner": "node --test scripts/test-scanner-upgrade.mjs",
+    "test:nav": "node --test scripts/test-design-pass1.mjs",
+    "test:phase8": "node --test scripts/test-phase8-extras.mjs",
+    "test:i18n": "node --test scripts/test-i18n-completeness.mjs",
+    "test:history": "node --test scripts/test-history-and-speech.mjs",
+    "test:auth-reset": "node --test scripts/test-password-reset.mjs",
+    "test:team-preview": "node --test scripts/test-team-preview.mjs",
+    "test:phone": "node --test scripts/test-phone-layout.mjs"
   },
   "dependencies": {
     "@fontsource/atkinson-hyperlegible": "^5.2.5",
@@ -21,6 +29,7 @@
     "@fontsource/noto-sans-devanagari": "^5.2.5",
     "@supabase/supabase-js": "^2.120.1",
     "@types/leaflet": "^1.9.23",
+    "framer-motion": "15.0.1",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",

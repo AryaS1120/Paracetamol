@@ -4,16 +4,37 @@ import { Check, Eye, RefreshCw, X } from 'lucide-react';
 import { UtilityBar } from '../components/layout/UtilityBar';
 import { UtilitySheets } from '../components/layout/UtilitySheets';
 import { SessionStatusBanner } from '../components/layout/SessionStatusBanner';
+import { PageListenBar } from '../components/layout/PageListenBar';
 import { SiteFooter } from '../components/layout/SiteFooter';
 import { DoctorAppointmentsSection } from '../components/doctors/DoctorAppointmentsSection';
+import {
+  DoctorProfileEditor,
+  DoctorTimeOffSection,
+  type DoctorTimeOffRow,
+} from '../components/doctors/DoctorTimeOffAndProfile';
 import { useAuth } from '../context/AuthContext';
 import { useAppSettings } from '../context/AppSettingsContext';
+import { usePageSpeechData } from '../context/PageSpeechContext';
 import { supabase } from '../lib/supabase';
+import {
+  getIstDateKey,
+  getUpcomingAppointmentDates,
+  isDateInTimeOff,
+  formatIstTimeOnly,
+  VISIT_TYPE_LABELS,
+  type VisitType,
+} from '../lib/appointmentsExport';
+import {
+  computeStatusBreakdown,
+  computeStreaks,
+  toLocalDateKey,
+} from '../lib/historyStats';
 import {
   isSessionExpiredError,
   toPlainServiceError,
   withTimeout,
 } from '../lib/plainErrors';
+import { formatMedicineLineText } from '../lib/formatMedicineText';
 
 interface DoctorProfileRow {
   user_id: string;
@@ -25,7 +46,25 @@ interface DoctorProfileRow {
   languages: string[];
   consultation_mode: 'in_person' | 'online' | 'both';
   status: 'pending' | 'approved' | 'rejected';
+  bio?: string;
+  accepting_new_bookings?: boolean;
 }
+
+interface DoctorTodayAppointment {
+  id: string;
+  visit_type: VisitType;
+  slot_start: string;
+  slot_end: string;
+  status: string;
+}
+
+type DoctorSectionTab =
+  | 'requests'
+  | 'today'
+  | 'calendar'
+  | 'availability'
+  | 'timeoff'
+  | 'profile';
 
 interface IncomingRequest {
   id: string;
@@ -42,6 +81,7 @@ interface IncomingRequest {
 interface SharedPatientSnapshot {
   requestId: string;
   patientName: string;
+  shareDoseLogs: boolean;
   profile: {
     blood_group: string;
     weight_kg: string;
@@ -59,9 +99,13 @@ export function DoctorDashboardPage() {
   const navigate = useNavigate();
   const { profile, user, signOut, handleSessionExpired } = useAuth();
   const { announcement } = useAppSettings();
+  const { updatePageSpeechData } = usePageSpeechData();
 
   const [docProfile, setDocProfile] = useState<DoctorProfileRow | null>(null);
   const [requests, setRequests] = useState<IncomingRequest[]>([]);
+  const [doctorAppts, setDoctorAppts] = useState<DoctorTodayAppointment[]>([]);
+  const [timeOffRows, setTimeOffRows] = useState<DoctorTimeOffRow[]>([]);
+  const [activeTab, setActiveTab] = useState<DoctorSectionTab>('requests');
   const [loading, setLoading] = useState(true);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -76,18 +120,27 @@ export function DoctorDashboardPage() {
     setErrorMsg(null);
 
     try {
-      const [{ data: dpRows, error: dpErr }, { data: reqRows, error: reqErr }] =
-        await withTimeout(
-          Promise.all([
-            supabase.rpc('get_my_doctor_profile'),
-            supabase
-              .from('doctor_share_requests')
-              .select('*')
-              .eq('doctor_user_id', user.id)
-              .order('created_at', { ascending: false }),
-          ]),
-          12000,
-        );
+      const [
+        { data: dpRows, error: dpErr },
+        { data: reqRows, error: reqErr },
+        { data: apptRows },
+      ] = await withTimeout(
+        Promise.all([
+          supabase.rpc('get_my_doctor_profile'),
+          supabase
+            .from('doctor_share_requests')
+            .select('*')
+            .eq('doctor_user_id', user.id)
+            .order('created_at', { ascending: false }),
+          supabase
+            .from('appointments')
+            .select('id, visit_type, slot_start, slot_end, status')
+            .eq('doctor_user_id', user.id)
+            .order('slot_start', { ascending: true }),
+        ]),
+        12000,
+      );
+      setDoctorAppts((apptRows ?? []) as DoctorTodayAppointment[]);
 
       if (isSessionExpiredError(dpErr) || isSessionExpiredError(reqErr)) {
         void handleSessionExpired();
@@ -145,6 +198,13 @@ export function DoctorDashboardPage() {
     void loadDoctorWorkspace();
   }, [loadDoctorWorkspace]);
 
+  useEffect(() => {
+    updatePageSpeechData({
+      doctorWorkspaceStatus: docProfile?.status ?? null,
+      doctorIncomingCount: requests.length,
+    });
+  }, [docProfile?.status, requests.length, updatePageSpeechData]);
+
   const handleRespond = async (req: IncomingRequest, nextStatus: 'accepted' | 'declined') => {
     if (!supabase || !user) return;
     if (req.status !== 'pending' || new Date(req.expires_at).getTime() <= Date.now()) {
@@ -199,6 +259,7 @@ export function DoctorDashboardPage() {
       setActiveSnapshot({
         requestId: req.id,
         patientName: req.patientName,
+        shareDoseLogs: false,
         profile: null,
         medicines: [],
         doseLogs: [],
@@ -237,7 +298,7 @@ export function DoctorDashboardPage() {
                 .select('id, medicine_name, date_key, status, display_time')
                 .eq('patient_user_id', req.patient_user_id)
                 .order('date_key', { ascending: false })
-                .limit(20)
+                .limit(120)
             : Promise.resolve({ data: [], error: null }),
         ]),
         12000,
@@ -253,6 +314,7 @@ export function DoctorDashboardPage() {
       setActiveSnapshot({
         requestId: req.id,
         patientName: req.patientName,
+        shareDoseLogs: req.share_dose_logs,
         profile: (profRes.data as SharedPatientSnapshot['profile']) ?? null,
         medicines: (medRes.data ?? []) as SharedPatientSnapshot['medicines'],
         doseLogs: (logRes.data ?? []) as SharedPatientSnapshot['doseLogs'],
@@ -290,6 +352,7 @@ export function DoctorDashboardPage() {
         tabIndex={-1}
         className="mx-auto max-w-5xl px-4 py-10 sm:px-6 space-y-8"
       >
+        <PageListenBar compact />
         <SessionStatusBanner />
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-1.5">
@@ -367,10 +430,152 @@ export function DoctorDashboardPage() {
           </div>
         )}
 
+        {/* 6 Doctor workspace section tabs: Requests, Today, Week calendar, Availability, Time off, Profile */}
+        {docProfile && (
+          <nav
+            aria-label="Doctor dashboard sections"
+            className="flex flex-wrap gap-2"
+          >
+            {(
+              [
+                { id: 'requests', label: 'Requests' },
+                { id: 'today', label: 'Today' },
+                { id: 'calendar', label: 'Week calendar' },
+                { id: 'availability', label: 'Availability' },
+                { id: 'timeoff', label: 'Time off' },
+                { id: 'profile', label: 'Profile' },
+              ] as const
+            ).map((item) => {
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setActiveTab(item.id)}
+                  className={[
+                    'inline-flex min-h-[48px] items-center rounded-full border px-5 type-caption font-bold transition-colors',
+                    active
+                      ? 'border-primary bg-primary text-on-primary'
+                      : 'border-border-subtle bg-card text-ink hover:bg-subtle',
+                  ].join(' ')}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
+        )}
+
+        {/* Today schedule */}
+        {docProfile && activeTab === 'today' && (() => {
+          const todayKey = getIstDateKey();
+          const todaysAppts = doctorAppts.filter(
+            (a) =>
+              getIstDateKey(new Date(a.slot_start).getTime()) === todayKey &&
+              a.status !== 'cancelled' &&
+              a.status !== 'declined',
+          );
+          const onLeaveToday = isDateInTimeOff(todayKey, timeOffRows);
+          return (
+            <section aria-labelledby="doc-today-heading" className="rounded-[28px] border border-border-subtle bg-card p-6 sm:p-8 space-y-4">
+              <h2 id="doc-today-heading" className="type-heading text-ink">
+                Today ({todaysAppts.length})
+              </h2>
+              {onLeaveToday && (
+                <p className="rounded-[16px] bg-caution-bg px-4 py-3 type-caption font-bold text-caution-fg">
+                  You are marked on leave today.
+                </p>
+              )}
+              {todaysAppts.length === 0 ? (
+                <p className="type-body text-muted">No visits scheduled for today.</p>
+              ) : (
+                <ul className="space-y-2.5">
+                  {todaysAppts.map((a) => (
+                    <li
+                      key={a.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-[18px] border border-border-subtle bg-canvas px-4 py-3"
+                    >
+                      <p className="type-body font-bold text-ink">
+                        {formatIstTimeOnly(a.slot_start)} – {formatIstTimeOnly(a.slot_end)}
+                      </p>
+                      <p className="type-caption text-muted">
+                        {VISIT_TYPE_LABELS[a.visit_type]} · {a.status.replace('_', ' ')}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          );
+        })()}
+
+        {/* 7-day Week calendar */}
+        {docProfile && activeTab === 'calendar' && (() => {
+          const days = getUpcomingAppointmentDates(7);
+          return (
+            <section aria-labelledby="doc-week-heading" className="rounded-[28px] border border-border-subtle bg-card p-6 sm:p-8 space-y-4">
+              <h2 id="doc-week-heading" className="type-heading text-ink">
+                Week calendar
+              </h2>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {days.map((d) => {
+                  const onLeave = isDateInTimeOff(d.dateKey, timeOffRows);
+                  const count = doctorAppts.filter(
+                    (a) =>
+                      getIstDateKey(new Date(a.slot_start).getTime()) === d.dateKey &&
+                      a.status !== 'cancelled' &&
+                      a.status !== 'declined',
+                  ).length;
+                  return (
+                    <div
+                      key={d.dateKey}
+                      className={[
+                        'rounded-[18px] border p-4 space-y-1',
+                        onLeave
+                          ? 'border-caution-fg/30 bg-caution-bg'
+                          : 'border-border-subtle bg-canvas',
+                      ].join(' ')}
+                    >
+                      <p className="type-caption font-bold text-ink">{d.label}</p>
+                      <p className="type-caption text-muted">
+                        {onLeave
+                          ? 'On leave'
+                          : count === 0
+                            ? 'No visits'
+                            : `${count} ${count === 1 ? 'visit' : 'visits'}`}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })()}
+
+        {/* Time off */}
+        {user && docProfile && activeTab === 'timeoff' && (
+          <DoctorTimeOffSection
+            doctorUserId={user.id}
+            onTimeOffChange={setTimeOffRows}
+          />
+        )}
+
+        {/* Profile editor */}
+        {docProfile && activeTab === 'profile' && (
+          <DoctorProfileEditor
+            profile={docProfile}
+            onSaved={loadDoctorWorkspace}
+          />
+        )}
+
         {/* Weekly availability & incoming appointments */}
-        {user && docProfile && <DoctorAppointmentsSection doctorUserId={user.id} />}
+        {user && docProfile && (activeTab === 'availability' || activeTab === 'requests') && (
+          <DoctorAppointmentsSection doctorUserId={user.id} />
+        )}
 
         {/* Incoming patient requests */}
+        {activeTab === 'requests' && (
         <section aria-labelledby="incoming-heading" className="space-y-4">
           <h2 id="incoming-heading" className="type-heading text-ink">
             Incoming patient requests ({requests.length})
@@ -476,6 +681,7 @@ export function DoctorDashboardPage() {
             </ul>
           )}
         </section>
+        )}
 
         {/* Read-only shared patient viewer */}
         {activeSnapshot && (
@@ -553,7 +759,7 @@ export function DoctorDashboardPage() {
                         <li key={m.id}>
                           <strong>{m.name}</strong>
                           {m.resolved_ingredient ? ` (${m.resolved_ingredient})` : ''}
-                          {m.schedule_note ? ` — ${m.schedule_note}` : ''}
+                          {m.schedule_note ? ` — ${formatMedicineLineText(m.schedule_note)}` : ''}
                         </li>
                       ))}
                     </ul>
@@ -562,19 +768,58 @@ export function DoctorDashboardPage() {
                   )}
                 </div>
 
-                <div className="rounded-[20px] border border-border-subtle bg-card p-5 space-y-2">
-                  <h3 className="type-caption font-bold text-primary">Recent dose logs</h3>
-                  {activeSnapshot.doseLogs.length > 0 ? (
-                    <ul className="space-y-1.5 type-caption text-ink">
-                      {activeSnapshot.doseLogs.map((l) => (
-                        <li key={l.id}>
-                          <strong>{l.medicine_name}</strong> · {l.status} ({l.date_key}{' '}
-                          {l.display_time})
-                        </li>
-                      ))}
-                    </ul>
+                <div className="rounded-[20px] border border-border-subtle bg-card p-5 space-y-3">
+                  <h3 className="type-caption font-bold text-primary">
+                    Dose history &amp; recent logs
+                  </h3>
+                  {!activeSnapshot.shareDoseLogs ? (
+                    <p className="type-caption text-muted">Not shared by patient.</p>
+                  ) : activeSnapshot.doseLogs.length > 0 ? (
+                    (() => {
+                      const historyInputs = activeSnapshot.doseLogs
+                        .filter((l) =>
+                          l.status === 'taken' ||
+                          l.status === 'skipped' ||
+                          l.status === 'snoozed' ||
+                          l.status === 'missed',
+                        )
+                        .map((l) => ({
+                          doseId: l.id,
+                          profileId: activeSnapshot.requestId,
+                          medicineName: l.medicine_name,
+                          dateKey: l.date_key,
+                          status: l.status as 'taken' | 'skipped' | 'snoozed' | 'missed',
+                          displayTime: l.display_time,
+                        }));
+                      const stats = computeStatusBreakdown(historyInputs);
+                      const streakStats = computeStreaks(historyInputs, toLocalDateKey(new Date()));
+
+                      return (
+                        <div className="space-y-3">
+                          <div className="rounded-[14px] bg-subtle p-3 type-caption space-y-1">
+                            <p className="font-bold text-ink">
+                              On time: {stats.onTimePercent}% ({stats.taken} of {stats.total})
+                            </p>
+                            <p className="text-muted">
+                              Current streak: {streakStats.currentStreak}{' '}
+                              {streakStats.currentStreak === 1 ? 'day' : 'days'} · Best streak:{' '}
+                              {streakStats.bestStreak}{' '}
+                              {streakStats.bestStreak === 1 ? 'day' : 'days'}
+                            </p>
+                          </div>
+                          <ul className="space-y-1.5 type-caption text-ink">
+                            {activeSnapshot.doseLogs.slice(0, 12).map((l) => (
+                              <li key={l.id}>
+                                <strong>{l.medicine_name}</strong> · {l.status} ({l.date_key}{' '}
+                                {l.display_time})
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      );
+                    })()
                   ) : (
-                    <p className="type-caption text-muted">None shared or none logged.</p>
+                    <p className="type-caption text-muted">No dose logs recorded yet.</p>
                   )}
                 </div>
               </div>

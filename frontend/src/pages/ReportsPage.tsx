@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
+  BarChart3,
   Calendar,
   Download,
   FileSpreadsheet,
@@ -11,6 +13,12 @@ import {
 import { useDemoFamily } from '../context/DemoFamilyContext';
 import { useDoseLogs } from '../context/DoseLogContext';
 import { useSafetyCheck } from '../context/SafetyCheckContext';
+import { PersonChooser } from '../components/layout/PersonChooser';
+import { PageHeaderBand, type HeaderSummaryItem } from '../components/layout/PageHeaderBand';
+import {
+  computeMonthlyOnTimeBars,
+  computeStreaks,
+} from '../lib/historyStats';
 import {
   buildDoseScheduleIcs,
   buildWeeklyReportCsv,
@@ -33,6 +41,15 @@ export function ReportsPage() {
   const { result: safetyResult } = useSafetyCheck();
 
   const isDemo = !isSignedInMode;
+  const profileLogs = useMemo(
+    () => logs.filter((entry) => entry.profileId === activeProfile.id),
+    [logs, activeProfile.id],
+  );
+  const monthlyBars = useMemo(() => computeMonthlyOnTimeBars(profileLogs, 12), [profileLogs]);
+  const streaks = useMemo(
+    () => computeStreaks(profileLogs, todayDateKey),
+    [profileLogs, todayDateKey],
+  );
   const generatedLabel = useMemo(
     () =>
       new Date().toLocaleString('en-IN', {
@@ -104,37 +121,58 @@ export function ReportsPage() {
     );
   };
 
+  const headerSummary: HeaderSummaryItem[] = [
+    { label: `${weekly.totals.adherencePercent}% 7-day adherence`, tone: 'safe' },
+    {
+      label: `${activeProfile.medicines.length} ${activeProfile.medicines.length === 1 ? 'medicine' : 'medicines'}`,
+    },
+    {
+      label:
+        !safetyResult || safetyResult.status === 'grey'
+          ? 'Safety unchecked'
+          : `${redOrYellowWarnings.length} ${redOrYellowWarnings.length === 1 ? 'warning' : 'warnings'}`,
+      tone:
+        safetyResult?.status === 'red'
+          ? 'danger'
+          : redOrYellowWarnings.length > 0
+            ? 'caution'
+            : safetyResult?.status === 'green'
+              ? 'safe'
+              : 'neutral',
+    },
+  ];
+
   return (
     <div className="space-y-10 print:space-y-0">
-      {/* Screen header (hidden on print so PDF stays a crisp one-page doctor summary) */}
-      <div className="print:hidden flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="type-display text-ink">Reports and exports</h1>
-            {isDemo && (
-              <span className="rounded-full border border-border-subtle bg-subtle px-3.5 py-1 type-caption font-bold text-muted">
-                Demo data
-              </span>
-            )}
-          </div>
-          <p className="max-w-[60ch] type-body text-muted">
-            Everything here is built directly on your device for {activeProfile.fullName}. Print a
-            one-page doctor summary, download your weekly CSV, or export your schedule to a
-            calendar app.
-          </p>
-        </div>
+      {/* Frosted screen header (hidden on print so PDF stays a crisp one-page doctor summary) */}
+      <div className="print:hidden">
+        <PageHeaderBand summaryItems={headerSummary}>
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div className="space-y-1.5">
+                <h1 className="type-display text-ink">Reports and exports</h1>
+                <p className="max-w-[54ch] type-body text-muted">
+                  Print a doctor summary or export your schedule.
+                </p>
+              </div>
 
-        <div className="flex flex-wrap gap-2.5">
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="inline-flex min-h-[56px] items-center gap-2 rounded-full bg-primary px-6 type-body font-bold text-on-primary hover:bg-primary-hover"
-          >
-            <Printer className="h-5 w-5" aria-hidden="true" />
-            <span>Print / Save PDF</span>
-          </button>
-        </div>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex min-h-[56px] items-center gap-2 rounded-full bg-primary px-6 type-body font-bold text-on-primary hover:bg-primary-hover"
+              >
+                <Printer className="h-5 w-5" aria-hidden="true" />
+                <span>Print / Save PDF</span>
+              </button>
+            </div>
+
+            <PersonChooser />
+          </div>
+        </PageHeaderBand>
       </div>
+
+      <div className="two-col-layout print:block">
+        <div className="min-w-0 space-y-8 print:space-y-0">
 
       {/* ================================================================= */}
       {/* 1. Printable One-Page Doctor Summary                              */}
@@ -562,9 +600,17 @@ export function ReportsPage() {
         </div>
 
         {profileDoses.length === 0 ? (
-          <p className="rounded-[18px] border border-border-subtle bg-canvas p-4 type-body text-muted">
-            Add at least one medicine on My medicines to export a calendar schedule.
-          </p>
+          <div className="space-y-3 rounded-[18px] bg-canvas p-4">
+            <p className="type-body text-muted">
+              No schedule to export yet. Add a medicine to create a calendar file.
+            </p>
+            <Link
+              to="/app/medicines"
+              className="inline-flex min-h-[48px] items-center justify-center rounded-full bg-primary px-5 type-caption font-bold text-on-primary no-underline hover:bg-primary-hover"
+            >
+              Add a medicine
+            </Link>
+          </div>
         ) : (
           <ul className="grid gap-3 sm:grid-cols-2">
             {profileDoses.map((dose) => (
@@ -580,6 +626,126 @@ export function ReportsPage() {
           </ul>
         )}
       </section>
+
+      {/* ================================================================= */}
+      {/* 4. Dose History Summary (Real logs only; no invented outcomes)    */}
+      {/* ================================================================= */}
+      <section
+        id="yearly-history"
+        aria-labelledby="yearly-history-report-heading"
+        className="print:hidden space-y-5 rounded-[28px] border border-border-subtle bg-card p-6 sm:p-8"
+      >
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-1.5">
+            <h2 id="yearly-history-report-heading" className="type-heading text-ink">
+              Dose history by month
+            </h2>
+            <p className="max-w-[60ch] type-body text-muted">
+              Built only from saved dose logs for {activeProfile.shortName}.
+            </p>
+          </div>
+
+          <Link
+            to="/app/history"
+            className="inline-flex min-h-[48px] items-center gap-2 rounded-full bg-primary px-5 type-caption font-bold text-on-primary no-underline hover:bg-primary-hover"
+          >
+            <BarChart3 className="h-4 w-4" aria-hidden="true" />
+            <span>Open full dose history</span>
+          </Link>
+        </div>
+
+        {monthlyBars.length === 0 ? (
+          <div className="rounded-[22px] border border-border-subtle bg-canvas p-5 space-y-2">
+            <p className="type-body font-bold text-ink">No saved dose logs yet</p>
+            <p className="type-caption text-muted">
+              Mark doses on Today to build monthly charts and streaks. No numbers are invented when
+              logs are empty.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <p className="type-caption font-bold text-muted">
+              Current streak: {streaks.currentStreak} {streaks.currentStreak === 1 ? 'day' : 'days'}{' '}
+              · Best streak: {streaks.bestStreak} {streaks.bestStreak === 1 ? 'day' : 'days'}
+            </p>
+            <div className="grid gap-3 sm:grid-cols-3">
+              {monthlyBars.map((bar) => (
+                <div
+                  key={bar.monthKey}
+                  className="rounded-[18px] border border-border-subtle bg-canvas p-4 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="type-caption font-bold text-ink">{bar.label}</span>
+                    <span className="type-caption font-bold text-accent-text">
+                      {bar.onTimePercent}%
+                    </span>
+                  </div>
+                  <div
+                    className="h-2.5 w-full overflow-hidden rounded-full bg-subtle"
+                    aria-hidden="true"
+                  >
+                    <div
+                      className="h-full rounded-full bg-accent"
+                      style={{ width: `${bar.onTimePercent}%` }}
+                    />
+                  </div>
+                  <p className="text-[12px] text-muted">
+                    {bar.taken} of {bar.total} doses taken
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+        </div>
+
+        {/* Right-hand context rail (320px at >=1100px, hidden on print): quick report summary & exports */}
+        <aside aria-label="Report summary" className="print:hidden space-y-4">
+          <section className="space-y-4 rounded-[24px] bg-card p-5">
+            <h2 className="type-caption font-bold text-ink">
+              Report summary · {activeProfile.shortName}
+            </h2>
+            <dl className="space-y-2 type-caption">
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-muted">7-day adherence</dt>
+                <dd className="font-bold text-safe-fg">{weekly.totals.adherencePercent}%</dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-muted">Doses taken</dt>
+                <dd className="font-bold text-ink">{weekly.totals.taken}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-muted">Missed doses</dt>
+                <dd className="font-bold text-ink">{weekly.totals.missed}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-muted">Active warnings</dt>
+                <dd className="font-bold text-ink">{redOrYellowWarnings.length}</dd>
+              </div>
+            </dl>
+            <div className="flex flex-col gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleDownloadCsv}
+                className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-[12px] bg-subtle px-4 type-caption font-bold text-ink hover:bg-canvas"
+              >
+                <FileSpreadsheet className="h-4 w-4 text-primary" aria-hidden="true" />
+                <span>Download weekly CSV</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadIcs}
+                disabled={profileDoses.length === 0}
+                className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-[12px] bg-subtle px-4 type-caption font-bold text-ink hover:bg-canvas disabled:opacity-50"
+              >
+                <Download className="h-4 w-4 text-primary" aria-hidden="true" />
+                <span>Download .ics schedule</span>
+              </button>
+            </div>
+          </section>
+        </aside>
+      </div>
     </div>
   );
 }

@@ -1,18 +1,28 @@
 :root {
-  /* Core surfaces & ink */
-  --bg-canvas: #fbf7f0;
+  /* Core surfaces & ink — crisp white, pale mint, light teal, soft blue, sea green, deep teal */
+  --bg-canvas: #ffffff;
   --bg-card: #ffffff;
-  --bg-subtle: #f3ece1;
-  --border-subtle: #e8dfd2;
-  --text-ink: #231c17;
-  --text-muted: #5c5048;
+  --bg-subtle: #f1f8f7;
+  --bg-light-teal: #d9eef0;
+  --bg-soft-blue-tint: #e6f0fa;
+  --bg-sea-green-tint: #e3f4ee;
+  --bg-deep-teal: #0b4f5c;
+  --border-subtle: #d8e7e6;
+  --text-ink: #0e2a2f;
+  --text-muted: #3a5459;
 
-  /* Brand */
-  --brand-primary: #a84b2b;
-  --brand-primary-hover: #8e3d21;
+  /* Brand & secondary accents */
+  --brand-primary: #0e7c86;
+  --brand-primary-hover: #0a636c;
   --brand-on-primary: #ffffff;
+  --accent-teal: #0e7c86;
+  --accent-teal-text: #0a6870;
+  --accent-teal-frost: #09424b;
+  --accent-teal-on-dark: #8ce6d5;
+  --accent-sea-green: #2e9e83;
+  --accent-soft-blue: #3b82c4;
 
-  /* Safety & clinical states (color + icon + text always paired) */
+  /* Safety & clinical states (unchanged; color + icon + text always paired) */
   --status-safe-fg: #1f6b4a;
   --status-safe-bg: #e3f2ea;
   --status-caution-fg: #7a4e00;
@@ -27,9 +37,9 @@
   --radius-control: 16px;
   --radius-pill: 9999px;
 
-  /* Typography — strictly 4 sizes across the app */
+  /* Typography — self-hosted Fraunces (headings + lining tabular numerals) & Atkinson Hyperlegible (words) */
   --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
-  --font-sans: 'Atkinson Hyperlegible', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
+  --font-sans: 'ParacetamolNumerals', 'Atkinson Hyperlegible', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
   --text-base: 18px;
   --type-display: clamp(1.65rem, 4.2vw, 3rem);
   --type-heading: 1.375rem;
@@ -39,4 +49,37 @@
 
 :root[data-text-size='large'] {
   --text-base: 22px;
+}
+
+/* High-contrast mode — WCAG AAA (>= 7:1) surfaces, borders, and clinical states */
+:root[data-contrast='high'] {
+  --bg-canvas: #ffffff;
+  --bg-card: #ffffff;
+  --bg-subtle: #f2f2f2;
+  --bg-light-teal: #f2f2f2;
+  --bg-soft-blue-tint: #f2f2f2;
+  --bg-sea-green-tint: #f2f2f2;
+  --bg-deep-teal: #000000;
+  --border-subtle: #111111;
+  --text-ink: #000000;
+  --text-muted: #1a1a1a;
+
+  --brand-primary: #004c54;
+  --brand-primary-hover: #003338;
+  --brand-on-primary: #ffffff;
+  --accent-teal: #004c54;
+  --accent-teal-text: #004c54;
+  --accent-teal-frost: #004c54;
+  --accent-teal-on-dark: #a6fff0;
+  --accent-sea-green: #004c54;
+  --accent-soft-blue: #003d7a;
+
+  --status-safe-fg: #0a472a;
+  --status-safe-bg: #e6f7ee;
+  --status-caution-fg: #543200;
+  --status-caution-bg: #fff3cc;
+  --status-danger-fg: #8c0c08;
+  --status-danger-bg: #ffe6e4;
+  --status-unknown-fg: #1f2429;
+  --status-unknown-bg: #ebedf0;
 }

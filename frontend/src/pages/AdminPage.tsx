@@ -4,9 +4,11 @@ import { Check, RefreshCw, X } from 'lucide-react';
 import { UtilityBar } from '../components/layout/UtilityBar';
 import { UtilitySheets } from '../components/layout/UtilitySheets';
 import { SessionStatusBanner } from '../components/layout/SessionStatusBanner';
+import { PageListenBar } from '../components/layout/PageListenBar';
 import { SiteFooter } from '../components/layout/SiteFooter';
 import { useAuth } from '../context/AuthContext';
 import { useAppSettings } from '../context/AppSettingsContext';
+import { usePageSpeechData } from '../context/PageSpeechContext';
 import { supabase } from '../lib/supabase';
 import {
   isSessionExpiredError,
@@ -30,6 +32,7 @@ export function AdminPage() {
   const navigate = useNavigate();
   const { user, profile, signOut, handleSessionExpired } = useAuth();
   const { announcement } = useAppSettings();
+  const { updatePageSpeechData } = usePageSpeechData();
 
   const [doctors, setDoctors] = useState<DoctorReviewRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -110,6 +113,10 @@ export function AdminPage() {
   const pendingDoctors = doctors.filter((d) => d.status === 'pending');
   const reviewedDoctors = doctors.filter((d) => d.status !== 'pending');
 
+  useEffect(() => {
+    updatePageSpeechData({ adminPendingCount: pendingDoctors.length });
+  }, [pendingDoctors.length, updatePageSpeechData]);
+
   return (
     <div className="min-h-dvh bg-canvas text-ink">
       <a
@@ -126,6 +133,7 @@ export function AdminPage() {
         tabIndex={-1}
         className="mx-auto max-w-5xl px-4 py-10 sm:px-6 space-y-8"
       >
+        <PageListenBar compact />
         <SessionStatusBanner />
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>

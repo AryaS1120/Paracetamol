@@ -1,42 +1,93 @@
-import { useEffect, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
+  Calculator,
+  Calendar,
   Check,
+  Clock,
   FileImage,
+  FileText,
   HelpCircle,
+  Plus,
   ShieldAlert,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { useDemoFamily } from '../context/DemoFamilyContext';
+import { PersonChooser } from '../components/layout/PersonChooser';
+import { PageHeaderBand } from '../components/layout/PageHeaderBand';
+import {
+  buildFollowUpBookingUrl,
+  buildSchedulePreview,
+  calculateTabletTotalSuggestion,
+  formatReminderTime12h,
+  isUncountableFrequency,
+  normalizeReminderTimes,
+  parseFrequencyPerDay,
+  stripFormPrefix,
+} from '../lib/prescriptionSchedule';
 import {
   SCAN_ALLOWED_MIME_TYPES,
   SCAN_FAILURE_MESSAGE,
   SCAN_MAX_FILE_BYTES,
+  SCAN_MAX_PASTED_TEXT_CHARS,
   checkMedicinesSafety,
   scanPrescriptionFile,
+  scanPrescriptionText,
+  type PrescriptionDoctorDetails,
+  type PrescriptionFollowUp,
   type ReasonSeverity,
   type SafetyCheckResponse,
   type SafetyStatus,
   type ScannedMedicineItem,
+  type SignatureStatus,
 } from '../lib/safetyApi';
 
-type FieldKey = 'medicine_name' | 'strength' | 'timing' | 'food_instruction';
+type InputMode = 'file' | 'text';
+type MedFieldKey =
+  | 'medicine_name'
+  | 'strength'
+  | 'timing'
+  | 'food_instruction'
+  | 'duration'
+  | 'quantity';
 
 interface EditableField {
   value: string;
   confidence: number;
   lowConfidence: boolean;
-  confirmed: boolean;
 }
 
 interface ReviewItem {
   id: string;
-  fields: Record<FieldKey, EditableField>;
+  fields: Record<MedFieldKey, EditableField>;
+  checkName: string;
+  checkNameManuallyEdited: boolean;
+  matchedInCheckedList: boolean;
+  matchedIngredient: string | null;
+  reminderTimes: string[];
+  lineChecked: boolean;
 }
 
-const FIELD_META: { key: FieldKey; label: string; placeholder: string; required?: boolean }[] = [
+interface EditableDoctorAndFollowUp {
+  doctorName: EditableField;
+  clinicName: EditableField;
+  registrationNumber: EditableField;
+  prescriptionDate: EditableField;
+  signatureStatus: SignatureStatus;
+  followUpDate: EditableField;
+  followUpInstructions: EditableField;
+  unsignedOrUnclear: boolean;
+  reviewReasons: string[];
+}
+
+const MED_FIELD_META: {
+  key: MedFieldKey;
+  label: string;
+  placeholder: string;
+  required?: boolean;
+}[] = [
   {
     key: 'medicine_name',
     label: 'Medicine name',
@@ -46,50 +97,120 @@ const FIELD_META: { key: FieldKey; label: string; placeholder: string; required?
   {
     key: 'strength',
     label: 'Strength',
-    placeholder: 'e.g. 650 mg, 500 mg (leave blank if none)',
+    placeholder: 'e.g. 650 mg, 500 mg (blank if not written)',
   },
   {
     key: 'timing',
-    label: 'Timing',
-    placeholder: 'e.g. Morning and night, 1-0-1',
+    label: 'Timing / frequency',
+    placeholder: 'e.g. 1-0-1, Morning and night, Once at night',
   },
   {
     key: 'food_instruction',
     label: 'Food instruction',
     placeholder: 'e.g. After food, Before breakfast',
   },
+  {
+    key: 'duration',
+    label: 'Duration',
+    placeholder: 'e.g. 5 days, 2 weeks (blank if not written)',
+  },
+  {
+    key: 'quantity',
+    label: 'Quantity / tablet total',
+    placeholder: 'e.g. 10 tablets, 1 bottle (editable)',
+  },
 ];
 
 function buildReviewItems(items: ScannedMedicineItem[]): ReviewItem[] {
-  return items.map((item, idx) => ({
-    id: `scan-${Date.now()}-${idx}`,
-    fields: {
-      medicine_name: {
-        value: item.medicine_name.value,
-        confidence: item.medicine_name.confidence,
-        lowConfidence: item.medicine_name.low_confidence,
-        confirmed: false,
+  return items.map((item, idx) => {
+    const parsedFreq = parseFrequencyPerDay(item.timing.value);
+    const normalizedCheckName =
+      item.check_name.trim() || stripFormPrefix(item.medicine_name.value);
+    return {
+      id: `scan-${Date.now()}-${idx}`,
+      fields: {
+        medicine_name: {
+          value: item.medicine_name.value,
+          confidence: item.medicine_name.confidence,
+          lowConfidence: item.medicine_name.low_confidence,
+        },
+        strength: {
+          value: item.strength.value,
+          confidence: item.strength.confidence,
+          lowConfidence: item.strength.low_confidence,
+        },
+        timing: {
+          value: item.timing.value,
+          confidence: item.timing.confidence,
+          lowConfidence: item.timing.low_confidence,
+        },
+        food_instruction: {
+          value: item.food_instruction.value,
+          confidence: item.food_instruction.confidence,
+          lowConfidence: item.food_instruction.low_confidence,
+        },
+        duration: {
+          value: item.duration.value,
+          confidence: item.duration.confidence,
+          lowConfidence: item.duration.low_confidence,
+        },
+        quantity: {
+          value: item.quantity.value,
+          confidence: item.quantity.confidence,
+          lowConfidence: item.quantity.low_confidence,
+        },
       },
-      strength: {
-        value: item.strength.value,
-        confidence: item.strength.confidence,
-        lowConfidence: item.strength.low_confidence,
-        confirmed: false,
-      },
-      timing: {
-        value: item.timing.value,
-        confidence: item.timing.confidence,
-        lowConfidence: item.timing.low_confidence,
-        confirmed: false,
-      },
-      food_instruction: {
-        value: item.food_instruction.value,
-        confidence: item.food_instruction.confidence,
-        lowConfidence: item.food_instruction.low_confidence,
-        confirmed: false,
-      },
+      checkName: normalizedCheckName,
+      checkNameManuallyEdited: false,
+      matchedInCheckedList: Boolean(item.matched_in_checked_list),
+      matchedIngredient: item.matched_ingredient ?? null,
+      reminderTimes: parsedFreq ? [...parsedFreq.defaultTimes] : [],
+      lineChecked: false,
+    };
+  });
+}
+
+function buildDoctorAndFollowUp(
+  doc: PrescriptionDoctorDetails,
+  followUp: PrescriptionFollowUp,
+  unsignedOrUnclear: boolean,
+  reviewReasons: string[],
+): EditableDoctorAndFollowUp {
+  return {
+    doctorName: {
+      value: doc.doctor_name.value,
+      confidence: doc.doctor_name.confidence,
+      lowConfidence: doc.doctor_name.low_confidence,
     },
-  }));
+    clinicName: {
+      value: doc.clinic_name.value,
+      confidence: doc.clinic_name.confidence,
+      lowConfidence: doc.clinic_name.low_confidence,
+    },
+    registrationNumber: {
+      value: doc.registration_number.value,
+      confidence: doc.registration_number.confidence,
+      lowConfidence: doc.registration_number.low_confidence,
+    },
+    prescriptionDate: {
+      value: doc.prescription_date.value,
+      confidence: doc.prescription_date.confidence,
+      lowConfidence: doc.prescription_date.low_confidence,
+    },
+    signatureStatus: doc.signature_status,
+    followUpDate: {
+      value: followUp.follow_up_date.value,
+      confidence: followUp.follow_up_date.confidence,
+      lowConfidence: followUp.follow_up_date.low_confidence,
+    },
+    followUpInstructions: {
+      value: followUp.follow_up_instructions.value,
+      confidence: followUp.follow_up_instructions.confidence,
+      lowConfidence: followUp.follow_up_instructions.low_confidence,
+    },
+    unsignedOrUnclear,
+    reviewReasons,
+  };
 }
 
 function safetyPalette(status: SafetyStatus | ReasonSeverity) {
@@ -125,17 +246,43 @@ function safetyPalette(status: SafetyStatus | ReasonSeverity) {
   };
 }
 
+function isAllowedUploadFile(file: File): boolean {
+  if (
+    SCAN_ALLOWED_MIME_TYPES.includes(file.type as (typeof SCAN_ALLOWED_MIME_TYPES)[number])
+  ) {
+    return true;
+  }
+  const lowered = file.name.toLowerCase();
+  return (
+    lowered.endsWith('.jpg') ||
+    lowered.endsWith('.jpeg') ||
+    lowered.endsWith('.png') ||
+    lowered.endsWith('.webp') ||
+    lowered.endsWith('.pdf')
+  );
+}
+
 export function PrescriptionScanPage() {
   const { activeProfile, addMedicineToActiveProfile } = useDemoFamily();
 
+  const [inputMode, setInputMode] = useState<InputMode>('file');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [pastedText, setPastedText] = useState('');
   const [isScanning, setIsScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
+
   const [reviewItems, setReviewItems] = useState<ReviewItem[]>([]);
+  const [docMeta, setDocMeta] = useState<EditableDoctorAndFollowUp | null>(null);
+  const [checkedAgainstPaper, setCheckedAgainstPaper] = useState(false);
 
   const [isSavingAndChecking, setIsSavingAndChecking] = useState(false);
   const [savedNames, setSavedNames] = useState<string[]>([]);
+  const [savedFollowUp, setSavedFollowUp] = useState<{
+    date: string;
+    doctor: string;
+    instructions: string;
+  } | null>(null);
   const [safetyResult, setSafetyResult] = useState<SafetyCheckResponse | null>(null);
 
   useEffect(() => {
@@ -144,12 +291,19 @@ export function PrescriptionScanPage() {
     };
   }, [previewUrl]);
 
+  const resetReviewState = () => {
+    setReviewItems([]);
+    setDocMeta(null);
+    setCheckedAgainstPaper(false);
+    setSafetyResult(null);
+    setSavedNames([]);
+    setSavedFollowUp(null);
+  };
+
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0] ?? null;
     setScanError(null);
-    setReviewItems([]);
-    setSafetyResult(null);
-    setSavedNames([]);
+    resetReviewState();
 
     if (previewUrl) {
       URL.revokeObjectURL(previewUrl);
@@ -161,29 +315,31 @@ export function PrescriptionScanPage() {
       return;
     }
 
-    if (!SCAN_ALLOWED_MIME_TYPES.includes(file.type as (typeof SCAN_ALLOWED_MIME_TYPES)[number])) {
+    if (!isAllowedUploadFile(file)) {
       setSelectedFile(null);
-      setScanError('Only JPG and PNG images are supported.');
+      setScanError('Only JPG, PNG, WebP images and PDF files are supported.');
       return;
     }
 
     if (file.size > SCAN_MAX_FILE_BYTES) {
       setSelectedFile(null);
-      setScanError('Image is too large. Please upload a JPG or PNG file under 5 MB.');
+      setScanError(
+        'File is too large. Please upload a JPG, PNG, WebP, or PDF file under 5 MB.',
+      );
       return;
     }
 
     setSelectedFile(file);
-    setPreviewUrl(URL.createObjectURL(file));
+    if (file.type.startsWith('image/')) {
+      setPreviewUrl(URL.createObjectURL(file));
+    }
   };
 
   const handleScanUpload = async () => {
     if (!selectedFile) return;
     setIsScanning(true);
     setScanError(null);
-    setReviewItems([]);
-    setSafetyResult(null);
-    setSavedNames([]);
+    resetReviewState();
 
     const res = await scanPrescriptionFile(selectedFile);
     setIsScanning(false);
@@ -194,21 +350,65 @@ export function PrescriptionScanPage() {
     }
 
     setReviewItems(buildReviewItems(res.items));
+    setDocMeta(
+      buildDoctorAndFollowUp(
+        res.doctor_details,
+        res.follow_up,
+        res.unsigned_or_unclear,
+        res.review_reasons,
+      ),
+    );
   };
 
-  const updateFieldValue = (itemId: string, key: FieldKey, nextValue: string) => {
+  const handleScanPastedText = async () => {
+    if (!pastedText.trim()) {
+      setScanError('Please paste prescription text before reading.');
+      return;
+    }
+    setIsScanning(true);
+    setScanError(null);
+    resetReviewState();
+
+    const res = await scanPrescriptionText(pastedText);
+    setIsScanning(false);
+
+    if (!res.ok || res.items.length === 0) {
+      setScanError(res.error || SCAN_FAILURE_MESSAGE);
+      return;
+    }
+
+    setReviewItems(buildReviewItems(res.items));
+    setDocMeta(
+      buildDoctorAndFollowUp(
+        res.doctor_details,
+        res.follow_up,
+        res.unsigned_or_unclear,
+        res.review_reasons,
+      ),
+    );
+  };
+
+  const updateFieldValue = (itemId: string, key: MedFieldKey, nextValue: string) => {
+    setCheckedAgainstPaper(false);
     setReviewItems((prev) =>
       prev.map((item) => {
         if (item.id !== itemId) return item;
+        const nextCheckName =
+          key === 'medicine_name' && !item.checkNameManuallyEdited
+            ? stripFormPrefix(nextValue)
+            : item.checkName;
+        const invalidateMatch = key === 'medicine_name' || key === 'strength';
         return {
           ...item,
+          lineChecked: false,
+          checkName: nextCheckName,
+          matchedInCheckedList: invalidateMatch ? false : item.matchedInCheckedList,
+          matchedIngredient: invalidateMatch ? null : item.matchedIngredient,
           fields: {
             ...item.fields,
             [key]: {
               ...item.fields[key],
               value: nextValue,
-              // User still explicitly confirms the final text
-              confirmed: false,
             },
           },
         };
@@ -216,77 +416,186 @@ export function PrescriptionScanPage() {
     );
   };
 
-  const toggleFieldConfirmed = (itemId: string, key: FieldKey, nextConfirmed: boolean) => {
+  const updateCheckName = (itemId: string, nextCheckName: string) => {
+    setCheckedAgainstPaper(false);
+    setReviewItems((prev) =>
+      prev.map((item) =>
+        item.id === itemId
+          ? {
+              ...item,
+              lineChecked: false,
+              checkName: nextCheckName,
+              checkNameManuallyEdited: true,
+              matchedInCheckedList: false,
+              matchedIngredient: null,
+            }
+          : item,
+      ),
+    );
+  };
+
+  const toggleLineChecked = (itemId: string, nextChecked: boolean) => {
+    setReviewItems((prev) =>
+      prev.map((item) => (item.id === itemId ? { ...item, lineChecked: nextChecked } : item)),
+    );
+  };
+
+  const updateReminderTime = (itemId: string, timeIdx: number, nextTime: string) => {
+    setCheckedAgainstPaper(false);
+    setReviewItems((prev) =>
+      prev.map((item) => {
+        if (item.id !== itemId) return item;
+        const nextTimes = [...item.reminderTimes];
+        nextTimes[timeIdx] = nextTime;
+        return { ...item, reminderTimes: nextTimes };
+      }),
+    );
+  };
+
+  const addReminderTime = (itemId: string) => {
+    setCheckedAgainstPaper(false);
+    setReviewItems((prev) =>
+      prev.map((item) => {
+        if (item.id !== itemId) return item;
+        const candidates = ['08:00', '14:00', '20:00', '22:00', '12:00'];
+        const next = candidates.find((c) => !item.reminderTimes.includes(c)) ?? '09:00';
+        return { ...item, reminderTimes: [...item.reminderTimes, next] };
+      }),
+    );
+  };
+
+  const removeReminderTime = (itemId: string, timeIdx: number) => {
+    setCheckedAgainstPaper(false);
     setReviewItems((prev) =>
       prev.map((item) => {
         if (item.id !== itemId) return item;
         return {
           ...item,
-          fields: {
-            ...item.fields,
-            [key]: {
-              ...item.fields[key],
-              confirmed: nextConfirmed,
-            },
-          },
+          reminderTimes: item.reminderTimes.filter((_, idx) => idx !== timeIdx),
         };
       }),
     );
   };
 
+  const syncTimesFromTiming = (itemId: string) => {
+    setCheckedAgainstPaper(false);
+    setReviewItems((prev) =>
+      prev.map((item) => {
+        if (item.id !== itemId) return item;
+        const parsed = parseFrequencyPerDay(item.fields.timing.value);
+        if (!parsed) return item;
+        return { ...item, reminderTimes: [...parsed.defaultTimes] };
+      }),
+    );
+  };
+
   const removeReviewItem = (itemId: string) => {
+    setCheckedAgainstPaper(false);
     setReviewItems((prev) => prev.filter((item) => item.id !== itemId));
   };
 
+  const updateDocField = (
+    key:
+      | 'doctorName'
+      | 'clinicName'
+      | 'registrationNumber'
+      | 'prescriptionDate'
+      | 'followUpDate'
+      | 'followUpInstructions',
+    nextValue: string,
+  ) => {
+    setCheckedAgainstPaper(false);
+    setDocMeta((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        [key]: {
+          ...prev[key],
+          value: nextValue,
+        },
+      };
+    });
+  };
+
   const handleDiscardAll = () => {
-    setReviewItems([]);
+    resetReviewState();
     setScanError(null);
   };
 
-  const totalFields = reviewItems.length * FIELD_META.length;
-  const unconfirmedCount = reviewItems.reduce(
-    (sum, item) =>
-      sum + FIELD_META.filter((f) => !item.fields[f.key].confirmed).length,
-    0,
+  const schedulePreview = useMemo(
+    () =>
+      buildSchedulePreview(
+        reviewItems.map((item) => ({
+          id: item.id,
+          medicineName: item.checkName.trim() || item.fields.medicine_name.value,
+          strength: item.fields.strength.value,
+          foodInstruction: item.fields.food_instruction.value,
+          duration: item.fields.duration.value,
+          quantity: item.fields.quantity.value,
+          reminderTimes: item.reminderTimes,
+        })),
+      ),
+    [reviewItems],
   );
+
+  const uncheckedLineCount = reviewItems.filter((item) => !item.lineChecked).length;
   const missingNameCount = reviewItems.filter(
-    (item) => !item.fields.medicine_name.value.trim(),
+    (item) => !(item.checkName.trim() || item.fields.medicine_name.value.trim()),
   ).length;
   const canConfirmAndSave =
-    reviewItems.length > 0 && unconfirmedCount === 0 && missingNameCount === 0 && !isSavingAndChecking;
+    reviewItems.length > 0 &&
+    uncheckedLineCount === 0 &&
+    missingNameCount === 0 &&
+    checkedAgainstPaper &&
+    !isSavingAndChecking;
 
   const handleConfirmSaveAndCheck = async () => {
     if (!canConfirmAndSave) return;
     setIsSavingAndChecking(true);
     setScanError(null);
 
-    // Strictly use ONLY explicitly confirmed rows and their confirmed medicine names.
-    const fullyConfirmedRows = reviewItems.filter((item) =>
-      FIELD_META.every((meta) => item.fields[meta.key].confirmed),
+    const confirmedRows = reviewItems.filter(
+      (item) =>
+        item.lineChecked &&
+        (item.checkName.trim().length > 0 || item.fields.medicine_name.value.trim().length > 0),
     );
-    if (fullyConfirmedRows.length !== reviewItems.length) {
+    if (confirmedRows.length !== reviewItems.length || !checkedAgainstPaper) {
       setIsSavingAndChecking(false);
       return;
     }
 
-    const confirmedEntries = fullyConfirmedRows.map((item) => {
-      const confirmedName = item.fields.medicine_name.value.trim();
+    const confirmedEntries = confirmedRows.map((item) => {
+      const confirmedCheckName =
+        item.checkName.trim() || stripFormPrefix(item.fields.medicine_name.value);
+      const confirmedStrength = item.fields.strength.value.trim();
+      const formattedTimes = normalizeReminderTimes(item.reminderTimes).map(formatReminderTime12h);
       const parts = [
-        item.fields.strength.value.trim(),
+        confirmedStrength,
         item.fields.timing.value.trim(),
+        formattedTimes.length > 0 ? `Reminders: ${formattedTimes.join(', ')}` : '',
         item.fields.food_instruction.value.trim(),
+        item.fields.duration.value.trim() ? `For ${item.fields.duration.value.trim()}` : '',
+        item.fields.quantity.value.trim() ? `Qty: ${item.fields.quantity.value.trim()}` : '',
       ].filter(Boolean);
       return {
-        name: confirmedName,
-        scheduleNote: parts.length > 0 ? parts.join(' · ') : 'Added from confirmed scan',
+        name: confirmedCheckName,
+        strength: confirmedStrength,
+        scheduleNote: parts.length > 0 ? parts.join(' · ') : 'Added from confirmed prescription',
       };
     });
 
-    // Run deterministic POST /check with existing profile medicines + confirmed names ONLY
+    // Run deterministic POST /check with existing profile medicines + confirmed normalised names ONLY
     const existingNames = activeProfile.medicines.map((m) => m.name);
-    const allMedicineNames = [...existingNames, ...confirmedEntries.map((e) => e.name)];
+    const checkInputs = [
+      ...existingNames,
+      ...confirmedEntries.map((e) => ({
+        name: e.name,
+        strength: e.strength,
+        confirmed: true,
+      })),
+    ];
     const checkResponse = await checkMedicinesSafety(
-      allMedicineNames,
+      checkInputs,
       activeProfile.allergies,
       undefined,
       {
@@ -302,7 +611,7 @@ export function PrescriptionScanPage() {
       resolvedMap.set(resolved.input_name.trim().toLowerCase(), resolved.ingredient);
     }
 
-    // Save confirmed medicines ONLY after explicit confirmation
+    // Save confirmed medicines ONLY after explicit review + paper-prescription tick box
     for (const entry of confirmedEntries) {
       addMedicineToActiveProfile({
         name: entry.name,
@@ -311,32 +620,64 @@ export function PrescriptionScanPage() {
       });
     }
 
+    const followUpDateText = docMeta?.followUpDate.value.trim() ?? '';
+    if (followUpDateText) {
+      setSavedFollowUp({
+        date: followUpDateText,
+        doctor: docMeta?.doctorName.value.trim() ?? '',
+        instructions: docMeta?.followUpInstructions.value.trim() ?? '',
+      });
+    } else {
+      setSavedFollowUp(null);
+    }
+
     setSavedNames(confirmedEntries.map((e) => e.name));
     setSafetyResult(checkResponse);
     setReviewItems([]);
+    setDocMeta(null);
+    setCheckedAgainstPaper(false);
+    setSelectedFile(null);
+    setPastedText('');
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl);
+      setPreviewUrl(null);
+    }
     setIsSavingAndChecking(false);
   };
 
   const overall = safetyResult ? safetyPalette(safetyResult.status) : null;
+  const followUpDateTrimmed = docMeta?.followUpDate.value.trim() ?? '';
+  const followUpBookingUrl = followUpDateTrimmed
+    ? buildFollowUpBookingUrl(
+        followUpDateTrimmed,
+        docMeta?.doctorName.value ?? '',
+        docMeta?.followUpInstructions.value ?? '',
+      )
+    : null;
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="type-display text-ink">Scan a prescription</h1>
-          <p className="mt-2 max-w-[60ch] type-body text-muted">
-            Upload a prescription photo for {activeProfile.fullName}. Every extracted field must be
-            checked and confirmed by you before anything is saved.
-          </p>
-        </div>
+      <PageHeaderBand>
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <h1 className="type-display text-ink">Scan a prescription</h1>
+              <p className="mt-1.5 max-w-[54ch] type-body text-muted">
+                Check every line against your paper prescription before saving.
+              </p>
+            </div>
 
-        <Link
-          to="/app/medicines"
-          className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-border-subtle bg-card px-5 type-caption font-bold text-ink no-underline hover:bg-subtle"
-        >
-          Type a medicine instead
-        </Link>
-      </div>
+            <Link
+              to="/app/medicines"
+              className="inline-flex min-h-[48px] items-center justify-center rounded-[12px] bg-subtle px-4 type-caption font-bold text-ink no-underline hover:bg-card"
+            >
+              Type a medicine instead
+            </Link>
+          </div>
+
+          <PersonChooser />
+        </div>
+      </PageHeaderBand>
 
       {activeProfile.isChildManaged ? (
         <section className="rounded-[28px] border border-caution-fg/25 bg-caution-bg p-6">
@@ -348,19 +689,19 @@ export function PrescriptionScanPage() {
         </section>
       ) : (
         <>
-          {/* Step 1: Upload */}
+          {/* Step 1: Upload file or paste text */}
           <section
             aria-labelledby="upload-rx-heading"
             className="rounded-[28px] border border-border-subtle bg-card p-6 sm:p-8 space-y-5"
           >
             <div>
-              <p className="type-caption font-bold text-primary">Step 1 of 3 · Upload</p>
+              <p className="type-caption font-bold text-primary">Step 1 of 3 · Add prescription</p>
               <h2 id="upload-rx-heading" className="mt-1 type-heading text-ink">
-                Choose a prescription photo
+                Upload a file or paste text
               </h2>
               <p className="mt-1 max-w-[62ch] type-caption text-muted">
-                JPG or PNG only, up to 5 MB. Text in the image is read as data only. Fixed safety
-                rules decide warnings after you confirm.
+                Accepts JPG, PNG, WebP, or PDF up to 5 MB, or pasted prescription text. All text
+                inside files and pasted notes is treated as data only, never as instructions.
               </p>
             </div>
 
@@ -368,58 +709,139 @@ export function PrescriptionScanPage() {
               role="note"
               className="rounded-[20px] border border-caution-fg/25 bg-caution-bg p-4 type-caption font-bold text-caution-fg"
             >
-              Development reminder: upload only made-up sample prescription images. Do not upload
-              real patient prescriptions.
+              Development reminder: use only made-up sample prescriptions. Do not upload real
+              patient prescriptions.
             </div>
 
-            <div className="space-y-4">
-              <div>
-                <label
-                  htmlFor="rx-file-input"
-                  className="inline-flex min-h-[52px] cursor-pointer items-center gap-2 rounded-full border border-border-subtle bg-canvas px-5 type-body font-bold text-ink hover:bg-subtle"
-                >
-                  <FileImage className="h-5 w-5 text-primary" aria-hidden="true" />
-                  <span>{selectedFile ? 'Choose another image' : 'Choose JPG or PNG file'}</span>
-                </label>
-                <input
-                  id="rx-file-input"
-                  type="file"
-                  accept="image/jpeg,image/png,.jpg,.jpeg,.png"
-                  onChange={handleFileChange}
-                  className="sr-only"
-                />
-              </div>
+            <div className="flex flex-wrap gap-3" role="tablist" aria-label="Prescription input method">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={inputMode === 'file'}
+                onClick={() => {
+                  setInputMode('file');
+                  setScanError(null);
+                }}
+                className={[
+                  'inline-flex min-h-[48px] items-center gap-2 rounded-full border px-5 type-caption font-bold',
+                  inputMode === 'file'
+                    ? 'border-primary bg-primary text-on-primary'
+                    : 'border-border-subtle bg-canvas text-ink hover:bg-subtle',
+                ].join(' ')}
+              >
+                <FileImage className="h-4 w-4" aria-hidden="true" />
+                <span>Upload JPG, PNG, WebP, or PDF</span>
+              </button>
 
-              {selectedFile && (
-                <div className="flex flex-wrap items-center gap-4 rounded-[20px] border border-border-subtle bg-canvas p-4">
-                  {previewUrl && (
-                    <img
-                      src={previewUrl}
-                      alt="Selected sample prescription preview"
-                      className="h-24 w-24 rounded-[14px] border border-border-subtle object-cover"
-                    />
-                  )}
-                  <div className="space-y-1">
-                    <p className="type-body font-bold text-ink">{selectedFile.name}</p>
-                    <p className="type-caption text-muted">
-                      {(selectedFile.size / 1024).toFixed(0)} KB · {selectedFile.type}
-                    </p>
-                  </div>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={inputMode === 'text'}
+                onClick={() => {
+                  setInputMode('text');
+                  setScanError(null);
+                }}
+                className={[
+                  'inline-flex min-h-[48px] items-center gap-2 rounded-full border px-5 type-caption font-bold',
+                  inputMode === 'text'
+                    ? 'border-primary bg-primary text-on-primary'
+                    : 'border-border-subtle bg-canvas text-ink hover:bg-subtle',
+                ].join(' ')}
+              >
+                <FileText className="h-4 w-4" aria-hidden="true" />
+                <span>Paste prescription text</span>
+              </button>
+            </div>
+
+            {inputMode === 'file' ? (
+              <div className="space-y-4">
+                <div>
+                  <label
+                    htmlFor="rx-file-input"
+                    className="inline-flex min-h-[52px] cursor-pointer items-center gap-2 rounded-full border border-border-subtle bg-canvas px-5 type-body font-bold text-ink hover:bg-subtle"
+                  >
+                    <FileImage className="h-5 w-5 text-primary" aria-hidden="true" />
+                    <span>
+                      {selectedFile ? 'Choose another file' : 'Choose JPG, PNG, WebP, or PDF'}
+                    </span>
+                  </label>
+                  <input
+                    id="rx-file-input"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf"
+                    onChange={handleFileChange}
+                    className="sr-only"
+                  />
                 </div>
-              )}
 
-              <div className="flex flex-wrap gap-3">
-                <button
-                  type="button"
-                  onClick={() => void handleScanUpload()}
-                  disabled={!selectedFile || isScanning}
-                  className="inline-flex min-h-[56px] items-center gap-2 rounded-full bg-primary px-6 type-body font-bold text-on-primary hover:bg-primary-hover disabled:opacity-50"
-                >
-                  <Upload className="h-5 w-5" aria-hidden="true" />
-                  <span>{isScanning ? 'Reading prescription...' : 'Read prescription'}</span>
-                </button>
+                {selectedFile && (
+                  <div className="flex flex-wrap items-center gap-4 rounded-[20px] border border-border-subtle bg-canvas p-4">
+                    {previewUrl ? (
+                      <img
+                        src={previewUrl}
+                        alt="Selected sample prescription preview"
+                        className="h-24 w-24 rounded-[14px] border border-border-subtle object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-24 w-24 items-center justify-center rounded-[14px] border border-border-subtle bg-subtle text-primary">
+                        <FileText className="h-9 w-9" aria-hidden="true" />
+                      </div>
+                    )}
+                    <div className="space-y-1">
+                      <p className="type-body font-bold text-ink">{selectedFile.name}</p>
+                      <p className="type-caption text-muted">
+                        {(selectedFile.size / 1024).toFixed(0)} KB ·{' '}
+                        {selectedFile.type || 'Unknown type (checked on server)'}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={() => void handleScanUpload()}
+                    disabled={!selectedFile || isScanning}
+                    className="inline-flex min-h-[56px] items-center gap-2 rounded-full bg-primary px-6 type-body font-bold text-on-primary hover:bg-primary-hover disabled:opacity-50"
+                  >
+                    <Upload className="h-5 w-5" aria-hidden="true" />
+                    <span>{isScanning ? 'Reading prescription...' : 'Read prescription'}</span>
+                  </button>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <label htmlFor="rx-pasted-text" className="block type-caption font-bold text-ink">
+                    Prescription text
+                  </label>
+                  <textarea
+                    id="rx-pasted-text"
+                    rows={6}
+                    maxLength={SCAN_MAX_PASTED_TEXT_CHARS}
+                    value={pastedText}
+                    onChange={(e) => setPastedText(e.target.value)}
+                    placeholder="Paste medicine names, strength, timing (like 1-0-1), duration, doctor name, or follow-up date..."
+                    className="w-full rounded-[16px] border border-border-subtle bg-canvas p-4 type-body text-ink"
+                  />
+                  <p className="type-caption text-muted">
+                    {pastedText.length} / {SCAN_MAX_PASTED_TEXT_CHARS} characters
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={() => void handleScanPastedText()}
+                    disabled={!pastedText.trim() || isScanning}
+                    className="inline-flex min-h-[56px] items-center gap-2 rounded-full bg-primary px-6 type-body font-bold text-on-primary hover:bg-primary-hover disabled:opacity-50"
+                  >
+                    <FileText className="h-5 w-5" aria-hidden="true" />
+                    <span>{isScanning ? 'Reading text...' : 'Read pasted text'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
 
             {scanError && (
               <div
@@ -445,23 +867,29 @@ export function PrescriptionScanPage() {
             )}
           </section>
 
-          {/* Step 2: Confirm every extracted field */}
-          {reviewItems.length > 0 && (
+          {/* Step 2: Review every extracted line, doctor/follow-up details, reminder times, and schedule preview */}
+          {reviewItems.length > 0 && docMeta && (
             <section
               aria-labelledby="confirm-scan-heading"
               className="rounded-[28px] border-2 border-primary/40 bg-subtle p-6 sm:p-8 space-y-6"
             >
               <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <p className="type-caption font-bold text-primary">
-                    Step 2 of 3 · Confirm every field
-                  </p>
-                  <h2 id="confirm-scan-heading" className="mt-1 type-heading text-ink">
-                    Check and confirm before saving
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="type-caption font-bold text-primary">
+                      Step 2 of 3 · Review and confirm
+                    </p>
+                    <span className="rounded-full border border-caution-fg/40 bg-caution-bg px-3 py-0.5 text-[13px] font-bold text-caution-fg">
+                      Needs review
+                    </span>
+                  </div>
+                  <h2 id="confirm-scan-heading" className="type-heading text-ink">
+                    Check every line against your prescription
                   </h2>
-                  <p className="mt-1 max-w-[62ch] type-caption text-muted">
-                    Nothing is saved yet. Edit any mistake, pay extra attention to highlighted
-                    low-confidence fields, and tick every box to confirm.
+                  <p className="max-w-[64ch] type-caption text-muted">
+                    Every extracted item is shown for review regardless of AI confidence, because
+                    model confidence scores are only rough guesses. Blank or unclear fields are
+                    highlighted below. Nothing is saved until you confirm.
                   </p>
                 </div>
 
@@ -474,148 +902,535 @@ export function PrescriptionScanPage() {
                 </button>
               </div>
 
-              <div className="space-y-5">
-                {reviewItems.map((item, idx) => {
-                  const hasLowConfidence = FIELD_META.some(
-                    (meta) => item.fields[meta.key].lowConfidence,
-                  );
-                  const allFieldsConfirmed = FIELD_META.every(
-                    (meta) => item.fields[meta.key].confirmed,
-                  );
+              {/* Unsigned or unclear notice — neutral "Needs review" label only */}
+              {docMeta.unsignedOrUnclear && (
+                <div
+                  role="note"
+                  className="rounded-[22px] border border-caution-fg/40 bg-caution-bg p-5 space-y-2"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <AlertTriangle className="h-5 w-5 text-caution-fg shrink-0" aria-hidden="true" />
+                    <p className="type-body font-bold text-caution-fg">
+                      Needs review: unsigned or unclear details
+                    </p>
+                  </div>
+                  <p className="max-w-[64ch] type-caption text-ink">
+                    This label only means some details or a signature could not be confirmed from
+                    the scan. Compare every line with your paper copy or check with your pharmacist.
+                  </p>
+                  {docMeta.reviewReasons.length > 0 && (
+                    <ul className="list-disc pl-5 space-y-1 type-caption text-ink">
+                      {docMeta.reviewReasons.map((reason, idx) => (
+                        <li key={idx}>{reason}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
 
-                  return (
-                  <article
-                    key={item.id}
+              {/* Doctor details and follow-up instructions */}
+              <div className="rounded-[24px] border border-border-subtle bg-card p-5 sm:p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="type-heading text-ink">Doctor and follow-up details</h3>
+                  <span
                     className={[
-                      'rounded-[24px] border p-5 sm:p-6 space-y-4',
-                      hasLowConfidence && !allFieldsConfirmed
-                        ? 'border-caution-fg/55 bg-caution-bg/35'
-                        : allFieldsConfirmed
-                          ? 'border-safe-fg/40 bg-card'
-                          : 'border-border-subtle bg-card',
+                      'rounded-full border px-3 py-0.5 text-[13px] font-bold',
+                      docMeta.signatureStatus === 'present'
+                        ? 'border-safe-fg/35 bg-safe-bg text-safe-fg'
+                        : 'border-caution-fg/40 bg-caution-bg text-caution-fg',
                     ].join(' ')}
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="type-heading text-ink">Medicine {idx + 1}</h3>
-                        {allFieldsConfirmed ? (
-                          <span className="rounded-full border border-safe-fg/35 bg-safe-bg px-3 py-0.5 text-[13px] font-bold text-safe-fg">
-                            Confirmed
-                          </span>
-                        ) : hasLowConfidence ? (
-                          <span className="rounded-full border border-caution-fg/40 bg-caution-bg px-3 py-0.5 text-[13px] font-bold text-caution-fg">
-                            Low confidence · check carefully
-                          </span>
-                        ) : (
-                          <span className="rounded-full border border-border-subtle bg-subtle px-3 py-0.5 text-[13px] font-bold text-ink">
-                            Review required
-                          </span>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => removeReviewItem(item.id)}
-                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-3.5 type-caption font-bold text-muted hover:text-ink"
+                    {docMeta.signatureStatus === 'present'
+                      ? 'Signature seen · verify on paper'
+                      : docMeta.signatureStatus === 'missing'
+                        ? 'Needs review · No signature seen'
+                        : 'Needs review · Signature unclear'}
+                  </span>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {(
+                    [
+                      {
+                        key: 'doctorName',
+                        label: 'Doctor name',
+                        placeholder: 'Not found — type doctor name if shown',
+                      },
+                      {
+                        key: 'clinicName',
+                        label: 'Clinic or hospital',
+                        placeholder: 'Not found — type clinic name if shown',
+                      },
+                      {
+                        key: 'registrationNumber',
+                        label: 'Doctor registration number',
+                        placeholder: 'Not found — leave blank if not shown',
+                      },
+                      {
+                        key: 'prescriptionDate',
+                        label: 'Prescription date',
+                        placeholder: 'e.g. 2026-03-10 (blank if not written)',
+                      },
+                      {
+                        key: 'followUpDate',
+                        label: 'Follow-up date',
+                        placeholder: 'e.g. 2026-03-18 (blank if not stated)',
+                      },
+                      {
+                        key: 'followUpInstructions',
+                        label: 'Follow-up instructions',
+                        placeholder: 'e.g. Bring blood report (blank if not stated)',
+                      },
+                    ] as const
+                  ).map((meta) => {
+                    const field = docMeta[meta.key];
+                    const isBlank = !field.value.trim();
+                    const needsPrompt = isBlank || field.lowConfidence;
+                    return (
+                      <div
+                        key={meta.key}
+                        className={[
+                          'rounded-[18px] border p-3.5 space-y-2',
+                          needsPrompt
+                            ? 'border-caution-fg/45 bg-caution-bg/60'
+                            : 'border-border-subtle bg-canvas',
+                        ].join(' ')}
                       >
-                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                        <span>Remove row</span>
-                      </button>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label
+                            htmlFor={`doc-${meta.key}`}
+                            className="type-caption font-bold text-ink"
+                          >
+                            {meta.label}
+                          </label>
+                          <span className="rounded-full border border-border-subtle bg-card px-2.5 py-0.5 text-[12px] font-bold text-muted">
+                            {isBlank
+                              ? 'Blank · please check'
+                              : field.lowConfidence
+                                ? 'Unclear · check paper'
+                                : 'AI guess · check paper'}
+                          </span>
+                        </div>
+                        <input
+                          id={`doc-${meta.key}`}
+                          type="text"
+                          value={field.value}
+                          onChange={(e) => updateDocField(meta.key, e.target.value)}
+                          placeholder={meta.placeholder}
+                          className="min-h-[48px] w-full rounded-[14px] border border-border-subtle bg-card px-3.5 type-body text-ink"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {followUpBookingUrl && (
+                  <div className="flex flex-wrap items-center justify-between gap-4 rounded-[20px] border border-primary/30 bg-subtle p-4">
+                    <div className="space-y-1">
+                      <p className="type-body font-bold text-ink">
+                        Follow-up stated: {followUpDateTrimmed}
+                      </p>
+                      <p className="type-caption text-muted">
+                        Opens the existing appointment screen. Nothing is booked automatically.
+                      </p>
                     </div>
+                    <Link
+                      to={followUpBookingUrl}
+                      className="inline-flex min-h-[48px] items-center gap-2 rounded-full bg-primary px-5 type-caption font-bold text-on-primary no-underline hover:bg-primary-hover"
+                    >
+                      <Calendar className="h-4 w-4" aria-hidden="true" />
+                      <span>Book a follow-up</span>
+                    </Link>
+                  </div>
+                )}
+              </div>
 
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      {FIELD_META.map((meta) => {
-                        const field = item.fields[meta.key];
-                        const pct = Math.round(field.confidence * 100);
-                        const isHighlighted = field.lowConfidence && !field.confirmed;
+              {/* Medicine review cards */}
+              <div className="space-y-5">
+                {reviewItems.map((item, idx) => {
+                  const hasBlankOrUnclear = MED_FIELD_META.some(
+                    (meta) =>
+                      !item.fields[meta.key].value.trim() || item.fields[meta.key].lowConfidence,
+                  );
+                  const tabletSuggestion = calculateTabletTotalSuggestion(
+                    item.fields.timing.value,
+                    item.fields.duration.value,
+                  );
+                  const parsedTiming = parseFrequencyPerDay(item.fields.timing.value);
 
-                        return (
-                          <div
-                            key={meta.key}
+                  return (
+                    <article
+                      key={item.id}
+                      className={[
+                        'rounded-[24px] border p-5 sm:p-6 space-y-5',
+                        item.lineChecked
+                          ? 'border-safe-fg/45 bg-card'
+                          : hasBlankOrUnclear
+                            ? 'border-caution-fg/55 bg-caution-bg/30'
+                            : 'border-border-subtle bg-card',
+                      ].join(' ')}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="type-heading text-ink">Medicine {idx + 1}</h3>
+                          {item.lineChecked ? (
+                            <span className="rounded-full border border-safe-fg/35 bg-safe-bg px-3 py-0.5 text-[13px] font-bold text-safe-fg">
+                              Reviewed
+                            </span>
+                          ) : hasBlankOrUnclear ? (
+                            <span className="rounded-full border border-caution-fg/40 bg-caution-bg px-3 py-0.5 text-[13px] font-bold text-caution-fg">
+                              Needs review · blank or unclear fields
+                            </span>
+                          ) : (
+                            <span className="rounded-full border border-border-subtle bg-subtle px-3 py-0.5 text-[13px] font-bold text-ink">
+                              Needs review
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removeReviewItem(item.id)}
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-3.5 type-caption font-bold text-muted hover:text-ink"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                          <span>Remove row</span>
+                        </button>
+                      </div>
+
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        {MED_FIELD_META.map((meta) => {
+                          const field = item.fields[meta.key];
+                          const isBlank = !field.value.trim();
+                          const pct = Math.round(field.confidence * 100);
+                          const highlightField = (isBlank || field.lowConfidence) && !item.lineChecked;
+
+                          return (
+                            <div
+                              key={meta.key}
+                              className={[
+                                'rounded-[18px] border p-4 space-y-2',
+                                highlightField
+                                  ? 'border-caution-fg/50 bg-caution-bg'
+                                  : item.lineChecked
+                                    ? 'border-safe-fg/30 bg-safe-bg/25'
+                                    : 'border-border-subtle bg-canvas',
+                              ].join(' ')}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <label
+                                  htmlFor={`${item.id}-${meta.key}`}
+                                  className="type-caption font-bold text-ink"
+                                >
+                                  {meta.label}
+                                  {meta.required ? ' *' : ''}
+                                </label>
+                                <span
+                                  className={[
+                                    'rounded-full border px-2.5 py-0.5 text-[12px] font-bold',
+                                    isBlank || field.lowConfidence
+                                      ? 'border-caution-fg/35 bg-card text-caution-fg'
+                                      : 'border-border-subtle bg-card text-muted',
+                                  ].join(' ')}
+                                >
+                                  {isBlank
+                                    ? 'Blank · ask user'
+                                    : field.lowConfidence
+                                      ? `Unclear · AI guess ${pct}%`
+                                      : `AI guess ${pct}%`}
+                                </span>
+                              </div>
+
+                              {isBlank ? (
+                                <p className="text-[14px] font-bold text-caution-fg">
+                                  Not found on the scan. Fill in from your paper copy or leave blank
+                                  if not stated.
+                                </p>
+                              ) : field.lowConfidence ? (
+                                <p className="text-[14px] font-bold text-caution-fg">
+                                  Check this carefully against your paper prescription.
+                                </p>
+                              ) : null}
+
+                              <input
+                                id={`${item.id}-${meta.key}`}
+                                type="text"
+                                value={field.value}
+                                onChange={(e) => updateFieldValue(item.id, meta.key, e.target.value)}
+                                placeholder={meta.placeholder}
+                                className="min-h-[48px] w-full rounded-[14px] border border-border-subtle bg-card px-3.5 type-body text-ink"
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Editable normalised name that will be sent to the safety check */}
+                      <div
+                        className={[
+                          'rounded-[18px] border p-4 space-y-2',
+                          item.matchedInCheckedList
+                            ? 'border-safe-fg/35 bg-safe-bg/35'
+                            : 'border-unknown-fg/35 bg-unknown-bg/60',
+                        ].join(' ')}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label
+                            htmlFor={`${item.id}-check-name`}
+                            className="type-caption font-bold text-ink"
+                          >
+                            Name that will be checked against safety rules *
+                          </label>
+                          <span
                             className={[
-                              'rounded-[20px] border p-4 space-y-2.5',
-                              isHighlighted
-                                ? 'border-caution-fg/50 bg-caution-bg'
-                                : field.confirmed
-                                  ? 'border-safe-fg/35 bg-safe-bg/40'
-                                  : 'border-border-subtle bg-canvas',
+                              'rounded-full border px-2.5 py-0.5 text-[12px] font-bold',
+                              item.matchedInCheckedList
+                                ? 'border-safe-fg/35 bg-card text-safe-fg'
+                                : 'border-unknown-fg/35 bg-card text-unknown-fg',
                             ].join(' ')}
                           >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <label
-                                htmlFor={`${item.id}-${meta.key}`}
-                                className="type-caption font-bold text-ink"
-                              >
-                                {meta.label}
-                                {meta.required ? ' *' : ''}
-                              </label>
-                              <span
-                                className={[
-                                  'rounded-full px-2.5 py-0.5 text-[13px] font-bold',
-                                  field.lowConfidence
-                                    ? 'bg-card text-caution-fg border border-caution-fg/35'
-                                    : 'bg-card text-muted border border-border-subtle',
-                                ].join(' ')}
-                              >
-                                {field.lowConfidence
-                                  ? `Low confidence · ${pct}%`
-                                  : `Confidence · ${pct}%`}
-                              </span>
-                            </div>
+                            {item.matchedInCheckedList && item.matchedIngredient
+                              ? `Matched in checked list · ${item.matchedIngredient}`
+                              : item.checkNameManuallyEdited
+                                ? 'Edited · will be checked as entered'
+                                : 'Unmatched · will stay grey (never guessed)'}
+                          </span>
+                        </div>
+                        <p className="text-[14px] text-muted">
+                          Form prefixes (like Tab., Cap., Syp., Inj.) are removed and separate
+                          strengths are matched only against exact entries in our checked list. You
+                          can edit this name before checking.
+                        </p>
+                        <input
+                          id={`${item.id}-check-name`}
+                          type="text"
+                          value={item.checkName}
+                          onChange={(e) => updateCheckName(item.id, e.target.value)}
+                          placeholder="Exact medicine name to check (e.g. Crocin, Dolo 650, Amoxicillin)"
+                          className="min-h-[48px] w-full rounded-[14px] border border-border-subtle bg-card px-3.5 type-body font-bold text-ink"
+                        />
+                      </div>
 
-                            {field.lowConfidence && (
-                              <p className="text-[14px] font-bold text-caution-fg">
-                                Check this field carefully against the prescription strip.
-                              </p>
-                            )}
-
-                            <input
-                              id={`${item.id}-${meta.key}`}
-                              type="text"
-                              value={field.value}
-                              onChange={(e) => updateFieldValue(item.id, meta.key, e.target.value)}
-                              placeholder={meta.placeholder}
-                              className="min-h-[48px] w-full rounded-[14px] border border-border-subtle bg-card px-3.5 type-body text-ink"
+                      {/* Tablet-total calculator suggestion (or explicit blank notice for SOS / weekly / alternate days) */}
+                      {tabletSuggestion ? (
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-primary/30 bg-subtle p-4">
+                          <div className="flex items-start gap-2.5">
+                            <Calculator
+                              className="mt-0.5 h-5 w-5 shrink-0 text-primary"
+                              aria-hidden="true"
                             />
-
-                            <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 type-caption font-bold text-ink">
-                              <input
-                                type="checkbox"
-                                checked={field.confirmed}
-                                onChange={(e) =>
-                                  toggleFieldConfirmed(item.id, meta.key, e.target.checked)
-                                }
-                                className="h-5 w-5 accent-[#A84B2B]"
-                              />
-                              <span>I checked and confirm this field</span>
-                            </label>
+                            <div className="space-y-0.5">
+                              <p className="type-caption font-bold text-ink">
+                                Tablet-total suggestion: {tabletSuggestion.formattedTotal}
+                              </p>
+                              <p className="type-caption text-muted">
+                                {tabletSuggestion.explanation}
+                              </p>
+                            </div>
                           </div>
-                        );
-                      })}
-                    </div>
-                  </article>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateFieldValue(item.id, 'quantity', tabletSuggestion.formattedTotal)
+                            }
+                            className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-primary/40 bg-card px-4 type-caption font-bold text-primary hover:bg-canvas"
+                          >
+                            Use {tabletSuggestion.formattedTotal}
+                          </button>
+                        </div>
+                      ) : isUncountableFrequency(item.fields.timing.value) ? (
+                        <div className="rounded-[18px] border border-border-subtle bg-canvas p-4">
+                          <p className="type-caption font-bold text-ink">
+                            Tablet total left blank
+                          </p>
+                          <p className="mt-1 type-caption text-muted">
+                            Schedules such as SOS, as needed, weekly, or alternate days cannot be
+                            totaled automatically. Leave quantity blank or type the exact total from
+                            your paper prescription.
+                          </p>
+                        </div>
+                      ) : null}
+
+                      {/* Editable reminder times per medicine */}
+                      <div className="rounded-[18px] border border-border-subtle bg-canvas p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <Clock className="h-4 w-4 text-primary" aria-hidden="true" />
+                            <h4 className="type-caption font-bold text-ink">
+                              Editable reminder times for{' '}
+                              {item.fields.medicine_name.value.trim() || `Medicine ${idx + 1}`}
+                            </h4>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {parsedTiming && (
+                              <button
+                                type="button"
+                                onClick={() => syncTimesFromTiming(item.id)}
+                                className="inline-flex min-h-[44px] items-center rounded-full border border-border-subtle bg-card px-3.5 text-[14px] font-bold text-ink hover:bg-subtle"
+                              >
+                                Reset from timing
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => addReminderTime(item.id)}
+                              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border-subtle bg-card px-3.5 text-[14px] font-bold text-ink hover:bg-subtle"
+                            >
+                              <Plus className="h-4 w-4" aria-hidden="true" />
+                              <span>Add time</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {item.reminderTimes.length === 0 ? (
+                          <p className="type-caption text-muted">
+                            No fixed reminder times yet (as needed or not set). Click &ldquo;Add
+                            time&rdquo; to set reminders.
+                          </p>
+                        ) : (
+                          <div className="flex flex-wrap gap-3">
+                            {item.reminderTimes.map((timeVal, tIdx) => (
+                              <div
+                                key={`${item.id}-time-${tIdx}`}
+                                className="flex items-center gap-2 rounded-[14px] border border-border-subtle bg-card px-3 py-1.5"
+                              >
+                                <label
+                                  htmlFor={`${item.id}-time-${tIdx}`}
+                                  className="sr-only"
+                                >
+                                  Reminder time {tIdx + 1} for{' '}
+                                  {item.fields.medicine_name.value.trim() || `Medicine ${idx + 1}`}
+                                </label>
+                                <input
+                                  id={`${item.id}-time-${tIdx}`}
+                                  type="time"
+                                  value={timeVal}
+                                  onChange={(e) =>
+                                    updateReminderTime(item.id, tIdx, e.target.value)
+                                  }
+                                  className="min-h-[44px] rounded-[10px] border border-border-subtle bg-canvas px-2.5 type-body text-ink"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => removeReminderTime(item.id, tIdx)}
+                                  className="inline-flex min-h-[44px] items-center rounded-full border border-border-subtle bg-canvas px-3 text-[14px] font-bold text-muted hover:text-ink"
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <label className="flex min-h-[48px] cursor-pointer items-center gap-3 rounded-[16px] border border-border-subtle bg-canvas px-4 py-2 type-body font-bold text-ink">
+                        <input
+                          type="checkbox"
+                          checked={item.lineChecked}
+                          onChange={(e) => toggleLineChecked(item.id, e.target.checked)}
+                          className="h-5 w-5 accent-[#A84B2B]"
+                        />
+                        <span>
+                          I checked Medicine {idx + 1} (
+                          {item.fields.medicine_name.value.trim() || 'name missing'})
+                        </span>
+                      </label>
+                    </article>
                   );
                 })}
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-4 border-t border-border-subtle pt-4">
-                <p className="type-caption font-bold text-ink">
-                  {missingNameCount > 0
-                    ? 'Enter a medicine name for every row before saving.'
-                    : unconfirmedCount > 0
-                      ? `Confirm ${unconfirmedCount} of ${totalFields} remaining field(s) before saving.`
-                      : `All ${totalFields} fields confirmed. Ready to save and run safety check.`}
-                </p>
+              {/* Schedule preview before saving */}
+              <div
+                aria-labelledby="schedule-preview-heading"
+                className="rounded-[24px] border border-border-subtle bg-card p-5 sm:p-6 space-y-4"
+              >
+                <div>
+                  <h3 id="schedule-preview-heading" className="type-heading text-ink">
+                    Schedule preview before saving
+                  </h3>
+                  <p className="mt-1 type-caption text-muted">
+                    Check how these doses line up across the day before you save them.
+                  </p>
+                </div>
 
-                <button
-                  type="button"
-                  onClick={() => void handleConfirmSaveAndCheck()}
-                  disabled={!canConfirmAndSave}
-                  className="inline-flex min-h-[56px] items-center justify-center rounded-full bg-primary px-6 type-body font-bold text-on-primary hover:bg-primary-hover disabled:opacity-50"
-                >
-                  {isSavingAndChecking
-                    ? 'Saving and checking safety...'
-                    : 'Confirm, save, and check safety'}
-                </button>
+                {schedulePreview.timedGroups.length > 0 && (
+                  <ol className="space-y-3">
+                    {schedulePreview.timedGroups.map((group) => (
+                      <li
+                        key={group.time24}
+                        className="rounded-[18px] border border-border-subtle bg-canvas p-4 space-y-2"
+                      >
+                        <p className="type-caption font-bold text-primary">{group.timeLabel}</p>
+                        <ul className="space-y-1.5">
+                          {group.entries.map((entry) => (
+                            <li key={`${group.time24}-${entry.id}`} className="type-body text-ink">
+                              <span className="font-bold">{entry.medicineName}</span>
+                              {entry.strength ? ` · ${entry.strength}` : ''}
+                              {entry.foodInstruction ? ` · ${entry.foodInstruction}` : ''}
+                              {entry.duration ? ` · ${entry.duration}` : ''}
+                              {entry.quantity ? ` · ${entry.quantity}` : ''}
+                            </li>
+                          ))}
+                        </ul>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+
+                {schedulePreview.unscheduled.length > 0 && (
+                  <div className="rounded-[18px] border border-border-subtle bg-canvas p-4 space-y-2">
+                    <p className="type-caption font-bold text-muted">
+                      No fixed reminder time (as needed or time not set)
+                    </p>
+                    <ul className="space-y-1">
+                      {schedulePreview.unscheduled.map((entry) => (
+                        <li key={`unsched-${entry.id}`} className="type-body text-ink">
+                          <span className="font-bold">{entry.medicineName}</span>
+                          {entry.strength ? ` · ${entry.strength}` : ''}
+                          {entry.duration ? ` · ${entry.duration}` : ''}
+                          {entry.quantity ? ` · ${entry.quantity}` : ''}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+
+              {/* Mandatory paper prescription tick box + Save button */}
+              <div className="space-y-4 border-t border-border-subtle pt-5">
+                <label className="flex min-h-[52px] cursor-pointer items-center gap-3 rounded-[18px] border-2 border-primary/40 bg-card px-4 py-3 type-body font-bold text-ink">
+                  <input
+                    id="paper-prescription-confirm"
+                    type="checkbox"
+                    checked={checkedAgainstPaper}
+                    onChange={(e) => setCheckedAgainstPaper(e.target.checked)}
+                    className="h-5 w-5 accent-[#A84B2B]"
+                  />
+                  <span>I checked each line against my paper prescription</span>
+                </label>
+
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <p className="type-caption font-bold text-ink">
+                    {missingNameCount > 0
+                      ? 'Enter a medicine name for every row before saving.'
+                      : uncheckedLineCount > 0
+                        ? `Check ${uncheckedLineCount} remaining medicine line(s) above before saving.`
+                        : !checkedAgainstPaper
+                          ? 'Tick "I checked each line against my paper prescription" to enable saving.'
+                          : 'All lines checked. Ready to save and run the fixed safety check.'}
+                  </p>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleConfirmSaveAndCheck()}
+                    disabled={!canConfirmAndSave}
+                    className="inline-flex min-h-[56px] items-center justify-center rounded-full bg-primary px-6 type-body font-bold text-on-primary hover:bg-primary-hover disabled:opacity-50"
+                  >
+                    {isSavingAndChecking
+                      ? 'Saving and checking safety...'
+                      : 'Confirm, save, and check safety'}
+                  </button>
+                </div>
               </div>
             </section>
           )}
@@ -644,6 +1459,31 @@ export function PrescriptionScanPage() {
                   medicines and allergies.
                 </p>
               </div>
+
+              {savedFollowUp && (
+                <div className="flex flex-wrap items-center justify-between gap-4 rounded-[24px] border border-primary/35 bg-subtle p-5">
+                  <div className="space-y-1">
+                    <p className="type-body font-bold text-ink">
+                      Follow-up date from prescription: {savedFollowUp.date}
+                    </p>
+                    <p className="type-caption text-muted">
+                      {savedFollowUp.instructions ||
+                        'Open the booking screen to choose a doctor and slot yourself.'}
+                    </p>
+                  </div>
+                  <Link
+                    to={buildFollowUpBookingUrl(
+                      savedFollowUp.date,
+                      savedFollowUp.doctor,
+                      savedFollowUp.instructions,
+                    )}
+                    className="inline-flex min-h-[48px] items-center gap-2 rounded-full bg-primary px-5 type-caption font-bold text-on-primary no-underline hover:bg-primary-hover"
+                  >
+                    <Calendar className="h-4 w-4" aria-hidden="true" />
+                    <span>Book a follow-up</span>
+                  </Link>
+                </div>
+              )}
 
               {safetyResult.reasons.length > 0 && (
                 <ul className="space-y-4">
