@@ -1,7 +1,12 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Globe, HelpCircle, LogOut, Search, User } from 'lucide-react';
-import { HOME_NAV_ITEM, NAV_GROUPS } from '../components/layout/navItems';
+import {
+  DOCTOR_HOME_NAV_ITEM,
+  DOCTOR_NAV_GROUPS,
+  HOME_NAV_ITEM,
+  NAV_GROUPS,
+} from '../components/layout/navItems';
 import { useAppSettings } from '../context/AppSettingsContext';
 import { useAuth } from '../context/AuthContext';
 import { useDemoFamily } from '../context/DemoFamilyContext';
@@ -9,27 +14,35 @@ import { useDemoFamily } from '../context/DemoFamilyContext';
 export function AllPage() {
   const navigate = useNavigate();
   const { openLanguage, openHelp } = useAppSettings();
-  const { user, signOut } = useAuth();
+  const { user, role, isDoctorDemo, signOut } = useAuth();
   const { isSignedInMode } = useDemoFamily();
   const [query, setQuery] = useState('');
+
+  const isDoctor = role === 'doctor';
+  const homeNavItem = isDoctor ? DOCTOR_HOME_NAV_ITEM : HOME_NAV_ITEM;
+  const groups = isDoctor ? DOCTOR_NAV_GROUPS : NAV_GROUPS;
+  const profileTo = isDoctor ? '/doctor/profile' : '/app/profile';
+  const showSignOut = (isSignedInMode && Boolean(user)) || (isDoctor && (Boolean(user) || isDoctorDemo));
 
   const trimmed = query.trim().toLowerCase();
 
   const filteredGroups = useMemo(() => {
-    if (!trimmed) return NAV_GROUPS;
-    return NAV_GROUPS.map((group) => ({
-      ...group,
-      items: group.items.filter(
-        (item) =>
-          item.label.toLowerCase().includes(trimmed) ||
-          item.homeTitle.toLowerCase().includes(trimmed) ||
-          item.description.toLowerCase().includes(trimmed) ||
-          group.title.toLowerCase().includes(trimmed),
-      ),
-    })).filter((group) => group.items.length > 0);
-  }, [trimmed]);
+    if (!trimmed) return groups;
+    return groups
+      .map((group) => ({
+        ...group,
+        items: group.items.filter(
+          (item) =>
+            item.label.toLowerCase().includes(trimmed) ||
+            item.homeTitle.toLowerCase().includes(trimmed) ||
+            item.description.toLowerCase().includes(trimmed) ||
+            group.title.toLowerCase().includes(trimmed),
+        ),
+      }))
+      .filter((group) => group.items.length > 0);
+  }, [trimmed, groups]);
 
-  const HomeIcon = HOME_NAV_ITEM.icon;
+  const HomeIcon = homeNavItem.icon;
 
   return (
     <div className="space-y-6 pb-8">
@@ -37,7 +50,7 @@ export function AllPage() {
         <div className="flex items-center justify-between gap-2">
           <h1 className="type-display text-ink">All features</h1>
           <Link
-            to={HOME_NAV_ITEM.to}
+            to={homeNavItem.to}
             className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border-subtle bg-card px-3.5 type-caption font-bold text-ink no-underline hover:bg-subtle"
           >
             <HomeIcon className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
@@ -110,7 +123,7 @@ export function AllPage() {
 
         <div className="grid grid-cols-2 gap-3">
           <Link
-            to="/app/profile"
+            to={profileTo}
             className="glass-card flex min-h-[56px] items-center gap-2.5 px-4 py-3 text-[15px] font-bold text-ink no-underline hover:bg-subtle/60"
           >
             <User className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
@@ -135,7 +148,7 @@ export function AllPage() {
             <span>Help</span>
           </button>
 
-          {isSignedInMode && user && (
+          {showSignOut && (
             <button
               type="button"
               onClick={() => {
@@ -144,7 +157,7 @@ export function AllPage() {
               className="glass-card flex min-h-[56px] items-center gap-2.5 px-4 py-3 text-left text-[15px] font-bold text-danger-fg hover:bg-danger-bg/40"
             >
               <LogOut className="h-5 w-5 shrink-0" aria-hidden="true" />
-              <span>Sign out</span>
+              <span>{isDoctorDemo ? 'Exit demo' : 'Sign out'}</span>
             </button>
           )}
         </div>

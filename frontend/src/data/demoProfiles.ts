@@ -3,6 +3,7 @@ export interface ProfileMedicine {
   name: string;
   scheduleNote: string;
   resolvedIngredient?: string | null;
+  purpose?: string;
 }
 
 export interface PatientProfile {
@@ -47,12 +48,14 @@ export const INITIAL_DEMO_PROFILES: PatientProfile[] = [
         name: 'Warfarin',
         scheduleNote: '2 mg · Night after dinner',
         resolvedIngredient: 'warfarin',
+        purpose: 'blood clot prevention',
       },
       {
         id: 'aaji-med-2',
         name: 'Dolo 650',
         scheduleNote: 'Afternoon as needed for knee pain',
         resolvedIngredient: 'paracetamol',
+        purpose: 'fever and knee pain',
       },
     ],
     currentMedicines: [
@@ -83,6 +86,7 @@ export const INITIAL_DEMO_PROFILES: PatientProfile[] = [
         name: 'Calpol',
         scheduleNote: 'As needed for fever',
         resolvedIngredient: 'paracetamol',
+        purpose: 'fever and pain',
       },
     ],
     currentMedicines: ['Calpol — As needed for fever'],
@@ -110,6 +114,7 @@ export const INITIAL_DEMO_PROFILES: PatientProfile[] = [
         name: 'Calpol',
         scheduleNote: 'With parent, as needed for fever',
         resolvedIngredient: 'paracetamol',
+        purpose: 'fever and pain',
       },
     ],
     currentMedicines: ['Calpol — With parent, as needed for fever'],

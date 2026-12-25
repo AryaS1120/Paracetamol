@@ -90,7 +90,7 @@ export function AuthPage() {
   const locationState = (location.state as AuthLocationState | null) ?? null;
   const { isConfigured, user, role, isPasswordRecovery, signIn, signInWithGoogle, signUp } =
     useAuth();
-  const { language, enterGuestDemo, announcement } = useAppSettings();
+  const { language, openDemoChooser, announcement } = useAppSettings();
 
   const [mode, setMode] = useState<'signin' | 'signup' | 'forgot'>(() =>
     locationState?.openForgot
@@ -1007,13 +1007,13 @@ export function AuthPage() {
               <p className="type-caption text-muted">
                 Want to explore without creating an account?
               </p>
-              <Link
-                to="/app/today"
-                onClick={enterGuestDemo}
-                className="inline-flex min-h-[52px] w-full items-center justify-center rounded-full border border-border-subtle bg-card px-6 type-body font-bold text-ink no-underline hover:bg-subtle"
+              <button
+                type="button"
+                onClick={openDemoChooser}
+                className="inline-flex min-h-[52px] w-full items-center justify-center rounded-full border border-border-subtle bg-card px-6 type-body font-bold text-ink hover:bg-subtle"
               >
                 Continue with Guest Demo
-              </Link>
+              </button>
             </div>
           </section>
         </div>

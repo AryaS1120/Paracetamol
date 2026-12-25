@@ -29,15 +29,19 @@ export interface EditableDoctorProfile {
 
 interface DoctorTimeOffSectionProps {
   doctorUserId: string;
+  demoMode?: boolean;
+  externalRows?: DoctorTimeOffRow[];
   onTimeOffChange?: (rows: DoctorTimeOffRow[]) => void;
 }
 
 export function DoctorTimeOffSection({
   doctorUserId,
+  demoMode = false,
+  externalRows,
   onTimeOffChange,
 }: DoctorTimeOffSectionProps) {
   const { handleSessionExpired } = useAuth();
-  const [rows, setRows] = useState<DoctorTimeOffRow[]>([]);
+  const [rows, setRows] = useState<DoctorTimeOffRow[]>(() => externalRows ?? []);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [note, setNote] = useState('');
@@ -45,8 +49,14 @@ export function DoctorTimeOffSection({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (demoMode && externalRows) {
+      setRows(externalRows);
+    }
+  }, [demoMode, externalRows]);
+
   const loadTimeOff = useCallback(async () => {
-    if (!supabase) return;
+    if (demoMode || !supabase) return;
     try {
       const { data, error } = await withTimeout(
         supabase
@@ -69,7 +79,7 @@ export function DoctorTimeOffSection({
     } catch (err) {
       setErrorMsg(toPlainServiceError(err, 'database'));
     }
-  }, [doctorUserId, handleSessionExpired, onTimeOffChange]);
+  }, [demoMode, doctorUserId, handleSessionExpired, onTimeOffChange]);
 
   useEffect(() => {
     void loadTimeOff();
@@ -77,7 +87,6 @@ export function DoctorTimeOffSection({
 
   const handleAddTimeOff = async (event: FormEvent) => {
     event.preventDefault();
-    if (!supabase) return;
     setErrorMsg(null);
     setStatusMsg(null);
 
@@ -89,6 +98,25 @@ export function DoctorTimeOffSection({
       setErrorMsg('End date must be on or after the start date.');
       return;
     }
+
+    if (demoMode) {
+      const nextRow: DoctorTimeOffRow = {
+        id: `demo-timeoff-${Date.now()}`,
+        start_date: startDate,
+        end_date: endDate,
+        note: note.trim().slice(0, 200),
+      };
+      const nextRows = [...rows, nextRow].sort((a, b) => a.start_date.localeCompare(b.start_date));
+      setRows(nextRows);
+      onTimeOffChange?.(nextRows);
+      setStartDate('');
+      setEndDate('');
+      setNote('');
+      setStatusMsg('Time off saved in memory (demo mode).');
+      return;
+    }
+
+    if (!supabase) return;
 
     setSaving(true);
     try {
@@ -120,9 +148,16 @@ export function DoctorTimeOffSection({
   };
 
   const handleDeleteTimeOff = async (id: string) => {
-    if (!supabase) return;
     setErrorMsg(null);
     setStatusMsg(null);
+    if (demoMode) {
+      const nextRows = rows.filter((r) => r.id !== id);
+      setRows(nextRows);
+      onTimeOffChange?.(nextRows);
+      setStatusMsg('Time off removed.');
+      return;
+    }
+    if (!supabase) return;
     try {
       const { error } = await withTimeout(
         supabase
@@ -271,10 +306,17 @@ export function DoctorTimeOffSection({
 
 interface DoctorProfileEditorProps {
   profile: EditableDoctorProfile;
+  demoMode?: boolean;
+  onDemoSave?: (updates: Partial<EditableDoctorProfile>) => void;
   onSaved: () => Promise<void>;
 }
 
-export function DoctorProfileEditor({ profile, onSaved }: DoctorProfileEditorProps) {
+export function DoctorProfileEditor({
+  profile,
+  demoMode = false,
+  onDemoSave,
+  onSaved,
+}: DoctorProfileEditorProps) {
   const { handleSessionExpired } = useAuth();
   const [bio, setBio] = useState(profile.bio ?? '');
   const [speciality, setSpeciality] = useState(profile.speciality);
@@ -299,7 +341,6 @@ export function DoctorProfileEditor({ profile, onSaved }: DoctorProfileEditorPro
 
   const handleSave = async (event: FormEvent) => {
     event.preventDefault();
-    if (!supabase) return;
     setErrorMsg(null);
     setStatusMsg(null);
 
@@ -324,6 +365,21 @@ export function DoctorProfileEditor({ profile, onSaved }: DoctorProfileEditorPro
       setErrorMsg('Add at least one language you speak.');
       return;
     }
+
+    if (demoMode) {
+      onDemoSave?.({
+        bio: trimmedBio,
+        speciality: speciality.trim(),
+        city: city.trim(),
+        languages: parsedLangs,
+        consultation_mode: mode,
+        accepting_new_bookings: acceptingNewBookings,
+      });
+      setStatusMsg('Profile updated in memory (demo mode).');
+      return;
+    }
+
+    if (!supabase) return;
 
     setSaving(true);
     try {

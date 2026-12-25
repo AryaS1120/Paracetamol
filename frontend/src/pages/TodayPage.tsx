@@ -56,6 +56,22 @@ interface UndoSnapshot {
   message: string;
 }
 
+function MedicinePurposeLine({
+  purpose,
+  label,
+}: {
+  purpose?: string;
+  label: string;
+}) {
+  const cleaned = purpose?.trim();
+  if (!cleaned) return null;
+  return (
+    <p className="truncate type-caption text-muted">
+      {label}: {cleaned}
+    </p>
+  );
+}
+
 function StatusBadge({
   status,
   label,
@@ -751,6 +767,10 @@ export function TodayPage() {
                     )}
                   />
                 </div>
+                <MedicinePurposeLine
+                  purpose={nextDoseState.dose.purpose}
+                  label={t.today.medicinePurpose ?? 'For'}
+                />
                 <p className="type-body text-ink">
                   {nextDoseState.dose.timeLabel} · {nextDoseState.dose.doseDetail}
                 </p>
@@ -888,6 +908,10 @@ export function TodayPage() {
                             <h4 className="font-display text-[1.375rem] font-semibold leading-tight tracking-[-0.015em] text-ink">
                               {dose.medicineName}
                             </h4>
+                            <MedicinePurposeLine
+                              purpose={dose.purpose}
+                              label={t.today.medicinePurpose ?? 'For'}
+                            />
                             <p className="type-body text-ink">{dose.doseDetail}</p>
                             <p className="max-w-[60ch] type-caption text-muted">
                               {translateFoodNote(dose.foodInstruction, t)}

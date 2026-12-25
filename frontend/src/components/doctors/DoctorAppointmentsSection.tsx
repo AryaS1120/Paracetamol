@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Calendar, Check, Clock, Plus, Trash2, Video, X } from 'lucide-react';
+import { Calendar, CalendarOff, Check, Clock, Plus, Trash2, Video, X } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -13,6 +13,8 @@ import {
   formatBookingError,
   formatIstDateTime,
   formatIstTimeOnly,
+  formatShortDateKey,
+  getIstDateKey,
   SLOT_LENGTH_OPTIONS,
   VISIT_TYPE_LABELS,
   type AppointmentStatus,
@@ -20,7 +22,7 @@ import {
   type WeeklyAvailabilityRule,
 } from '../../lib/appointmentsExport';
 
-interface DoctorAppointmentRow {
+export interface DoctorAppointmentRow {
   id: string;
   patient_user_id: string;
   patientName: string;
@@ -33,6 +35,16 @@ interface DoctorAppointmentRow {
   suggested_start: string | null;
   suggested_end: string | null;
   jitsi_meeting_url: string | null;
+}
+
+export type SingleDateOverrideKind = 'custom_hours' | 'blocked' | 'time_off';
+
+export interface SingleDateOverride {
+  dateKey: string;
+  kind: SingleDateOverrideKind;
+  startTime?: string;
+  endTime?: string;
+  note?: string;
 }
 
 interface TimeWindowDraft {
@@ -55,8 +67,78 @@ function buildDefaultSchedule(): DayDraft[] {
   return DAY_OF_WEEK_LABELS.map((_, dow) => ({
     day_of_week: dow,
     is_active: dow >= 1 && dow <= 6, // Mon-Sat by default
-    windows: [{ id: makeWindowId(dow, 0), start_time: '10:00', end_time: '13:00' }],
+    windows:
+      dow >= 1 && dow <= 5
+        ? [
+            { id: makeWindowId(dow, 0), start_time: '10:00', end_time: '13:00' },
+            { id: makeWindowId(dow, 1), start_time: '16:00', end_time: '19:00' },
+          ]
+        : [{ id: makeWindowId(dow, 0), start_time: '10:00', end_time: '13:00' }],
   }));
+}
+
+function makeDemoIso(daysFromToday: number, hour: number, minute: number): string {
+  const dt = new Date();
+  dt.setDate(dt.getDate() + daysFromToday);
+  dt.setHours(hour, minute, 0, 0);
+  return dt.toISOString();
+}
+
+function buildInitialDemoAppointments(): DoctorAppointmentRow[] {
+  return [
+    {
+      id: 'demo-appt-1',
+      patient_user_id: 'demo-sunita',
+      patientName: 'Sunita Deshmukh (Aaji)',
+      visit_type: 'in_person',
+      slot_start: makeDemoIso(0, 11, 0),
+      slot_end: makeDemoIso(0, 11, 30),
+      status: 'pending',
+      patient_note: 'Blood pressure follow-up and medicine review.',
+      doctor_note: '',
+      suggested_start: null,
+      suggested_end: null,
+      jitsi_meeting_url: null,
+    },
+    {
+      id: 'demo-appt-2',
+      patient_user_id: 'demo-rohan',
+      patientName: 'Rohan Deshmukh',
+      visit_type: 'online',
+      slot_start: makeDemoIso(0, 16, 30),
+      slot_end: makeDemoIso(0, 17, 0),
+      status: 'accepted',
+      patient_note: 'Reviewing mother’s Warfarin and Dolo 650 schedule.',
+      doctor_note: '',
+      suggested_start: null,
+      suggested_end: null,
+      jitsi_meeting_url: 'https://meet.jit.si/paracetamol-demo-visit',
+    },
+    {
+      id: 'demo-appt-3',
+      patient_user_id: 'demo-priya',
+      patientName: 'Priya Joshi',
+      visit_type: 'follow_up',
+      slot_start: makeDemoIso(1, 10, 30),
+      slot_end: makeDemoIso(1, 11, 0),
+      status: 'pending',
+      patient_note: 'Follow-up after ECG report.',
+      doctor_note: '',
+      suggested_start: null,
+      suggested_end: null,
+      jitsi_meeting_url: null,
+    },
+  ];
+}
+
+// In-memory store for demo mode & single-date overrides (persists across doctor tab navigation, never writes to Supabase)
+let demoScheduleStore: DayDraft[] = buildDefaultSchedule();
+let demoSlotLengthStore = 30;
+let demoAppointmentsStore: DoctorAppointmentRow[] = buildInitialDemoAppointments();
+let singleDateOverridesStore: SingleDateOverride[] = [];
+
+export function getDemoDoctorAppointmentsSnapshot(): DoctorAppointmentRow[] {
+  return demoAppointmentsStore;
 }
 
 function trimSeconds(timeStr: string): string {
@@ -71,11 +153,40 @@ function toDatetimeLocalValue(iso: string): string {
   return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
 }
 
-export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: string }) {
+interface DoctorAppointmentsSectionProps {
+  doctorUserId: string;
+  mode?: 'requests' | 'availability' | 'both';
+  demoMode?: boolean;
+  onAddSingleDateTimeOff?: (dateKey: string, note: string) => void;
+  onAppointmentsChanged?: (appts: DoctorAppointmentRow[]) => void;
+}
+
+export function DoctorAppointmentsSection({
+  doctorUserId,
+  mode = 'both',
+  demoMode = false,
+  onAddSingleDateTimeOff,
+  onAppointmentsChanged,
+}: DoctorAppointmentsSectionProps) {
   const { handleSessionExpired } = useAuth();
-  const [slotLength, setSlotLength] = useState<number>(30);
-  const [schedule, setSchedule] = useState<DayDraft[]>(buildDefaultSchedule);
-  const [appointments, setAppointments] = useState<DoctorAppointmentRow[]>([]);
+  const [slotLength, setSlotLength] = useState<number>(() =>
+    demoMode ? demoSlotLengthStore : 30,
+  );
+  const [schedule, setSchedule] = useState<DayDraft[]>(() =>
+    demoMode ? demoScheduleStore : buildDefaultSchedule(),
+  );
+  const [appointments, setAppointments] = useState<DoctorAppointmentRow[]>(() =>
+    demoMode ? demoAppointmentsStore : [],
+  );
+  const [dateOverrides, setDateOverrides] = useState<SingleDateOverride[]>(
+    () => singleDateOverridesStore,
+  );
+  const [overrideDate, setOverrideDate] = useState<string>(() => getIstDateKey());
+  const [overrideKind, setOverrideKind] = useState<SingleDateOverrideKind>('custom_hours');
+  const [overrideStart, setOverrideStart] = useState('10:00');
+  const [overrideEnd, setOverrideEnd] = useState('13:00');
+  const [overrideNote, setOverrideNote] = useState('');
+
   const [savingSchedule, setSavingSchedule] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -89,7 +200,17 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState('');
 
+  const showAvailability = mode === 'availability' || mode === 'both';
+  const showRequests = mode === 'requests' || mode === 'both';
+
   const loadData = useCallback(async () => {
+    if (demoMode) {
+      setSlotLength(demoSlotLengthStore);
+      setSchedule(demoScheduleStore);
+      setAppointments(demoAppointmentsStore);
+      setDateOverrides(singleDateOverridesStore);
+      return;
+    }
     if (!supabase) return;
 
     try {
@@ -187,7 +308,7 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
     } catch (err) {
       setErrorMsg(toPlainServiceError(err, 'database'));
     }
-  }, [doctorUserId, handleSessionExpired]);
+  }, [demoMode, doctorUserId, handleSessionExpired]);
 
   useEffect(() => {
     void loadData();
@@ -253,9 +374,58 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
     );
   };
 
+  const handleSaveDateOverride = (event: FormEvent) => {
+    event.preventDefault();
+    setErrorMsg(null);
+    setStatusMsg(null);
+
+    if (!overrideDate) {
+      setErrorMsg('Choose a date to override.');
+      return;
+    }
+    if (overrideKind === 'custom_hours' && overrideEnd <= overrideStart) {
+      setErrorMsg('End time must be after start time.');
+      return;
+    }
+
+    const entry: SingleDateOverride = {
+      dateKey: overrideDate,
+      kind: overrideKind,
+      startTime: overrideKind === 'custom_hours' ? overrideStart : undefined,
+      endTime: overrideKind === 'custom_hours' ? overrideEnd : undefined,
+      note: overrideNote.trim().slice(0, 160) || undefined,
+    };
+
+    const next = [
+      ...dateOverrides.filter((item) => item.dateKey !== overrideDate),
+      entry,
+    ].sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+
+    singleDateOverridesStore = next;
+    setDateOverrides(next);
+    setOverrideNote('');
+
+    if (overrideKind === 'time_off') {
+      onAddSingleDateTimeOff?.(overrideDate, entry.note || 'Single-day time off');
+      setStatusMsg(`Marked ${formatShortDateKey(overrideDate)} as time off.`);
+    } else if (overrideKind === 'blocked') {
+      setStatusMsg(`Blocked ${formatShortDateKey(overrideDate)} for bookings.`);
+    } else {
+      setStatusMsg(
+        `Saved custom hours (${overrideStart}–${overrideEnd}) for ${formatShortDateKey(overrideDate)}.`,
+      );
+    }
+  };
+
+  const handleRemoveDateOverride = (dateKey: string) => {
+    const next = dateOverrides.filter((item) => item.dateKey !== dateKey);
+    singleDateOverridesStore = next;
+    setDateOverrides(next);
+    setStatusMsg(`Removed date override for ${formatShortDateKey(dateKey)}.`);
+  };
+
   const handleSaveAvailability = async (event: FormEvent) => {
     event.preventDefault();
-    if (!supabase) return;
     setErrorMsg(null);
     setStatusMsg(null);
 
@@ -278,6 +448,15 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
       setErrorMsg(overlapError);
       return;
     }
+
+    if (demoMode) {
+      demoScheduleStore = schedule;
+      demoSlotLengthStore = slotLength;
+      setStatusMsg('Weekly availability saved in memory (demo mode).');
+      return;
+    }
+
+    if (!supabase) return;
 
     setSavingSchedule(true);
     try {
@@ -309,9 +488,22 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
     apptId: string,
     action: 'accept' | 'decline',
   ) => {
-    if (!supabase) return;
     setErrorMsg(null);
     setStatusMsg(null);
+
+    if (demoMode) {
+      const nextStatus: AppointmentStatus = action === 'accept' ? 'accepted' : 'declined';
+      const next = appointments.map((a) =>
+        a.id === apptId ? { ...a, status: nextStatus } : a,
+      );
+      demoAppointmentsStore = next;
+      setAppointments(next);
+      onAppointmentsChanged?.(next);
+      setStatusMsg(action === 'accept' ? 'Appointment accepted.' : 'Appointment declined.');
+      return;
+    }
+
+    if (!supabase) return;
 
     try {
       const { error } = await withTimeout(
@@ -349,7 +541,7 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
 
   const handleSubmitSuggest = async (event: FormEvent, appt: DoctorAppointmentRow) => {
     event.preventDefault();
-    if (!supabase || !suggestStartLocal) return;
+    if (!suggestStartLocal) return;
     setErrorMsg(null);
     setStatusMsg(null);
 
@@ -364,6 +556,29 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
       new Date(appt.slot_end).getTime() - new Date(appt.slot_start).getTime(),
     );
     const endDt = new Date(startDt.getTime() + durationMs);
+
+    if (demoMode) {
+      const next = appointments.map((a) =>
+        a.id === appt.id
+          ? {
+              ...a,
+              status: 'reschedule_suggested' as AppointmentStatus,
+              suggested_start: startDt.toISOString(),
+              suggested_end: endDt.toISOString(),
+              doctor_note: suggestNote.trim(),
+            }
+          : a,
+      );
+      demoAppointmentsStore = next;
+      setAppointments(next);
+      onAppointmentsChanged?.(next);
+      setSuggestingId(null);
+      setSuggestNote('');
+      setStatusMsg('Suggested a new appointment time to the patient.');
+      return;
+    }
+
+    if (!supabase) return;
 
     try {
       const { error } = await withTimeout(
@@ -402,7 +617,6 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
 
   const handleSubmitDoctorCancel = async (event: FormEvent, apptId: string) => {
     event.preventDefault();
-    if (!supabase) return;
     const trimmed = cancelReason.trim();
     if (!trimmed) {
       setErrorMsg('Please write a short reason so the patient knows why the visit was cancelled.');
@@ -410,6 +624,23 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
     }
     setErrorMsg(null);
     setStatusMsg(null);
+
+    if (demoMode) {
+      const next = appointments.map((a) =>
+        a.id === apptId
+          ? { ...a, status: 'cancelled' as AppointmentStatus, doctor_note: trimmed }
+          : a,
+      );
+      demoAppointmentsStore = next;
+      setAppointments(next);
+      onAppointmentsChanged?.(next);
+      setCancellingId(null);
+      setCancelReason('');
+      setStatusMsg('Appointment cancelled. The patient can now see your cancellation note.');
+      return;
+    }
+
+    if (!supabase) return;
 
     try {
       const { error } = await withTimeout(
@@ -455,6 +686,192 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
           {statusMsg}
         </div>
       )}
+
+      {/* Availability view: compact weekly summary, single-date override picker, and weekly hours editor */}
+      {showAvailability && (
+      <>
+      <section
+        aria-labelledby="weekly-summary-heading"
+        className="glass-card p-5 sm:p-6 space-y-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 id="weekly-summary-heading" className="type-heading text-ink">
+              Weekly summary
+            </h2>
+            <p className="type-caption text-muted">
+              Slot length: {slotLength} minutes · India time
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
+          {schedule.map((day) => {
+            const shortDay = DAY_OF_WEEK_LABELS[day.day_of_week].slice(0, 3);
+            return (
+              <div
+                key={day.day_of_week}
+                className={[
+                  'rounded-[16px] border p-3 space-y-1',
+                  day.is_active
+                    ? 'border-border-subtle bg-card'
+                    : 'border-border-subtle bg-subtle/60',
+                ].join(' ')}
+              >
+                <p className="text-[13px] font-bold text-ink">{shortDay}</p>
+                {day.is_active ? (
+                  <div className="space-y-0.5 text-[12px] text-accent-text font-semibold">
+                    {day.windows.map((w) => (
+                      <p key={w.id}>
+                        {w.start_time}–{w.end_time}
+                      </p>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[12px] text-muted">Day off</p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <section
+        aria-labelledby="single-date-override-heading"
+        className="rounded-[28px] border border-border-subtle bg-card p-6 sm:p-8 space-y-5"
+      >
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <CalendarOff className="h-5 w-5 text-primary" aria-hidden="true" />
+            <h2 id="single-date-override-heading" className="type-heading text-ink">
+              Override a single date
+            </h2>
+          </div>
+          <p className="max-w-[60ch] type-caption text-muted">
+            Pick any date to change hours for that day, block bookings, or mark time off.
+          </p>
+        </div>
+
+        <form onSubmit={handleSaveDateOverride} className="space-y-4 rounded-[20px] bg-subtle p-4 sm:p-5">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="override-date-input" className="block type-caption font-bold text-ink">
+                Select date
+              </label>
+              <input
+                id="override-date-input"
+                type="date"
+                required
+                value={overrideDate}
+                onChange={(e) => setOverrideDate(e.target.value)}
+                className="mt-1 min-h-[48px] w-full rounded-[14px] border border-border-subtle bg-card px-3.5 type-body text-ink"
+              />
+            </div>
+
+            <div>
+              <span className="block type-caption font-bold text-ink">Action for this date</span>
+              <div className="mt-1 grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { id: 'custom_hours', label: 'Change hours' },
+                    { id: 'blocked', label: 'Block day' },
+                    { id: 'time_off', label: 'Time off' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={overrideKind === opt.id}
+                    onClick={() => setOverrideKind(opt.id)}
+                    className={[
+                      'min-h-[48px] rounded-[12px] border px-2 text-[13px] font-bold transition-colors',
+                      overrideKind === opt.id
+                        ? 'border-primary bg-primary text-on-primary'
+                        : 'border-border-subtle bg-card text-ink hover:bg-canvas',
+                    ].join(' ')}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {overrideKind === 'custom_hours' && (
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="time"
+                aria-label="Override start time"
+                value={overrideStart}
+                onChange={(e) => setOverrideStart(e.target.value)}
+                className="min-h-[48px] rounded-[12px] border border-border-subtle bg-card px-3 type-caption text-ink"
+              />
+              <span className="type-caption text-muted">to</span>
+              <input
+                type="time"
+                aria-label="Override end time"
+                value={overrideEnd}
+                onChange={(e) => setOverrideEnd(e.target.value)}
+                className="min-h-[48px] rounded-[12px] border border-border-subtle bg-card px-3 type-caption text-ink"
+              />
+            </div>
+          )}
+
+          <div>
+            <label htmlFor="override-note-input" className="block type-caption font-bold text-ink">
+              Note (optional)
+            </label>
+            <input
+              id="override-note-input"
+              type="text"
+              maxLength={160}
+              value={overrideNote}
+              onChange={(e) => setOverrideNote(e.target.value)}
+              placeholder="Half-day clinic or hospital rounds"
+              className="mt-1 min-h-[48px] w-full rounded-[14px] border border-border-subtle bg-card px-3.5 type-body text-ink"
+            />
+          </div>
+
+          <button
+            type="submit"
+            className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full bg-primary px-5 type-caption font-bold text-on-primary hover:bg-primary-hover"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>Save date override</span>
+          </button>
+        </form>
+
+        {dateOverrides.length > 0 && (
+          <ul className="space-y-2">
+            {dateOverrides.map((ov) => (
+              <li
+                key={ov.dateKey}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-border-subtle bg-canvas px-4 py-3"
+              >
+                <div className="space-y-0.5">
+                  <p className="type-body font-bold text-ink">
+                    {formatShortDateKey(ov.dateKey)} ·{' '}
+                    {ov.kind === 'custom_hours'
+                      ? `${ov.startTime}–${ov.endTime}`
+                      : ov.kind === 'blocked'
+                        ? 'Day blocked'
+                        : 'Time off'}
+                  </p>
+                  {ov.note && <p className="type-caption text-muted">{ov.note}</p>}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleRemoveDateOverride(ov.dateKey)}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-danger-fg/30 bg-danger-bg px-4 type-caption font-bold text-danger-fg"
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  <span>Remove</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       {/* Weekly availability editor (supports multiple non-overlapping windows per day in India time) */}
       <section
@@ -580,8 +997,11 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
           </button>
         </form>
       </section>
+      </>
+      )}
 
       {/* Incoming appointments list */}
+      {showRequests && (
       <section aria-labelledby="doctor-appointments-heading" className="space-y-4">
         <div className="flex items-center gap-2">
           <Calendar className="h-5 w-5 text-primary" aria-hidden="true" />
@@ -817,6 +1237,7 @@ export function DoctorAppointmentsSection({ doctorUserId }: { doctorUserId: stri
           </ul>
         )}
       </section>
+      )}
     </div>
   );
 }

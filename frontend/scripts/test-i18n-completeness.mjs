@@ -340,7 +340,10 @@ test('GlobalChatbotWidget renders floating Ask a question button on every page w
   assert.ok(widgetSrc.includes('aria-modal="true"'));
   assert.ok(widgetSrc.includes("event.key === 'Escape'"));
   assert.ok(widgetSrc.includes("event.key === 'Tab'"));
-  assert.ok(widgetSrc.includes('bottom-24'));
+  assert.ok(
+    widgetSrc.includes('env(safe-area-inset-bottom)'),
+    'chat widget must keep safe-area bottom clearance',
+  );
   assert.ok(widgetSrc.includes('never your medicines, doses, or'));
 
   // Privacy invariant: GlobalChatbotWidget must NEVER read medicines, doses, profile, or auth records

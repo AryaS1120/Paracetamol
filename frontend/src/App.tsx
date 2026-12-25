@@ -17,7 +17,7 @@ import {
 import { LandingPage } from './pages/LandingPage';
 import { AuthPage } from './pages/AuthPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
-import { DoctorDashboardPage } from './pages/DoctorDashboardPage';
+import { DoctorChatPage, DoctorDashboardPage } from './pages/DoctorDashboardPage';
 import { AdminPage } from './pages/AdminPage';
 import { TodayPage } from './pages/TodayPage';
 import { HealthProfilePage } from './pages/HealthProfilePage';
@@ -85,10 +85,24 @@ export function App() {
                     </Route>
                   </Route>
 
-                  {/* Doctor-only workspace (patients, caregivers, admins, and guests are redirected) */}
+                  {/* Doctor-only workspace (uses the same AppShell and shared pages as patients) */}
                   <Route element={<DoctorGuard />}>
-                    <Route path="/doctor" element={<DoctorDashboardPage />} />
-                    <Route path="/doctor/*" element={<DoctorDashboardPage />} />
+                    <Route path="/doctor" element={<AppShell />}>
+                      <Route index element={<DoctorDashboardPage section="home" />} />
+                      <Route path="requests" element={<DoctorDashboardPage section="requests" />} />
+                      <Route
+                        path="availability"
+                        element={<DoctorDashboardPage section="availability" />}
+                      />
+                      <Route path="profile" element={<DoctorDashboardPage section="profile" />} />
+                      <Route path="chat" element={<DoctorChatPage />} />
+                      <Route path="safety" element={<SafetyPage />} />
+                      <Route path="medicines" element={<MedicinesPage />} />
+                      <Route path="reports" element={<ReportsPage />} />
+                      <Route path="card" element={<EmergencyCardPage />} />
+                      <Route path="all" element={<AllPage />} />
+                      <Route path="*" element={<Navigate to="/doctor" replace />} />
+                    </Route>
                   </Route>
 
                   {/* Admin-only workspace (set manually in Supabase; never via public sign-up) */}

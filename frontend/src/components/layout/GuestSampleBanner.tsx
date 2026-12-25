@@ -2,12 +2,14 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Info, X } from 'lucide-react';
 import { useDemoFamily } from '../../context/DemoFamilyContext';
+import { useAuth } from '../../context/AuthContext';
 
 export function GuestSampleBanner() {
   const { isSignedInMode } = useDemoFamily();
+  const { user, role, isDoctorDemo } = useAuth();
   const [dismissed, setDismissed] = useState(false);
 
-  if (isSignedInMode || dismissed) {
+  if (isSignedInMode || (user && role === 'doctor') || dismissed) {
     return null;
   }
 
@@ -38,7 +40,7 @@ export function GuestSampleBanner() {
         <div className="flex items-center gap-2.5">
           <Info className="h-5 w-5 shrink-0" aria-hidden="true" />
           <p className="type-body font-bold text-ink">
-            You are viewing sample data
+            {isDoctorDemo ? 'You are viewing sample doctor data' : 'You are viewing sample data'}
           </p>
         </div>
 

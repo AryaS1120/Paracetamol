@@ -150,7 +150,7 @@ function useRevealOnce<T extends HTMLElement>() {
 }
 
 export function LandingPage() {
-  const { enterGuestDemo, announcement } = useAppSettings();
+  const { enterGuestDemo, openDemoChooser, announcement } = useAppSettings();
   const [motionPaused, setMotionPaused] = useState(false);
 
   const stepsReveal = useRevealOnce<HTMLElement>();
@@ -174,7 +174,7 @@ export function LandingPage() {
 
       <main id="main-content" tabIndex={-1}>
         {/* 0. Hero — White base + full-width bright blurred photo + frosted text panel */}
-        <HeroIllustration onEnterGuestDemo={enterGuestDemo} />
+        <HeroIllustration onEnterGuestDemo={openDemoChooser} />
 
         {/* 1. Steps (Pale Mint #F1F8F7 to Light Teal #D9EEF0) — varied-size white cards */}
         <section

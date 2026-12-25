@@ -95,10 +95,10 @@ export function HeroIllustration({ onEnterGuestDemo }: HeroSectionProps) {
             </p>
 
             <div className="flex flex-col gap-2.5 pt-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
-              <Link
-                to="/app/today"
+              <button
+                type="button"
                 onClick={onEnterGuestDemo}
-                className="inline-flex min-h-[52px] w-full items-center justify-between gap-2.5 rounded-full bg-primary py-1.5 pl-6 pr-2 type-body font-bold text-on-primary no-underline transition-colors hover:bg-primary-hover sm:min-h-[56px] sm:w-auto sm:justify-center sm:gap-3 sm:py-2 sm:pl-7 sm:pr-2.5"
+                className="inline-flex min-h-[52px] w-full items-center justify-between gap-2.5 rounded-full bg-primary py-1.5 pl-6 pr-2 type-body font-bold text-on-primary transition-colors hover:bg-primary-hover sm:min-h-[56px] sm:w-auto sm:justify-center sm:gap-3 sm:py-2 sm:pl-7 sm:pr-2.5"
               >
                 <span>Try the demo</span>
                 <span
@@ -107,7 +107,7 @@ export function HeroIllustration({ onEnterGuestDemo }: HeroSectionProps) {
                 >
                   <ArrowRight className="h-4 w-4" />
                 </span>
-              </Link>
+              </button>
 
               <Link
                 to="/auth"

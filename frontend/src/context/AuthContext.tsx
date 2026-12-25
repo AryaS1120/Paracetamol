@@ -61,6 +61,9 @@ export const isGoogleAuthEnabled =
 interface AuthContextValue {
   isConfigured: boolean;
   isLoading: boolean;
+  isDoctorDemo: boolean;
+  enterDoctorDemo: () => void;
+  exitDoctorDemo: () => void;
   session: Session | null;
   user: User | null;
   profile: UserProfileRecord | null;
@@ -129,9 +132,16 @@ function normalizeDbRole(value: unknown): UserRole {
   return 'patient';
 }
 
+const DEMO_DOCTOR_PROFILE: UserProfileRecord = {
+  id: 'demo-doctor-1',
+  role: 'doctor',
+  full_name: 'Dr. Meera Kulkarni',
+};
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<UserProfileRecord | null>(null);
+  const [isDoctorDemo, setIsDoctorDemo] = useState<boolean>(false);
   const [consent, setConsent] = useState<UserConsentRecord | null>(null);
   const [isConsentLoading, setIsConsentLoading] = useState<boolean>(false);
   const [consentLoadError, setConsentLoadError] = useState<string | null>(null);
@@ -546,8 +556,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const enterDoctorDemo = useCallback(() => {
+    setIsDoctorDemo(true);
+  }, []);
+
+  const exitDoctorDemo = useCallback(() => {
+    setIsDoctorDemo(false);
+  }, []);
+
   const signOut = useCallback(async () => {
     voluntarySignOutRef.current = true;
+    setIsDoctorDemo(false);
     clearOfflineSnapshot();
     try {
       if (supabase) {
@@ -581,14 +600,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const effectiveProfile = session?.user
+    ? profile
+    : isDoctorDemo
+      ? DEMO_DOCTOR_PROFILE
+      : null;
+
   const value = useMemo<AuthContextValue>(
     () => ({
       isConfigured: isSupabaseConfigured,
       isLoading,
+      isDoctorDemo: !session?.user && isDoctorDemo,
+      enterDoctorDemo,
+      exitDoctorDemo,
       session,
       user: session?.user ?? null,
-      profile,
-      role: profile?.role ?? null,
+      profile: effectiveProfile,
+      role: effectiveProfile?.role ?? null,
       consent,
       isConsentLoading,
       consentLoadError,
@@ -606,8 +634,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }),
     [
       isLoading,
+      isDoctorDemo,
+      enterDoctorDemo,
+      exitDoctorDemo,
       session,
-      profile,
+      effectiveProfile,
       consent,
       isConsentLoading,
       consentLoadError,

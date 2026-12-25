@@ -249,6 +249,7 @@ export function DoseLogProvider({ children }: { children: ReactNode }) {
       timeLabel: idx % 2 === 0 ? '9:00 AM' : '9:00 PM',
       scheduledMinutes: idx % 2 === 0 ? 9 * 60 : 21 * 60,
       medicineName: med.name,
+      purpose: med.purpose,
       doseDetail: med.resolvedIngredient
         ? `Active ingredient: ${med.resolvedIngredient}`
         : 'Saved medicine',

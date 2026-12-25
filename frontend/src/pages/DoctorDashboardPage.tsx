@@ -1,19 +1,30 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Check, Eye, RefreshCw, X } from 'lucide-react';
-import { UtilityBar } from '../components/layout/UtilityBar';
-import { UtilitySheets } from '../components/layout/UtilitySheets';
-import { SessionStatusBanner } from '../components/layout/SessionStatusBanner';
-import { PageListenBar } from '../components/layout/PageListenBar';
-import { SiteFooter } from '../components/layout/SiteFooter';
-import { DoctorAppointmentsSection } from '../components/doctors/DoctorAppointmentsSection';
+import { Link } from 'react-router-dom';
+import {
+  CalendarCheck,
+  CalendarClock,
+  Check,
+  Eye,
+  FileText,
+  IdCard,
+  MessageCircle,
+  Pill,
+  RefreshCw,
+  ShieldAlert,
+  X,
+} from 'lucide-react';
+import {
+  DoctorAppointmentsSection,
+  getDemoDoctorAppointmentsSnapshot,
+} from '../components/doctors/DoctorAppointmentsSection';
 import {
   DoctorProfileEditor,
   DoctorTimeOffSection,
   type DoctorTimeOffRow,
+  type EditableDoctorProfile,
 } from '../components/doctors/DoctorTimeOffAndProfile';
+import { HealthChatbotSection } from '../components/landing/HealthChatbotSection';
 import { useAuth } from '../context/AuthContext';
-import { useAppSettings } from '../context/AppSettingsContext';
 import { usePageSpeechData } from '../context/PageSpeechContext';
 import { supabase } from '../lib/supabase';
 import {
@@ -58,13 +69,7 @@ interface DoctorTodayAppointment {
   status: string;
 }
 
-type DoctorSectionTab =
-  | 'requests'
-  | 'today'
-  | 'calendar'
-  | 'availability'
-  | 'timeoff'
-  | 'profile';
+export type DoctorDashboardSection = 'home' | 'requests' | 'availability' | 'profile';
 
 interface IncomingRequest {
   id: string;
@@ -95,23 +100,192 @@ interface SharedPatientSnapshot {
   blockedMessage?: string;
 }
 
-export function DoctorDashboardPage() {
-  const navigate = useNavigate();
-  const { profile, user, signOut, handleSessionExpired } = useAuth();
-  const { announcement } = useAppSettings();
+const INITIAL_DEMO_DOCTOR_PROFILE: DoctorProfileRow = {
+  user_id: 'demo-doctor-1',
+  full_name: 'Dr. Meera Kulkarni',
+  speciality: 'Cardiologist',
+  registration_number: 'MMC-2018-48219',
+  city: 'Pune',
+  clinic_address: 'FC Road, Shivajinagar, Pune',
+  languages: ['English', 'Marathi', 'Hindi'],
+  consultation_mode: 'both',
+  status: 'approved',
+  bio: 'Preventive cardiology and senior medication review. Focused on safe blood pressure and blood-thinner schedules.',
+  accepting_new_bookings: true,
+};
+
+function buildInitialDemoRequests(): IncomingRequest[] {
+  const inSevenDays = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  return [
+    {
+      id: 'demo-req-1',
+      patient_user_id: 'demo-sunita',
+      patientName: 'Sunita Deshmukh (Aaji)',
+      note: 'Sharing medicines and blood pressure history before clinic review.',
+      share_profile: true,
+      share_medicines: true,
+      share_dose_logs: true,
+      status: 'pending',
+      expires_at: inSevenDays,
+    },
+    {
+      id: 'demo-req-2',
+      patient_user_id: 'demo-rohan',
+      patientName: 'Rohan Deshmukh',
+      note: 'Caregiver summary for mother’s evening medicines.',
+      share_profile: true,
+      share_medicines: true,
+      share_dose_logs: false,
+      status: 'accepted',
+      expires_at: inSevenDays,
+    },
+  ];
+}
+
+function buildDemoSnapshot(req: IncomingRequest): SharedPatientSnapshot {
+  const todayKey = toLocalDateKey(new Date());
+  return {
+    requestId: req.id,
+    patientName: req.patientName,
+    shareDoseLogs: req.share_dose_logs,
+    profile: req.share_profile
+      ? {
+          blood_group: 'O+',
+          weight_kg: '58 kg',
+          allergies: ['Penicillin', 'Sulfa drugs'],
+          conditions: ['Hypertension', 'Atrial fibrillation'],
+          kidney_notes: 'Mild age-related reduction (eGFR 62)',
+          liver_notes: 'Normal',
+        }
+      : null,
+    medicines: req.share_medicines
+      ? [
+          {
+            id: 'dm-1',
+            name: 'Amlodipine 5 mg',
+            schedule_note: '8:00 AM · After breakfast',
+            resolved_ingredient: 'Amlodipine',
+          },
+          {
+            id: 'dm-2',
+            name: 'Dolo 650',
+            schedule_note: '1:30 PM · After lunch, if knee aches',
+            resolved_ingredient: 'Paracetamol',
+          },
+          {
+            id: 'dm-3',
+            name: 'Warfarin 2 mg',
+            schedule_note: '9:00 PM · Same time nightly',
+            resolved_ingredient: 'Warfarin',
+          },
+        ]
+      : [],
+    doseLogs: req.share_dose_logs
+      ? [
+          {
+            id: 'dl-1',
+            medicine_name: 'Amlodipine 5 mg',
+            date_key: todayKey,
+            status: 'taken',
+            display_time: '8:05 AM',
+          },
+          {
+            id: 'dl-2',
+            medicine_name: 'Warfarin 2 mg',
+            date_key: todayKey,
+            status: 'taken',
+            display_time: '9:00 PM',
+          },
+        ]
+      : [],
+  };
+}
+
+function buildInitialDemoTimeOff(): DoctorTimeOffRow[] {
+  const dt = new Date();
+  dt.setDate(dt.getDate() + 5);
+  const key = getIstDateKey(dt.getTime());
+  return [
+    {
+      id: 'demo-to-1',
+      start_date: key,
+      end_date: key,
+      note: 'Cardiology conference',
+    },
+  ];
+}
+
+// In-memory demo stores so changes persist across doctor tab navigation without writing to Supabase
+let demoDoctorProfileStore: DoctorProfileRow = INITIAL_DEMO_DOCTOR_PROFILE;
+let demoRequestsStore: IncomingRequest[] = buildInitialDemoRequests();
+let demoTimeOffStore: DoctorTimeOffRow[] = buildInitialDemoTimeOff();
+
+const DOCTOR_HOME_QUICK_LINKS = [
+  { to: '/doctor/requests', label: 'Requests', description: 'Accept or decline visits', icon: CalendarCheck },
+  { to: '/doctor/availability', label: 'Availability', description: 'Weekly hours & date overrides', icon: CalendarClock },
+  { to: '/doctor/chat', label: 'Chat', description: 'Health Q&A assistant', icon: MessageCircle },
+  { to: '/doctor/safety', label: 'Safety check', description: 'Fixed-rule clash checker', icon: ShieldAlert },
+  { to: '/doctor/medicines', label: 'Medicines', description: 'Ingredients & schedules', icon: Pill },
+  { to: '/doctor/reports', label: 'Reports and PDF', description: 'Summaries & exports', icon: FileText },
+  { to: '/doctor/card', label: 'Emergency card', description: 'Printable emergency view', icon: IdCard },
+];
+
+export function DoctorChatPage() {
+  return (
+    <div className="space-y-6 pb-8">
+      <header className="glass-card p-5 sm:p-6 space-y-2">
+        <p className="type-caption font-bold text-accent-text">Doctor workspace</p>
+        <h1 className="type-display text-ink">Health assistant</h1>
+        <p className="max-w-[60ch] type-body text-muted">
+          General health and medicine information in English, Hindi, or Marathi. Medicine pair
+          questions run our fixed safety rules.
+        </p>
+      </header>
+
+      <HealthChatbotSection variant="drawer" />
+    </div>
+  );
+}
+
+export function DoctorDashboardPage({
+  section = 'home',
+}: {
+  section?: DoctorDashboardSection;
+}) {
+  const { profile, user, isDoctorDemo, handleSessionExpired } = useAuth();
   const { updatePageSpeechData } = usePageSpeechData();
 
-  const [docProfile, setDocProfile] = useState<DoctorProfileRow | null>(null);
-  const [requests, setRequests] = useState<IncomingRequest[]>([]);
-  const [doctorAppts, setDoctorAppts] = useState<DoctorTodayAppointment[]>([]);
-  const [timeOffRows, setTimeOffRows] = useState<DoctorTimeOffRow[]>([]);
-  const [activeTab, setActiveTab] = useState<DoctorSectionTab>('requests');
-  const [loading, setLoading] = useState(true);
+  const [docProfile, setDocProfile] = useState<DoctorProfileRow | null>(() =>
+    isDoctorDemo ? demoDoctorProfileStore : null,
+  );
+  const [requests, setRequests] = useState<IncomingRequest[]>(() =>
+    isDoctorDemo ? demoRequestsStore : [],
+  );
+  const [doctorAppts, setDoctorAppts] = useState<DoctorTodayAppointment[]>(() =>
+    isDoctorDemo ? getDemoDoctorAppointmentsSnapshot() : [],
+  );
+  const [timeOffRows, setTimeOffRows] = useState<DoctorTimeOffRow[]>(() =>
+    isDoctorDemo ? demoTimeOffStore : [],
+  );
+  const [loading, setLoading] = useState(!isDoctorDemo);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [activeSnapshot, setActiveSnapshot] = useState<SharedPatientSnapshot | null>(null);
 
+  const effectiveDoctorUserId = isDoctorDemo
+    ? demoDoctorProfileStore.user_id
+    : (user?.id ?? '');
+
   const loadDoctorWorkspace = useCallback(async () => {
+    if (isDoctorDemo) {
+      setDocProfile(demoDoctorProfileStore);
+      setRequests(demoRequestsStore);
+      setDoctorAppts(getDemoDoctorAppointmentsSnapshot());
+      setTimeOffRows(demoTimeOffStore);
+      setLoading(false);
+      return;
+    }
+
     if (!supabase || !user) {
       setLoading(false);
       return;
@@ -174,7 +348,6 @@ export function DoctorDashboardPage() {
       }));
       setRequests(mappedRequests);
 
-      // Immediately close any open summary if the underlying request is no longer accepted or has expired
       setActiveSnapshot((prev) => {
         if (!prev) return null;
         const matching = mappedRequests.find((r) => r.id === prev.requestId);
@@ -192,7 +365,7 @@ export function DoctorDashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, [user, handleSessionExpired]);
+  }, [isDoctorDemo, user, handleSessionExpired]);
 
   useEffect(() => {
     void loadDoctorWorkspace();
@@ -206,13 +379,31 @@ export function DoctorDashboardPage() {
   }, [docProfile?.status, requests.length, updatePageSpeechData]);
 
   const handleRespond = async (req: IncomingRequest, nextStatus: 'accepted' | 'declined') => {
-    if (!supabase || !user) return;
     if (req.status !== 'pending' || new Date(req.expires_at).getTime() <= Date.now()) {
       setErrorMsg('Only active pending requests can be accepted or declined.');
       return;
     }
     setErrorMsg(null);
     setStatusMsg(null);
+
+    if (isDoctorDemo) {
+      const next = requests.map((r) =>
+        r.id === req.id ? { ...r, status: nextStatus } : r,
+      );
+      demoRequestsStore = next;
+      setRequests(next);
+      setStatusMsg(
+        nextStatus === 'accepted'
+          ? 'Request accepted. You can now view the shared data.'
+          : 'Request declined.',
+      );
+      if (nextStatus === 'declined' && activeSnapshot?.requestId === req.id) {
+        setActiveSnapshot(null);
+      }
+      return;
+    }
+
+    if (!supabase || !user) return;
 
     try {
       const { error } = await withTimeout(
@@ -247,7 +438,6 @@ export function DoctorDashboardPage() {
   };
 
   const handleViewSharedData = async (req: IncomingRequest) => {
-    if (!supabase || !user) return;
     setErrorMsg(null);
 
     const isExpired = new Date(req.expires_at).getTime() <= Date.now();
@@ -268,8 +458,14 @@ export function DoctorDashboardPage() {
       return;
     }
 
+    if (isDoctorDemo) {
+      setActiveSnapshot(buildDemoSnapshot(req));
+      return;
+    }
+
+    if (!supabase || !user) return;
+
     try {
-      // Log view in audit table (enforced by RLS)
       void supabase.from('doctor_view_logs').insert({
         request_id: req.id,
         doctor_user_id: user.id,
@@ -324,10 +520,39 @@ export function DoctorDashboardPage() {
     }
   };
 
-  const handleSignOut = async () => {
-    await signOut();
-    navigate('/', { replace: true });
-  };
+  const handleTimeOffChange = useCallback(
+    (rows: DoctorTimeOffRow[]) => {
+      if (isDoctorDemo) {
+        demoTimeOffStore = rows;
+      }
+      setTimeOffRows(rows);
+    },
+    [isDoctorDemo],
+  );
+
+  const handleAddSingleDateTimeOff = useCallback(
+    (dateKey: string, note: string) => {
+      const nextRow: DoctorTimeOffRow = {
+        id: `single-day-${dateKey}-${Date.now()}`,
+        start_date: dateKey,
+        end_date: dateKey,
+        note,
+      };
+      setTimeOffRows((prev) => {
+        const next = [...prev, nextRow].sort((a, b) => a.start_date.localeCompare(b.start_date));
+        if (isDoctorDemo) {
+          demoTimeOffStore = next;
+        }
+        return next;
+      });
+    },
+    [isDoctorDemo],
+  );
+
+  const handleDemoProfileSave = useCallback((updates: Partial<EditableDoctorProfile>) => {
+    demoDoctorProfileStore = { ...demoDoctorProfileStore, ...updates };
+    setDocProfile(demoDoctorProfileStore);
+  }, []);
 
   const approvalBadge =
     docProfile?.status === 'approved'
@@ -336,48 +561,62 @@ export function DoctorDashboardPage() {
         ? 'bg-danger-bg text-danger-fg'
         : 'bg-caution-bg text-caution-fg';
 
+  const sectionHeading =
+    section === 'requests'
+      ? 'Requests'
+      : section === 'availability'
+        ? 'Availability'
+        : section === 'profile'
+          ? 'Doctor profile'
+          : docProfile?.full_name || profile?.full_name || user?.email || 'Doctor workspace';
+
+  const sectionSubtitle =
+    section === 'requests'
+      ? 'Accept or decline patient appointment bookings and read-only health sharing requests.'
+      : section === 'availability'
+        ? 'Set your weekly hours once, override any single date, and manage time off.'
+        : section === 'profile'
+          ? 'Update your public practice details and booking status.'
+          : docProfile
+            ? `${docProfile.speciality} · ${docProfile.city} · Reg: ${docProfile.registration_number} · Languages: ${docProfile.languages.join(', ')}`
+            : 'Manage patient requests, weekly hours, and clinical tools.';
+
+  const todayKey = getIstDateKey();
+  const todaysAppts = doctorAppts.filter(
+    (a) =>
+      getIstDateKey(new Date(a.slot_start).getTime()) === todayKey &&
+      a.status !== 'cancelled' &&
+      a.status !== 'declined',
+  );
+  const onLeaveToday = isDateInTimeOff(todayKey, timeOffRows);
+  const weekDays = getUpcomingAppointmentDates(7);
+
   return (
-    <div className="min-h-dvh bg-canvas text-ink">
-      <a
-        href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-primary focus:px-5 focus:py-3 type-caption font-bold text-on-primary"
-      >
-        Skip to main content
-      </a>
-
-      <UtilityBar showBrand />
-
-      <main
-        id="main-content"
-        tabIndex={-1}
-        className="mx-auto max-w-5xl px-4 py-10 sm:px-6 space-y-8"
-      >
-        <PageListenBar compact />
-        <SessionStatusBanner />
-        <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className="space-y-6 pb-8">
+      {/* Shared page header band matching patient pages */}
+      <header className="glass-card p-5 sm:p-6 space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex rounded-full bg-subtle px-3.5 py-1 type-caption font-bold text-primary">
                 Doctor workspace
               </span>
+              {isDoctorDemo && (
+                <span className="inline-flex rounded-full bg-caution-bg px-3.5 py-1 type-caption font-bold text-caution-fg">
+                  Demo mode
+                </span>
+              )}
               <span
                 className={`inline-flex rounded-full px-3.5 py-1 type-caption font-bold capitalize ${approvalBadge}`}
               >
                 Status: {docProfile?.status || (loading ? 'loading' : 'no profile')}
               </span>
             </div>
-            <h1 className="type-display text-ink">
-              {docProfile?.full_name || profile?.full_name || user?.email || 'Doctor account'}
-            </h1>
-            {docProfile && (
-              <p className="type-caption text-muted">
-                {docProfile.speciality} · {docProfile.city} · Reg: {docProfile.registration_number}{' '}
-                · Languages: {docProfile.languages.join(', ')}
-              </p>
-            )}
+            <h1 className="type-display text-ink">{sectionHeading}</h1>
+            <p className="max-w-[64ch] type-caption text-muted">{sectionSubtitle}</p>
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          {!isDoctorDemo && (
             <button
               type="button"
               onClick={() => void loadDoctorWorkspace()}
@@ -387,452 +626,458 @@ export function DoctorDashboardPage() {
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
               <span>Refresh</span>
             </button>
-            <button
-              type="button"
-              onClick={() => void handleSignOut()}
-              className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-border-subtle bg-card px-5 type-caption font-bold text-ink hover:bg-subtle"
-            >
-              Sign out
-            </button>
-          </div>
+          )}
         </div>
+      </header>
 
-        {!loading && !docProfile ? (
+      {!loading && !docProfile ? (
+        <div
+          role="note"
+          className="rounded-[24px] border border-border-subtle bg-card p-6 type-body text-muted"
+        >
+          Your doctor profile is empty or was deleted. You are not listed in the patient directory,
+          and appointment booking is off until a doctor profile is set up again.
+        </div>
+      ) : (
+        docProfile?.status !== 'approved' && (
           <div
             role="note"
-            className="rounded-[24px] border border-border-subtle bg-card p-6 type-body text-muted"
+            className="rounded-[24px] border border-caution-fg/30 bg-caution-bg p-5 type-caption font-bold text-caution-fg"
           >
-            Your doctor profile is empty or was deleted. You are not listed in the patient
-            directory, and appointment booking is off until a doctor profile is set up again.
+            {docProfile?.status === 'rejected'
+              ? 'Your registration was not approved. You are not visible in the patient directory.'
+              : 'Your profile is pending admin verification. Patients cannot see you in the directory until an admin approves your registration.'}
           </div>
-        ) : (
-          docProfile?.status !== 'approved' && (
-            <div
-              role="note"
-              className="rounded-[24px] border border-caution-fg/30 bg-caution-bg p-5 type-caption font-bold text-caution-fg"
+        )
+      )}
+
+      {errorMsg && (
+        <div
+          role="alert"
+          className="rounded-[20px] border border-danger-fg/30 bg-danger-bg p-4 type-caption font-bold text-danger-fg"
+        >
+          {errorMsg}
+        </div>
+      )}
+
+      {statusMsg && (
+        <div
+          role="status"
+          className="rounded-[20px] border border-safe-fg/30 bg-safe-bg p-4 type-caption font-bold text-safe-fg"
+        >
+          {statusMsg}
+        </div>
+      )}
+
+      {/* HOME: quick actions + today's schedule + 7-day week calendar */}
+      {section === 'home' && docProfile && (
+        <>
+          <section aria-labelledby="doc-quick-links-heading" className="space-y-3">
+            <h2
+              id="doc-quick-links-heading"
+              className="px-1 text-[0.8125rem] font-bold uppercase tracking-[0.06em] text-muted"
             >
-              {docProfile?.status === 'rejected'
-                ? 'Your registration was not approved. You are not visible in the patient directory.'
-                : 'Your profile is pending admin verification. Patients cannot see you in the directory until an admin approves your registration.'}
-            </div>
-          )
-        )}
+              Quick actions
+            </h2>
+            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              {DOCTOR_HOME_QUICK_LINKS.map(({ to, label, description, icon: Icon }) => (
+                <li key={to} className="min-w-0">
+                  <Link
+                    to={to}
+                    className="glass-card flex min-h-[104px] w-full flex-col items-start justify-between gap-2 p-4 text-left no-underline transition-colors hover:bg-subtle/60"
+                  >
+                    <Icon className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
+                    <div>
+                      <p className="text-[15px] font-bold leading-snug text-ink">{label}</p>
+                      <p className="mt-0.5 text-[12px] text-muted">{description}</p>
+                    </div>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
 
-        {errorMsg && (
-          <div role="alert" className="rounded-[20px] border border-danger-fg/30 bg-danger-bg p-4 type-caption font-bold text-danger-fg">
-            {errorMsg}
-          </div>
-        )}
-
-        {statusMsg && (
-          <div role="status" className="rounded-[20px] border border-safe-fg/30 bg-safe-bg p-4 type-caption font-bold text-safe-fg">
-            {statusMsg}
-          </div>
-        )}
-
-        {/* 6 Doctor workspace section tabs: Requests, Today, Week calendar, Availability, Time off, Profile */}
-        {docProfile && (
-          <nav
-            aria-label="Doctor dashboard sections"
-            className="flex flex-wrap gap-2"
+          <section
+            aria-labelledby="doc-today-heading"
+            className="rounded-[28px] border border-border-subtle bg-card p-6 sm:p-8 space-y-4"
           >
-            {(
-              [
-                { id: 'requests', label: 'Requests' },
-                { id: 'today', label: 'Today' },
-                { id: 'calendar', label: 'Week calendar' },
-                { id: 'availability', label: 'Availability' },
-                { id: 'timeoff', label: 'Time off' },
-                { id: 'profile', label: 'Profile' },
-              ] as const
-            ).map((item) => {
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setActiveTab(item.id)}
-                  className={[
-                    'inline-flex min-h-[48px] items-center rounded-full border px-5 type-caption font-bold transition-colors',
-                    active
-                      ? 'border-primary bg-primary text-on-primary'
-                      : 'border-border-subtle bg-card text-ink hover:bg-subtle',
-                  ].join(' ')}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </nav>
-        )}
-
-        {/* Today schedule */}
-        {docProfile && activeTab === 'today' && (() => {
-          const todayKey = getIstDateKey();
-          const todaysAppts = doctorAppts.filter(
-            (a) =>
-              getIstDateKey(new Date(a.slot_start).getTime()) === todayKey &&
-              a.status !== 'cancelled' &&
-              a.status !== 'declined',
-          );
-          const onLeaveToday = isDateInTimeOff(todayKey, timeOffRows);
-          return (
-            <section aria-labelledby="doc-today-heading" className="rounded-[28px] border border-border-subtle bg-card p-6 sm:p-8 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 id="doc-today-heading" className="type-heading text-ink">
                 Today ({todaysAppts.length})
               </h2>
-              {onLeaveToday && (
-                <p className="rounded-[16px] bg-caution-bg px-4 py-3 type-caption font-bold text-caution-fg">
-                  You are marked on leave today.
-                </p>
-              )}
-              {todaysAppts.length === 0 ? (
-                <p className="type-body text-muted">No visits scheduled for today.</p>
-              ) : (
-                <ul className="space-y-2.5">
-                  {todaysAppts.map((a) => (
-                    <li
-                      key={a.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-[18px] border border-border-subtle bg-canvas px-4 py-3"
-                    >
-                      <p className="type-body font-bold text-ink">
-                        {formatIstTimeOnly(a.slot_start)} – {formatIstTimeOnly(a.slot_end)}
-                      </p>
-                      <p className="type-caption text-muted">
-                        {VISIT_TYPE_LABELS[a.visit_type]} · {a.status.replace('_', ' ')}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          );
-        })()}
+              <Link
+                to="/doctor/requests"
+                className="inline-flex min-h-[44px] items-center rounded-full border border-border-subtle bg-canvas px-4 type-caption font-bold text-primary no-underline hover:bg-subtle"
+              >
+                Open Requests
+              </Link>
+            </div>
+            {onLeaveToday && (
+              <p className="rounded-[16px] bg-caution-bg px-4 py-3 type-caption font-bold text-caution-fg">
+                You are marked on leave today.
+              </p>
+            )}
+            {todaysAppts.length === 0 ? (
+              <p className="type-body text-muted">No visits scheduled for today.</p>
+            ) : (
+              <ul className="space-y-2.5">
+                {todaysAppts.map((a) => (
+                  <li
+                    key={a.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-[18px] border border-border-subtle bg-canvas px-4 py-3"
+                  >
+                    <p className="type-body font-bold text-ink">
+                      {formatIstTimeOnly(a.slot_start)} – {formatIstTimeOnly(a.slot_end)}
+                    </p>
+                    <p className="type-caption text-muted">
+                      {VISIT_TYPE_LABELS[a.visit_type]} · {a.status.replace('_', ' ')}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
 
-        {/* 7-day Week calendar */}
-        {docProfile && activeTab === 'calendar' && (() => {
-          const days = getUpcomingAppointmentDates(7);
-          return (
-            <section aria-labelledby="doc-week-heading" className="rounded-[28px] border border-border-subtle bg-card p-6 sm:p-8 space-y-4">
+          <section
+            aria-labelledby="doc-week-heading"
+            className="rounded-[28px] border border-border-subtle bg-card p-6 sm:p-8 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 id="doc-week-heading" className="type-heading text-ink">
                 Week calendar
               </h2>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                {days.map((d) => {
-                  const onLeave = isDateInTimeOff(d.dateKey, timeOffRows);
-                  const count = doctorAppts.filter(
-                    (a) =>
-                      getIstDateKey(new Date(a.slot_start).getTime()) === d.dateKey &&
-                      a.status !== 'cancelled' &&
-                      a.status !== 'declined',
-                  ).length;
-                  return (
-                    <div
-                      key={d.dateKey}
-                      className={[
-                        'rounded-[18px] border p-4 space-y-1',
-                        onLeave
-                          ? 'border-caution-fg/30 bg-caution-bg'
-                          : 'border-border-subtle bg-canvas',
-                      ].join(' ')}
-                    >
-                      <p className="type-caption font-bold text-ink">{d.label}</p>
-                      <p className="type-caption text-muted">
-                        {onLeave
-                          ? 'On leave'
-                          : count === 0
-                            ? 'No visits'
-                            : `${count} ${count === 1 ? 'visit' : 'visits'}`}
-                      </p>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          );
-        })()}
-
-        {/* Time off */}
-        {user && docProfile && activeTab === 'timeoff' && (
-          <DoctorTimeOffSection
-            doctorUserId={user.id}
-            onTimeOffChange={setTimeOffRows}
-          />
-        )}
-
-        {/* Profile editor */}
-        {docProfile && activeTab === 'profile' && (
-          <DoctorProfileEditor
-            profile={docProfile}
-            onSaved={loadDoctorWorkspace}
-          />
-        )}
-
-        {/* Weekly availability & incoming appointments */}
-        {user && docProfile && (activeTab === 'availability' || activeTab === 'requests') && (
-          <DoctorAppointmentsSection doctorUserId={user.id} />
-        )}
-
-        {/* Incoming patient requests */}
-        {activeTab === 'requests' && (
-        <section aria-labelledby="incoming-heading" className="space-y-4">
-          <h2 id="incoming-heading" className="type-heading text-ink">
-            Incoming patient requests ({requests.length})
-          </h2>
-
-          {requests.length === 0 ? (
-            <div className="rounded-[28px] border border-border-subtle bg-card p-6">
-              <p className="type-body text-muted">
-                No patients have shared data with you yet. Row Level Security ensures you can only
-                see patients who send you an active, unexpired request.
-              </p>
+              <Link
+                to="/doctor/availability"
+                className="inline-flex min-h-[44px] items-center rounded-full border border-border-subtle bg-canvas px-4 type-caption font-bold text-primary no-underline hover:bg-subtle"
+              >
+                Edit Availability
+              </Link>
             </div>
-          ) : (
-            <ul className="space-y-3">
-              {requests.map((req) => {
-                const isOpenStatus = req.status === 'pending' || req.status === 'accepted';
-                const isExpired = new Date(req.expires_at).getTime() <= Date.now();
-                const isPendingActive = req.status === 'pending' && !isExpired;
-                const isAcceptedActive = req.status === 'accepted' && !isExpired;
-                const displayStatus = isOpenStatus && isExpired ? 'expired' : req.status;
-                const sharedTags = [
-                  req.share_profile && 'Profile',
-                  req.share_medicines && 'Medicines',
-                  req.share_dose_logs && 'Dose logs',
-                ].filter(Boolean);
-
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {weekDays.map((d) => {
+                const onLeave = isDateInTimeOff(d.dateKey, timeOffRows);
+                const count = doctorAppts.filter(
+                  (a) =>
+                    getIstDateKey(new Date(a.slot_start).getTime()) === d.dateKey &&
+                    a.status !== 'cancelled' &&
+                    a.status !== 'declined',
+                ).length;
                 return (
-                  <li
-                    key={req.id}
-                    className="flex flex-wrap items-start justify-between gap-4 rounded-[28px] border border-border-subtle bg-card p-6"
+                  <div
+                    key={d.dateKey}
+                    className={[
+                      'rounded-[18px] border p-4 space-y-1',
+                      onLeave
+                        ? 'border-caution-fg/30 bg-caution-bg'
+                        : 'border-border-subtle bg-canvas',
+                    ].join(' ')}
                   >
-                    <div className="space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="type-heading text-ink">{req.patientName}</h3>
-                        <span
-                          className={[
-                            'rounded-full px-3 py-0.5 type-caption font-bold capitalize',
-                            isAcceptedActive
-                              ? 'bg-safe-bg text-safe-fg'
-                              : req.status === 'withdrawn' || req.status === 'declined' || isExpired
-                                ? 'bg-unknown-bg text-unknown-fg'
-                                : 'bg-caution-bg text-caution-fg',
-                          ].join(' ')}
-                        >
-                          {displayStatus}
-                        </span>
-                      </div>
-
-                      {isPendingActive ? (
-                        <p className="type-caption text-muted">
-                          Accept this request to view the patient&apos;s shared data.
-                        </p>
-                      ) : isAcceptedActive ? (
-                        <p className="type-caption text-muted">
-                          Shared (read-only): {sharedTags.join(', ') || 'None'} · Expires{' '}
-                          {new Date(req.expires_at).toLocaleString()}
-                        </p>
-                      ) : (
-                        <p className="type-caption text-muted">
-                          Access ended ({displayStatus}).
-                        </p>
-                      )}
-
-                      {req.note && <p className="type-body text-ink">Note: {req.note}</p>}
-                    </div>
-
-                    <div className="flex flex-wrap gap-2">
-                      {isAcceptedActive && (
-                        <button
-                          type="button"
-                          onClick={() => void handleViewSharedData(req)}
-                          className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-4 type-caption font-bold text-ink hover:bg-subtle"
-                        >
-                          <Eye className="h-4 w-4 text-primary" aria-hidden="true" />
-                          <span>View shared data</span>
-                        </button>
-                      )}
-
-                      {isPendingActive && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => void handleRespond(req, 'accepted')}
-                            className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full bg-primary px-4 type-caption font-bold text-on-primary hover:bg-primary-hover"
-                          >
-                            <Check className="h-4 w-4" aria-hidden="true" />
-                            <span>Accept</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleRespond(req, 'declined')}
-                            className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-danger-fg/30 bg-danger-bg px-4 type-caption font-bold text-danger-fg hover:opacity-90"
-                          >
-                            <X className="h-4 w-4" aria-hidden="true" />
-                            <span>Decline</span>
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </li>
+                    <p className="type-caption font-bold text-ink">{d.label}</p>
+                    <p className="type-caption text-muted">
+                      {onLeave
+                        ? 'On leave'
+                        : count === 0
+                          ? 'No visits'
+                          : `${count} ${count === 1 ? 'visit' : 'visits'}`}
+                    </p>
+                  </div>
                 );
               })}
-            </ul>
-          )}
-        </section>
-        )}
-
-        {/* Read-only shared patient viewer */}
-        {activeSnapshot && (
-          <section
-            aria-labelledby="shared-viewer-heading"
-            className="rounded-[28px] border-2 border-primary/40 bg-subtle p-6 sm:p-8 space-y-5"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="type-caption font-bold text-primary">Read-only patient summary</p>
-                <h2 id="shared-viewer-heading" className="type-heading text-ink">
-                  {activeSnapshot.patientName}
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveSnapshot(null)}
-                className="inline-flex min-h-[44px] items-center rounded-full border border-border-subtle bg-card px-4 type-caption font-bold text-ink"
-              >
-                Close summary
-              </button>
             </div>
+          </section>
+        </>
+      )}
 
-            {activeSnapshot.blockedMessage ? (
-              <p className="rounded-[16px] bg-unknown-bg p-4 type-body font-bold text-unknown-fg">
-                {activeSnapshot.blockedMessage}
-              </p>
-            ) : (
-              <div className="grid gap-4 sm:grid-cols-3">
-                <div className="rounded-[20px] border border-border-subtle bg-card p-5 space-y-2">
-                  <h3 className="type-caption font-bold text-primary">Health profile</h3>
-                  {activeSnapshot.profile ? (
-                    <dl className="space-y-1.5 type-caption text-ink">
-                      <div>
-                        <dt className="font-bold text-muted">Blood group / Weight</dt>
-                        <dd>
-                          {activeSnapshot.profile.blood_group || '—'} ·{' '}
-                          {activeSnapshot.profile.weight_kg || '—'}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="font-bold text-danger-fg">Allergies</dt>
-                        <dd>
-                          {activeSnapshot.profile.allergies.length > 0
-                            ? activeSnapshot.profile.allergies.join(', ')
-                            : 'None recorded'}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="font-bold text-muted">Conditions</dt>
-                        <dd>
-                          {activeSnapshot.profile.conditions.length > 0
-                            ? activeSnapshot.profile.conditions.join(', ')
-                            : 'None recorded'}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="font-bold text-muted">Kidney / Liver</dt>
-                        <dd>
-                          {activeSnapshot.profile.kidney_notes || '—'} /{' '}
-                          {activeSnapshot.profile.liver_notes || '—'}
-                        </dd>
-                      </div>
-                    </dl>
-                  ) : (
-                    <p className="type-caption text-muted">Not shared by patient.</p>
-                  )}
-                </div>
+      {/* AVAILABILITY: compact weekly summary + single-date overrides + weekly editor + DoctorTimeOffSection */}
+      {section === 'availability' && docProfile && effectiveDoctorUserId && (
+        <>
+          <DoctorAppointmentsSection
+            doctorUserId={effectiveDoctorUserId}
+            mode="availability"
+            demoMode={isDoctorDemo}
+            onAddSingleDateTimeOff={handleAddSingleDateTimeOff}
+          />
+          <DoctorTimeOffSection
+            doctorUserId={effectiveDoctorUserId}
+            demoMode={isDoctorDemo}
+            externalRows={isDoctorDemo ? timeOffRows : undefined}
+            onTimeOffChange={handleTimeOffChange}
+          />
+        </>
+      )}
 
-                <div className="rounded-[20px] border border-border-subtle bg-card p-5 space-y-2">
-                  <h3 className="type-caption font-bold text-primary">Medicines</h3>
-                  {activeSnapshot.medicines.length > 0 ? (
-                    <ul className="space-y-1.5 type-caption text-ink">
-                      {activeSnapshot.medicines.map((m) => (
-                        <li key={m.id}>
-                          <strong>{m.name}</strong>
-                          {m.resolved_ingredient ? ` (${m.resolved_ingredient})` : ''}
-                          {m.schedule_note ? ` — ${formatMedicineLineText(m.schedule_note)}` : ''}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="type-caption text-muted">None shared or none listed.</p>
-                  )}
-                </div>
+      {/* PROFILE: DoctorProfileEditor */}
+      {section === 'profile' && docProfile && (
+        <DoctorProfileEditor
+          profile={docProfile}
+          demoMode={isDoctorDemo}
+          onDemoSave={handleDemoProfileSave}
+          onSaved={loadDoctorWorkspace}
+        />
+      )}
 
-                <div className="rounded-[20px] border border-border-subtle bg-card p-5 space-y-3">
-                  <h3 className="type-caption font-bold text-primary">
-                    Dose history &amp; recent logs
-                  </h3>
-                  {!activeSnapshot.shareDoseLogs ? (
-                    <p className="type-caption text-muted">Not shared by patient.</p>
-                  ) : activeSnapshot.doseLogs.length > 0 ? (
-                    (() => {
-                      const historyInputs = activeSnapshot.doseLogs
-                        .filter((l) =>
-                          l.status === 'taken' ||
-                          l.status === 'skipped' ||
-                          l.status === 'snoozed' ||
-                          l.status === 'missed',
-                        )
-                        .map((l) => ({
-                          doseId: l.id,
-                          profileId: activeSnapshot.requestId,
-                          medicineName: l.medicine_name,
-                          dateKey: l.date_key,
-                          status: l.status as 'taken' | 'skipped' | 'snoozed' | 'missed',
-                          displayTime: l.display_time,
-                        }));
-                      const stats = computeStatusBreakdown(historyInputs);
-                      const streakStats = computeStreaks(historyInputs, toLocalDateKey(new Date()));
+      {/* REQUESTS: appointments (requests & booked visits only — NO availability times) + patient sharing requests */}
+      {section === 'requests' && docProfile && effectiveDoctorUserId && (
+        <>
+          <DoctorAppointmentsSection
+            doctorUserId={effectiveDoctorUserId}
+            mode="requests"
+            demoMode={isDoctorDemo}
+            onAppointmentsChanged={(appts) => setDoctorAppts(appts)}
+          />
 
-                      return (
-                        <div className="space-y-3">
-                          <div className="rounded-[14px] bg-subtle p-3 type-caption space-y-1">
-                            <p className="font-bold text-ink">
-                              On time: {stats.onTimePercent}% ({stats.taken} of {stats.total})
-                            </p>
-                            <p className="text-muted">
-                              Current streak: {streakStats.currentStreak}{' '}
-                              {streakStats.currentStreak === 1 ? 'day' : 'days'} · Best streak:{' '}
-                              {streakStats.bestStreak}{' '}
-                              {streakStats.bestStreak === 1 ? 'day' : 'days'}
-                            </p>
-                          </div>
-                          <ul className="space-y-1.5 type-caption text-ink">
-                            {activeSnapshot.doseLogs.slice(0, 12).map((l) => (
-                              <li key={l.id}>
-                                <strong>{l.medicine_name}</strong> · {l.status} ({l.date_key}{' '}
-                                {l.display_time})
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      );
-                    })()
-                  ) : (
-                    <p className="type-caption text-muted">No dose logs recorded yet.</p>
-                  )}
-                </div>
+          <section aria-labelledby="incoming-heading" className="space-y-4">
+            <h2 id="incoming-heading" className="type-heading text-ink">
+              Incoming patient requests ({requests.length})
+            </h2>
+
+            {requests.length === 0 ? (
+              <div className="rounded-[28px] border border-border-subtle bg-card p-6">
+                <p className="type-body text-muted">
+                  No patients have shared data with you yet. Row Level Security ensures you can only
+                  see patients who send you an active, unexpired request.
+                </p>
               </div>
+            ) : (
+              <ul className="space-y-3">
+                {requests.map((req) => {
+                  const isOpenStatus = req.status === 'pending' || req.status === 'accepted';
+                  const isExpired = new Date(req.expires_at).getTime() <= Date.now();
+                  const isPendingActive = req.status === 'pending' && !isExpired;
+                  const isAcceptedActive = req.status === 'accepted' && !isExpired;
+                  const displayStatus = isOpenStatus && isExpired ? 'expired' : req.status;
+                  const sharedTags = [
+                    req.share_profile && 'Profile',
+                    req.share_medicines && 'Medicines',
+                    req.share_dose_logs && 'Dose logs',
+                  ].filter(Boolean);
+
+                  return (
+                    <li
+                      key={req.id}
+                      className="flex flex-wrap items-start justify-between gap-4 rounded-[28px] border border-border-subtle bg-card p-6"
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="type-heading text-ink">{req.patientName}</h3>
+                          <span
+                            className={[
+                              'rounded-full px-3 py-0.5 type-caption font-bold capitalize',
+                              isAcceptedActive
+                                ? 'bg-safe-bg text-safe-fg'
+                                : req.status === 'withdrawn' || req.status === 'declined' || isExpired
+                                  ? 'bg-unknown-bg text-unknown-fg'
+                                  : 'bg-caution-bg text-caution-fg',
+                            ].join(' ')}
+                          >
+                            {displayStatus}
+                          </span>
+                        </div>
+
+                        {isPendingActive ? (
+                          <p className="type-caption text-muted">
+                            Accept this request to view the patient&apos;s shared data.
+                          </p>
+                        ) : isAcceptedActive ? (
+                          <p className="type-caption text-muted">
+                            Shared (read-only): {sharedTags.join(', ') || 'None'} · Expires{' '}
+                            {new Date(req.expires_at).toLocaleString()}
+                          </p>
+                        ) : (
+                          <p className="type-caption text-muted">
+                            Access ended ({displayStatus}).
+                          </p>
+                        )}
+
+                        {req.note && <p className="type-body text-ink">Note: {req.note}</p>}
+                      </div>
+
+                      <div className="flex flex-wrap gap-2">
+                        {isAcceptedActive && (
+                          <button
+                            type="button"
+                            onClick={() => void handleViewSharedData(req)}
+                            className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-4 type-caption font-bold text-ink hover:bg-subtle"
+                          >
+                            <Eye className="h-4 w-4 text-primary" aria-hidden="true" />
+                            <span>View shared data</span>
+                          </button>
+                        )}
+
+                        {isPendingActive && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => void handleRespond(req, 'accepted')}
+                              className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full bg-primary px-4 type-caption font-bold text-on-primary hover:bg-primary-hover"
+                            >
+                              <Check className="h-4 w-4" aria-hidden="true" />
+                              <span>Accept</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleRespond(req, 'declined')}
+                              className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-danger-fg/30 bg-danger-bg px-4 type-caption font-bold text-danger-fg hover:opacity-90"
+                            >
+                              <X className="h-4 w-4" aria-hidden="true" />
+                              <span>Decline</span>
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
           </section>
-        )}
-      </main>
 
-      <SiteFooter />
-      <UtilitySheets />
-      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-        {announcement}
-      </div>
+          {activeSnapshot && (
+            <section
+              aria-labelledby="shared-viewer-heading"
+              className="rounded-[28px] border-2 border-primary/40 bg-subtle p-6 sm:p-8 space-y-5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="type-caption font-bold text-primary">Read-only patient summary</p>
+                  <h2 id="shared-viewer-heading" className="type-heading text-ink">
+                    {activeSnapshot.patientName}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveSnapshot(null)}
+                  className="inline-flex min-h-[44px] items-center rounded-full border border-border-subtle bg-card px-4 type-caption font-bold text-ink"
+                >
+                  Close summary
+                </button>
+              </div>
+
+              {activeSnapshot.blockedMessage ? (
+                <p className="rounded-[16px] bg-unknown-bg p-4 type-body font-bold text-unknown-fg">
+                  {activeSnapshot.blockedMessage}
+                </p>
+              ) : (
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <div className="rounded-[20px] border border-border-subtle bg-card p-5 space-y-2">
+                    <h3 className="type-caption font-bold text-primary">Health profile</h3>
+                    {activeSnapshot.profile ? (
+                      <dl className="space-y-1.5 type-caption text-ink">
+                        <div>
+                          <dt className="font-bold text-muted">Blood group / Weight</dt>
+                          <dd>
+                            {activeSnapshot.profile.blood_group || '—'} ·{' '}
+                            {activeSnapshot.profile.weight_kg || '—'}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="font-bold text-danger-fg">Allergies</dt>
+                          <dd>
+                            {activeSnapshot.profile.allergies.length > 0
+                              ? activeSnapshot.profile.allergies.join(', ')
+                              : 'None recorded'}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="font-bold text-muted">Conditions</dt>
+                          <dd>
+                            {activeSnapshot.profile.conditions.length > 0
+                              ? activeSnapshot.profile.conditions.join(', ')
+                              : 'None recorded'}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="font-bold text-muted">Kidney / Liver</dt>
+                          <dd>
+                            {activeSnapshot.profile.kidney_notes || '—'} /{' '}
+                            {activeSnapshot.profile.liver_notes || '—'}
+                          </dd>
+                        </div>
+                      </dl>
+                    ) : (
+                      <p className="type-caption text-muted">Not shared by patient.</p>
+                    )}
+                  </div>
+
+                  <div className="rounded-[20px] border border-border-subtle bg-card p-5 space-y-2">
+                    <h3 className="type-caption font-bold text-primary">Medicines</h3>
+                    {activeSnapshot.medicines.length > 0 ? (
+                      <ul className="space-y-1.5 type-caption text-ink">
+                        {activeSnapshot.medicines.map((m) => (
+                          <li key={m.id}>
+                            <strong>{m.name}</strong>
+                            {m.resolved_ingredient ? ` (${m.resolved_ingredient})` : ''}
+                            {m.schedule_note ? ` — ${formatMedicineLineText(m.schedule_note)}` : ''}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="type-caption text-muted">None shared or none listed.</p>
+                    )}
+                  </div>
+
+                  <div className="rounded-[20px] border border-border-subtle bg-card p-5 space-y-3">
+                    <h3 className="type-caption font-bold text-primary">
+                      Dose history &amp; recent logs
+                    </h3>
+                    {!activeSnapshot.shareDoseLogs ? (
+                      <p className="type-caption text-muted">Not shared by patient.</p>
+                    ) : activeSnapshot.doseLogs.length > 0 ? (
+                      (() => {
+                        const historyInputs = activeSnapshot.doseLogs
+                          .filter(
+                            (l) =>
+                              l.status === 'taken' ||
+                              l.status === 'skipped' ||
+                              l.status === 'snoozed' ||
+                              l.status === 'missed',
+                          )
+                          .map((l) => ({
+                            doseId: l.id,
+                            profileId: activeSnapshot.requestId,
+                            medicineName: l.medicine_name,
+                            dateKey: l.date_key,
+                            status: l.status as 'taken' | 'skipped' | 'snoozed' | 'missed',
+                            displayTime: l.display_time,
+                          }));
+                        const stats = computeStatusBreakdown(historyInputs);
+                        const streakStats = computeStreaks(
+                          historyInputs,
+                          toLocalDateKey(new Date()),
+                        );
+
+                        return (
+                          <div className="space-y-3">
+                            <div className="rounded-[14px] bg-subtle p-3 type-caption space-y-1">
+                              <p className="font-bold text-ink">
+                                {stats.adherencePercent}% taken ({stats.taken}/{stats.total})
+                              </p>
+                              <p className="text-muted">
+                                Current streak: {streakStats.currentStreakDays}d · Best:{' '}
+                                {streakStats.longestStreakDays}d
+                              </p>
+                            </div>
+                            <ul className="space-y-1.5 type-caption text-ink">
+                              {activeSnapshot.doseLogs.slice(0, 6).map((l) => (
+                                <li key={l.id}>
+                                  {l.date_key} · {l.medicine_name} —{' '}
+                                  <span className="capitalize">{l.status}</span> ({l.display_time})
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        );
+                      })()
+                    ) : (
+                      <p className="type-caption text-muted">No recent dose logs shared.</p>
+                    )}
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+        </>
+      )}
     </div>
   );
 }

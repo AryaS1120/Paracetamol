@@ -77,7 +77,7 @@ export function PatientOrCaregiverGuard() {
     );
   }
 
-  if (user && (role === 'doctor' || role === 'admin')) {
+  if ((user && (role === 'doctor' || role === 'admin')) || role === 'doctor') {
     return <Navigate to={homePathForRole(role)} replace />;
   }
 
@@ -103,6 +103,7 @@ export function PatientOrCaregiverGuard() {
 export function DoctorGuard() {
   const {
     isLoading,
+    isDoctorDemo,
     isConsentLoading,
     consentLoadError,
     retryConsentCheck,
@@ -111,6 +112,10 @@ export function DoctorGuard() {
     role,
     consent,
   } = useAuth();
+
+  if (isDoctorDemo) {
+    return <Outlet />;
+  }
 
   if (isLoading || (user && isConsentLoading)) {
     return (

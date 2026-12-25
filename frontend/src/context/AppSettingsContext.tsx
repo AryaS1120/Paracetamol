@@ -84,6 +84,9 @@ interface AppSettingsContextValue {
   languageOpen: boolean;
   openLanguage: () => void;
   closeLanguage: () => void;
+  demoChooserOpen: boolean;
+  openDemoChooser: () => void;
+  closeDemoChooser: () => void;
   announcement: string;
   announce: (message: string) => void;
 }
@@ -114,6 +117,7 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
   const [emergencyOpen, setEmergencyOpen] = useState<boolean>(false);
   const [helpOpen, setHelpOpen] = useState<boolean>(false);
   const [languageOpen, setLanguageOpen] = useState<boolean>(false);
+  const [demoChooserOpen, setDemoChooserOpen] = useState<boolean>(false);
   const [announcement, setAnnouncement] = useState<string>('');
 
   useEffect(() => {
@@ -191,6 +195,7 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
   const openEmergency = useCallback(() => {
     setHelpOpen(false);
     setLanguageOpen(false);
+    setDemoChooserOpen(false);
     setEmergencyOpen(true);
   }, []);
 
@@ -199,6 +204,7 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
   const openHelp = useCallback(() => {
     setEmergencyOpen(false);
     setLanguageOpen(false);
+    setDemoChooserOpen(false);
     setHelpOpen(true);
   }, []);
 
@@ -207,10 +213,20 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
   const openLanguage = useCallback(() => {
     setEmergencyOpen(false);
     setHelpOpen(false);
+    setDemoChooserOpen(false);
     setLanguageOpen(true);
   }, []);
 
   const closeLanguage = useCallback(() => setLanguageOpen(false), []);
+
+  const openDemoChooser = useCallback(() => {
+    setEmergencyOpen(false);
+    setHelpOpen(false);
+    setLanguageOpen(false);
+    setDemoChooserOpen(true);
+  }, []);
+
+  const closeDemoChooser = useCallback(() => setDemoChooserOpen(false), []);
 
   const value = useMemo<AppSettingsContextValue>(
     () => ({
@@ -234,6 +250,9 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
       languageOpen,
       openLanguage,
       closeLanguage,
+      demoChooserOpen,
+      openDemoChooser,
+      closeDemoChooser,
       announcement,
       announce,
     }),
@@ -258,6 +277,9 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
       languageOpen,
       openLanguage,
       closeLanguage,
+      demoChooserOpen,
+      openDemoChooser,
+      closeDemoChooser,
       announcement,
       announce,
     ],

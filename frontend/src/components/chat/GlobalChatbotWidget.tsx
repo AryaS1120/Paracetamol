@@ -22,21 +22,21 @@ const FOCUSABLE_SELECTOR = [
  */
 export function GlobalChatbotWidget() {
   const { pathname } = useLocation();
-  const { emergencyOpen, helpOpen, languageOpen } = useAppSettings();
+  const { emergencyOpen, helpOpen, languageOpen, demoChooserOpen } = useAppSettings();
   const [open, setOpen] = useState(false);
 
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
 
-  const hasMobileBottomTabBar = pathname.startsWith('/app');
+  const hasMobileBottomTabBar = pathname.startsWith('/app') || pathname.startsWith('/doctor');
 
-  // Close drawer if user opens Emergency, Help, or Language sheet
+  // Close drawer if user opens Emergency, Help, Language, or Demo chooser sheet
   useEffect(() => {
-    if (open && (emergencyOpen || helpOpen || languageOpen)) {
+    if (open && (emergencyOpen || helpOpen || languageOpen || demoChooserOpen)) {
       setOpen(false);
     }
-  }, [open, emergencyOpen, helpOpen, languageOpen]);
+  }, [open, emergencyOpen, helpOpen, languageOpen, demoChooserOpen]);
 
   // Focus management, Escape close, body scroll lock, and full Tab focus trap
   useEffect(() => {
@@ -99,7 +99,12 @@ export function GlobalChatbotWidget() {
   // Positioned bottom-right on every page; on phone it is a round 48px icon button
   // 16px above the bottom tab bar on /app/* or above the bottom safe area on landing.
   // Hidden while any menu, sheet or dialog is open (emergencyOpen, helpOpen, languageOpen, or menuOpen in UtilityBar).
-  const isAnyMenuOpen = emergencyOpen || helpOpen || languageOpen || document.getElementById('mobile-header-menu-sheet') !== null;
+  const isAnyMenuOpen =
+    emergencyOpen ||
+    helpOpen ||
+    languageOpen ||
+    demoChooserOpen ||
+    document.getElementById('mobile-header-menu-sheet') !== null;
 
   const buttonPositionClass = hasMobileBottomTabBar
     ? 'fixed bottom-[calc(80px+env(safe-area-inset-bottom))] right-4 z-40 md:bottom-5 md:right-5'

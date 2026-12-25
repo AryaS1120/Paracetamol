@@ -1,8 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { ArrowUpRight, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
-import { HOME_NAV_ITEM, NAV_GROUPS } from './navItems';
+import {
+  DOCTOR_HOME_NAV_ITEM,
+  DOCTOR_NAV_GROUPS,
+  HOME_NAV_ITEM,
+  NAV_GROUPS,
+} from './navItems';
 import { BrandLogo } from '../brand/BrandLogo';
+import { useAuth } from '../../context/AuthContext';
 
 const SIDEBAR_COLLAPSED_KEY = 'paracetamol.sidebarCollapsed';
 
@@ -20,7 +26,11 @@ function readInitialCollapsed(): boolean {
 }
 
 export function SidebarNav() {
-  const HomeIcon = HOME_NAV_ITEM.icon;
+  const { role } = useAuth();
+  const isDoctor = role === 'doctor';
+  const homeItem = isDoctor ? DOCTOR_HOME_NAV_ITEM : HOME_NAV_ITEM;
+  const navGroups = isDoctor ? DOCTOR_NAV_GROUPS : NAV_GROUPS;
+  const HomeIcon = homeItem.icon;
   const [collapsed, setCollapsed] = useState<boolean>(readInitialCollapsed);
 
   useEffect(() => {
@@ -49,7 +59,7 @@ export function SidebarNav() {
           ].join(' ')}
         >
           <Link
-            to="/app"
+            to={homeItem.to}
             aria-label="Paracetamol Home"
             className="inline-flex min-h-[48px] items-center justify-center rounded-[12px] px-1 no-underline"
           >
@@ -81,10 +91,10 @@ export function SidebarNav() {
           <div>
             <div className="group relative">
               <NavLink
-                to={HOME_NAV_ITEM.to}
+                to={homeItem.to}
                 end
-                aria-label={HOME_NAV_ITEM.label}
-                title={collapsed ? HOME_NAV_ITEM.label : undefined}
+                aria-label={homeItem.label}
+                title={collapsed ? homeItem.label : undefined}
                 className={({ isActive }) =>
                   [
                     'flex min-h-[48px] items-center rounded-[12px] py-2 text-[1rem] font-bold leading-snug no-underline transition-colors',
@@ -96,20 +106,20 @@ export function SidebarNav() {
                 }
               >
                 <HomeIcon className="h-5 w-5 shrink-0" aria-hidden="true" />
-                {!collapsed && <span>{HOME_NAV_ITEM.label}</span>}
+                {!collapsed && <span>{homeItem.label}</span>}
               </NavLink>
               {collapsed && (
                 <span
                   role="tooltip"
                   className="pointer-events-none fixed left-[94px] z-40 -mt-10 whitespace-nowrap rounded-[10px] border border-border-subtle bg-ink px-3 py-1.5 text-[13px] font-bold text-on-primary opacity-0 shadow-md transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
                 >
-                  {HOME_NAV_ITEM.label}
+                  {homeItem.label}
                 </span>
               )}
             </div>
           </div>
 
-          {NAV_GROUPS.map((group) => (
+          {navGroups.map((group) => (
             <div key={group.id} className="space-y-1">
               {!collapsed ? (
                 <p className="px-3.5 text-[0.8125rem] font-bold uppercase tracking-[0.04em] text-muted">

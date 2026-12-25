@@ -30,7 +30,7 @@ export function UtilityBar({
 }: UtilityBarProps) {
   const navigate = useNavigate();
   const { language, openLanguage, openHelp, openEmergency } = useAppSettings();
-  const { user, signOut } = useAuth();
+  const { user, role, isDoctorDemo, signOut } = useAuth();
   const { isSignedInMode } = useDemoFamily();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -40,6 +40,10 @@ export function UtilityBar({
     LANGUAGE_OPTIONS.find((item) => item.code === language) ?? LANGUAGE_OPTIONS[0];
 
   const isPatientAppShell = variant === 'app' && Boolean(onOpenSearch);
+  const isDoctor = role === 'doctor';
+  const appHomeTo = isDoctor ? '/doctor' : '/app';
+  const showSignOut =
+    variant === 'app' && ((isSignedInMode && Boolean(user)) || (isDoctor && (Boolean(user) || isDoctorDemo)));
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -127,7 +131,7 @@ export function UtilityBar({
       {/* Phone slim single-row header (~56px tall, <= 64px) — hidden at >= 768px */}
       <div className="frosted-floating-nav mx-auto flex h-[56px] w-full items-center justify-between gap-1 rounded-full px-2 sm:px-2.5 md:hidden">
         <Link
-          to={isPatientAppShell ? '/app' : '/'}
+          to={isPatientAppShell ? appHomeTo : '/'}
           aria-label={isPatientAppShell ? 'Paracetamol Home' : 'Paracetamol'}
           className="inline-flex min-h-[44px] min-w-0 items-center gap-1.5 rounded-full px-1 no-underline overflow-hidden"
         >
@@ -192,7 +196,7 @@ export function UtilityBar({
           </Link>
         ) : (
           <Link
-            to={isPatientAppShell ? '/app' : '/'}
+            to={isPatientAppShell ? appHomeTo : '/'}
             aria-label={isPatientAppShell ? 'Paracetamol Home' : 'Paracetamol'}
             className="inline-flex min-h-[48px] items-center rounded-[12px] px-1.5 no-underline md:hidden"
           >
@@ -239,14 +243,20 @@ export function UtilityBar({
             <span>Emergency</span>
           </button>
 
-          {isPatientAppShell && (
-            <Link to="/app/profile" className={quietBtnClass}>
-              <User className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-              <span>Profile</span>
-            </Link>
-          )}
+          {isPatientAppShell &&
+            (isDoctor ? (
+              <Link to="/doctor/profile" className={quietBtnClass}>
+                <User className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                <span>Profile</span>
+              </Link>
+            ) : (
+              <Link to="/app/profile" className={quietBtnClass}>
+                <User className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                <span>Profile</span>
+              </Link>
+            ))}
 
-          {variant === 'app' && isSignedInMode && user && (
+          {showSignOut && (
             <button
               type="button"
               onClick={() => {
@@ -255,7 +265,7 @@ export function UtilityBar({
               className={quietBtnClass}
             >
               <LogOut className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-              <span>Sign out</span>
+              <span>{isDoctorDemo ? 'Exit demo' : 'Sign out'}</span>
             </button>
           )}
         </div>
@@ -329,7 +339,7 @@ export function UtilityBar({
 
               {isPatientAppShell && (
                 <Link
-                  to="/app/profile"
+                  to={isDoctor ? '/doctor/profile' : '/app/profile'}
                   onClick={() => setMenuOpen(false)}
                   className={mobileSheetItemClass}
                 >
@@ -347,7 +357,7 @@ export function UtilityBar({
                 <span>Landing page</span>
               </Link>
 
-              {variant === 'app' && isSignedInMode && user && (
+              {showSignOut && (
                 <button
                   type="button"
                   onClick={() => {
@@ -357,7 +367,7 @@ export function UtilityBar({
                   className={mobileSheetItemClass}
                 >
                   <LogOut className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
-                  <span>Sign out</span>
+                  <span>{isDoctorDemo ? 'Exit demo' : 'Sign out'}</span>
                 </button>
               )}
             </nav>

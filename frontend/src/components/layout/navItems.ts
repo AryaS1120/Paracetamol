@@ -12,12 +12,14 @@ import {
   IdCard,
   LayoutGrid,
   Lock,
+  MessageCircle,
   Package,
   Pill,
   ScanLine,
   ShieldAlert,
   Smile,
   Stethoscope,
+  User,
   Users,
   type LucideIcon,
 } from 'lucide-react';
@@ -32,7 +34,14 @@ export interface NavItem {
 }
 
 export interface NavGroup {
-  id: 'daily' | 'safety' | 'family-doctors' | 'records' | 'your-data';
+  id:
+    | 'daily'
+    | 'safety'
+    | 'family-doctors'
+    | 'records'
+    | 'your-data'
+    | 'doctor-workspace'
+    | 'doctor-shared';
   title: string;
   items: NavItem[];
 }
@@ -227,6 +236,94 @@ export const MOBILE_BOTTOM_TABS: MobileTabItem[] = [
   { to: '/app/safety', label: 'Safety', icon: ShieldAlert },
   { to: '/app/family', label: 'Family', icon: Users },
   { to: '/app/all', label: 'All', icon: LayoutGrid },
+];
+
+export const DOCTOR_HOME_NAV_ITEM: NavItem = {
+  to: '/doctor',
+  label: 'Home',
+  homeTitle: 'Home',
+  description: 'Doctor overview and today’s schedule.',
+  icon: Home,
+  end: true,
+};
+
+export const DOCTOR_NAV_GROUPS: NavGroup[] = [
+  {
+    id: 'doctor-workspace',
+    title: 'Doctor workspace',
+    items: [
+      {
+        to: '/doctor/requests',
+        label: 'Requests',
+        homeTitle: 'Requests',
+        description: 'Accept or decline patient appointment requests.',
+        icon: CalendarCheck,
+      },
+      {
+        to: '/doctor/availability',
+        label: 'Availability',
+        homeTitle: 'Availability',
+        description: 'Set weekly hours, date overrides, and leave.',
+        icon: CalendarClock,
+      },
+      {
+        to: '/doctor/profile',
+        label: 'Profile',
+        homeTitle: 'Profile',
+        description: 'Edit bio, languages, and booking status.',
+        icon: User,
+      },
+    ],
+  },
+  {
+    id: 'doctor-shared',
+    title: 'Clinical tools',
+    items: [
+      {
+        to: '/doctor/chat',
+        label: 'Chat',
+        homeTitle: 'Chat',
+        description: 'Health and medicine information assistant.',
+        icon: MessageCircle,
+      },
+      {
+        to: '/doctor/safety',
+        label: 'Safety check',
+        homeTitle: 'Safety check',
+        description: 'Fixed rules flag clashes and allergies.',
+        icon: ShieldAlert,
+      },
+      {
+        to: '/doctor/medicines',
+        label: 'Medicines',
+        homeTitle: 'Medicines',
+        description: 'Check medicine names and active ingredients.',
+        icon: Pill,
+      },
+      {
+        to: '/doctor/reports',
+        label: 'Reports and PDF',
+        homeTitle: 'Reports and PDF',
+        description: 'Doctor summary PDF and weekly exports.',
+        icon: FileText,
+      },
+      {
+        to: '/doctor/card',
+        label: 'Emergency card',
+        homeTitle: 'Emergency card',
+        description: 'One-page allergies, medicines, and print view.',
+        icon: IdCard,
+      },
+    ],
+  },
+];
+
+export const DOCTOR_MOBILE_BOTTOM_TABS: MobileTabItem[] = [
+  { to: '/doctor', label: 'Home', icon: Home, end: true },
+  { to: '/doctor/requests', label: 'Requests', icon: CalendarCheck },
+  { to: '/doctor/availability', label: 'Availability', icon: CalendarClock },
+  { to: '/doctor/chat', label: 'Chat', icon: MessageCircle },
+  { to: '/doctor/all', label: 'All', icon: LayoutGrid },
 ];
 
 // Keep backwards-compatible export name if referenced elsewhere
